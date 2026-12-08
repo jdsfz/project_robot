@@ -65,7 +65,12 @@ PILLAR_ZONES = [
 SCREEN = dict(x=0.0, w=3.0, bottom=0.9, top=2.4)    # 빔 프로젝터 스크린 (앞벽에 붙음)
 DOOR = dict(x=3.3, w=1.0, h=2.1, open=True)         # 출입문 (앞벽, 가운데 x 위치와 폭). open=False 면 닫힘
 
-# 5. 색 (빨강, 초록, 파랑) 0~1
+# 5. 라즈봇 시작 위치 (뒤쪽 빈 공간 가운데, 앞(+y)을 봄). None 이면 로봇 없이 교실만.
+#    모델은 simulation/models/raspbot/model.sdf (make_raspbot.py 로 생성) 를 월드에 그대로 넣음.
+#    로봇 치수를 바꾸면 make_raspbot.py → make_classroom.py 순서로 다시 실행.
+ROBOT = dict(x=0.0, y=-3.2, yaw=1.5708)
+
+# 6. 색 (빨강, 초록, 파랑) 0~1
 C_WALL = (0.85, 0.85, 0.80)
 C_DESK = (0.72, 0.55, 0.35)
 C_LEG = (0.30, 0.30, 0.30)
@@ -215,6 +220,20 @@ def build():
             desks += 1
             seats += n
 
+    # ---- 라즈봇: simulation/models/raspbot/model.sdf 의 <model> 을 그대로 넣고 시작 위치만 붙임 ----
+    robot = ""
+    if ROBOT:
+        here = os.path.dirname(os.path.abspath(__file__))
+        model_sdf = os.path.join(here, "..", "..", "models", "raspbot", "model.sdf")
+        with open(model_sdf, encoding="utf-8") as f:
+            text = f.read()
+        body = text[text.index("<model "):text.rindex("</model>") + len("</model>")]
+        pose = f"<pose>{ROBOT['x']:.3f} {ROBOT['y']:.3f} 0.01 0 0 {ROBOT['yaw']:.4f}</pose>"
+        body = body.replace(">", ">\n      " + pose, 1)   # <model name="raspbot"> 바로 뒤에 위치 추가
+        # 메시 경로(model.sdf 기준 meshes/...)를 이 월드 파일 기준 상대 경로로 바꿈
+        body = body.replace("<uri>meshes/", "<uri>../../models/raspbot/meshes/")
+        robot = "\n    " + body
+
     world = f"""<?xml version="1.0"?>
 <!-- make_classroom.py 로 자동 생성된 파일. 직접 고치지 말고 make_classroom.py 를 고친 뒤 다시 실행하세요. -->
 <sdf version="1.9">
@@ -250,7 +269,7 @@ def build():
           <material><ambient>0.6 0.6 0.6 1</ambient><diffuse>0.6 0.6 0.6 1</diffuse></material></visual>
       </link>
     </model>
-{''.join(parts)}
+{''.join(parts)}{robot}
   </world>
 </sdf>
 """
