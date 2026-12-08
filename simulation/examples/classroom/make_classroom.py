@@ -21,12 +21,12 @@ import os
 # 1. 방 크기
 ROOM_W = 8.45      # 좌우 폭 (m)  실측 845 cm
 ROOM_D = 7.75      # 앞뒤 길이 (m) 실측 775 cm
-WALL_H = 2.6       # 벽 높이 (미측정, 기본값)
-WALL_T = 0.1       # 벽 두께 (미측정, 기본값)
+WALL_H = 2.6       # 벽 높이 (측정 생략, 기본값)
+WALL_T = 0.1       # 벽 두께 (측정 생략, 기본값)
 
 # 2. 학생 책상 배치: 앞줄부터 한 줄씩, [왼쪽 분단, 가운데 분단, 오른쪽 분단]
 #    숫자 = 그 책상에 앉는 사람 수. 0 이면 그 자리에 책상 없음.
-#    240 cm = 3인, 160 cm = 2인 (SEAT_W 0.8 m). 줄 수 4는 그림 기준 가정.
+#    240 cm = 3인, 160 cm = 2인 (SEAT_W 0.8 m). 4줄 (실측).
 LAYOUT = [
     [3, 2, 3],
     [3, 2, 3],
@@ -44,11 +44,24 @@ ROW_GAP = 1.283
 # 3. 책상 / 의자 크기
 SEAT_W = 0.8       # 한 사람당 책상 폭 → 3인 = 2.4 m, 2인 = 1.6 m (실측)
 DESK_D = 0.55      # 책상 깊이 (실측 55 cm)
-DESK_H = 0.75      # 책상 높이 (미측정, 기본값)
+DESK_H = 0.80      # 책상 높이 (실측 80 cm, 모든 책상 동일)
 CHAIRS = False     # 의자도 놓을지 (False 면 책상만)
 
-# 4. 앞쪽 (강사 책상, 스크린, 출입문) — 미측정, 방 안에 들어가도록 임시 배치
-TEACHER_DESK = dict(x=-3.0, y=3.3, w=1.6, d=0.7)    # 강사 책상 위치와 크기
+# 4. 앞쪽 (강사 책상 + 위험구역, 스크린, 출입문)
+# 강사 책상 둘레를 로봇이 들어가면 안 되는 위험구역으로 둔다 (가로 240 x 세로 200 cm, 실측).
+# 앞벽·왼쪽 벽 모서리에 붙임 → 앞쪽 끝이 1줄 왼쪽 책상 앞 모서리(앞벽에서 200 cm)와 맞닿음.
+# 바닥에 빨간 반투명 표시 + 보이지 않는 막(collision, 높이 FENCE_H)을 둘러 로봇이 못 들어가게 함.
+DANGER_ZONE = dict(w=2.4, d=2.0)                    # 위험구역 크기 (실측)
+FENCE_H = 1.0                                       # 보이지 않는 막 높이 (m)
+TEACHER_DESK = dict(w=1.6, d=0.7)                   # 강사 책상 크기 (미측정, 기본값). 위험구역 한가운데에 놓음
+# 동그란 기둥 + 둘레 위험구역 (오른쪽 벽에 붙음). w = 가로(x), d = 세로(y), 실측.
+#   front: 문 앞 오른쪽 벽, 앞벽 모서리 → 앞쪽 끝이 1줄 책상 앞 모서리(200 cm)와 맞닿음
+#   back : 3분단 뒤쪽, 뒷벽 모서리 → 뒤쪽 빈 공간 135 cm 를 채움
+PILLAR_D = 0.6                                      # 기둥 지름 (미측정, 기본값). 위험구역 한가운데에 놓음
+PILLAR_ZONES = [
+    dict(name="pillar_front", w=1.0, d=2.0, wall="front"),
+    dict(name="pillar_back", w=1.0, d=1.35, wall="back"),
+]
 SCREEN = dict(x=0.0, w=3.0, bottom=0.9, top=2.4)    # 빔 프로젝터 스크린 (앞벽에 붙음)
 DOOR = dict(x=3.3, w=1.0, h=2.1, open=True)         # 출입문 (앞벽, 가운데 x 위치와 폭). open=False 면 닫힘
 
@@ -58,6 +71,8 @@ C_DESK = (0.72, 0.55, 0.35)
 C_LEG = (0.30, 0.30, 0.30)
 C_CHAIR = (0.20, 0.35, 0.60)
 C_TEACHER = (0.45, 0.30, 0.20)
+C_DANGER = (0.90, 0.10, 0.10)
+C_PILLAR = (0.80, 0.80, 0.78)
 C_SCREEN = (0.97, 0.97, 0.97)
 C_DOOR = (0.55, 0.35, 0.20)
 
@@ -72,6 +87,35 @@ def box(name, x, y, z, sx, sy, sz, color, yaw=0.0):
         <pose>{x:.3f} {y:.3f} {z:.3f} 0 0 {yaw:.3f}</pose>
         <collision name="c"><geometry><box><size>{sx:.3f} {sy:.3f} {sz:.3f}</size></box></geometry></collision>
         <visual name="v"><geometry><box><size>{sx:.3f} {sy:.3f} {sz:.3f}</size></box></geometry>
+          <material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse></material></visual>
+      </link>"""
+
+
+def zone(name, x, y, sx, sy, color, fence_h=0.0, alpha=0.5):
+    """바닥 표시용 얇은 판. fence_h > 0 이면 같은 넓이의 보이지 않는 막(collision)을 세워 못 들어가게 함."""
+    r, g, b = color
+    fence = ""
+    if fence_h > 0:
+        fence = (f'<collision name="fence"><pose>0 0 {fence_h / 2:.3f} 0 0 0</pose>'
+                 f'<geometry><box><size>{sx:.3f} {sy:.3f} {fence_h:.3f}</size></box></geometry></collision>')
+    return f"""
+      <link name="{name}">
+        <pose>{x:.3f} {y:.3f} 0.005 0 0 0</pose>{fence}
+        <visual name="v"><geometry><box><size>{sx:.3f} {sy:.3f} 0.01</size></box></geometry>
+          <transparency>{1 - alpha:.2f}</transparency>
+          <material><ambient>{r} {g} {b} {alpha}</ambient><diffuse>{r} {g} {b} {alpha}</diffuse></material></visual>
+      </link>"""
+
+
+def cylinder(name, x, y, z, radius, length, color):
+    """원기둥 부품 하나 (visual + collision)."""
+    r, g, b = color
+    geo = f"<cylinder><radius>{radius:.3f}</radius><length>{length:.3f}</length></cylinder>"
+    return f"""
+      <link name="{name}">
+        <pose>{x:.3f} {y:.3f} {z:.3f} 0 0 0</pose>
+        <collision name="c"><geometry>{geo}</geometry></collision>
+        <visual name="v"><geometry>{geo}</geometry>
           <material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse></material></visual>
       </link>"""
 
@@ -135,12 +179,24 @@ def build():
     parts.append(model("projector_screen", SCREEN["x"], half_d - WALL_T / 2 - 0.02,
                        box("screen", 0, 0, SCREEN["bottom"] + sh / 2, SCREEN["w"], 0.02, sh, C_SCREEN)))
 
-    # ---- 강사 책상 (학생 쪽을 보고, 의자는 앞벽 쪽) ----
+    # ---- 위험구역 (앞벽·왼쪽 벽 모서리) + 그 안의 강사 책상 ----
+    dz = DANGER_ZONE
+    zx, zy = -half_w + dz["w"] / 2, half_d - dz["d"] / 2
+    parts.append(model("danger_zone", zx, zy,
+                       zone("area", 0, 0, dz["w"], dz["d"], C_DANGER, fence_h=FENCE_H)))
     td = TEACHER_DESK
     links = desk_links(td["w"], td["d"], DESK_H, C_TEACHER)
     if CHAIRS:
         links += chair_links("chair", 0, td["d"] / 2 + 0.35, facing=-1)
-    parts.append(model("teacher_desk", td["x"], td["y"], links))
+    parts.append(model("teacher_desk", zx, zy, links))
+
+    # ---- 기둥 + 위험구역 (오른쪽 벽에 붙음) ----
+    for pz in PILLAR_ZONES:
+        px = half_w - pz["w"] / 2
+        py = half_d - pz["d"] / 2 if pz["wall"] == "front" else -half_d + pz["d"] / 2
+        links = zone("area", 0, 0, pz["w"], pz["d"], C_DANGER, fence_h=FENCE_H)
+        links += cylinder("pillar", 0, 0, WALL_H / 2, PILLAR_D / 2, WALL_H, C_PILLAR)
+        parts.append(model(pz["name"], px, py, links))
 
     # ---- 학생 책상 ----
     desks = seats = 0
