@@ -230,6 +230,8 @@ def build():
         body = text[text.index("<model "):text.rindex("</model>") + len("</model>")]
         pose = f"<pose>{ROBOT['x']:.3f} {ROBOT['y']:.3f} 0.01 0 0 {ROBOT['yaw']:.4f}</pose>"
         body = body.replace(">", ">\n      " + pose, 1)   # <model name="raspbot"> 바로 뒤에 위치 추가
+        # 메시 경로(model.sdf 기준 meshes/...)를 이 월드 파일 기준 상대 경로로 바꿈
+        body = body.replace("<uri>meshes/", "<uri>../../models/raspbot/meshes/")
         robot = "\n    " + body
 
     world = f"""<?xml version="1.0"?>

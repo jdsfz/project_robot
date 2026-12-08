@@ -4,6 +4,8 @@
 위쪽 [설정] 숫자만 고치고 다시 실행하면 같은 폴더의 model.sdf 가 새로 만들어진다.
   만들기:  python3 make_raspbot.py
 치수 출처: docs/parts/A_로봇기반_주행/라즈봇_V2_치수표.md
+겉모양: Yahboom 공식 3D 파일(Raspbot-V2.STEP)을 step_to_meshes.py 로 바꾼 meshes/*.glb 를 그대로 쓴다.
+       충돌 모양은 같은 CAD 에서 잰 상자 4개 + 바퀴 공(sphere) 4개로 단순화한다.
 
 좌표 약속 (ROS 규약, base_link = 로봇 중심 바닥면)
   x : 로봇 앞(+)   y : 로봇 왼쪽(+)   z : 위(+)   단위 m, kg
@@ -13,32 +15,33 @@ import math
 import os
 
 # ============================== [설정] ==============================
-# 1. 바퀴 (실측·도면)
-WHEEL_R = 0.030          # 바퀴 반지름: 지름 60 mm 실측
+# 1. 바퀴 (공식 CAD 에서 잰 값. step_to_meshes.py 출력과 같아야 메시와 관절 위치가 맞는다)
+WHEEL_R = 0.03024        # 바퀴 반지름: CAD 60.5 mm 지름 (실측 60 mm)
 WHEEL_W = 0.030          # 바퀴 폭: 30 mm 실측
-WHEELBASE = 0.11720      # 앞뒤 바퀴 중심 거리: 117.20 mm 도면
-TRACK = 0.13583          # 좌우 바퀴 중심 거리: 165.83(도면 전체 폭) - 30(바퀴 폭)
+WHEELBASE = 0.11653      # 앞뒤 바퀴 중심 거리: CAD 116.53 mm (도면 117.20 mm)
+TRACK = 0.13255          # 좌우 바퀴 중심 거리: CAD 132.55 mm (전체 폭 165.83 은 도면과 같음)
 WHEEL_MASS = 0.04        # 바퀴 1개 무게 (미측정, 추정)
 
-# 2. 차체 (도면 전체 크기 208.74 x 165.83 x 127.05 mm)
-LENGTH = 0.20874         # 전체 길이 (도면)
-HEIGHT = 0.12705         # 바닥 ~ 카메라 브래킷 위 (도면)
+# 2. 차체 (base_link 원점 = 네 바퀴 중심의 가운데, 바닥 높이)
 TOTAL_MASS = 0.885       # 전체 무게 885 g 실측 (Pi·배터리 포함)
-BODY_W = 0.100           # 차체 판 폭 (바퀴 사이, 미측정 추정)
-BODY_BOTTOM = 0.035      # 바닥 ~ 차체 아랫면 (미측정, 추정)
-BODY_TOP = 0.080         # 바닥 ~ 위 판 (미측정, 추정)
+# 충돌 상자 (CAD 에서 잰 범위): 이름, x 뒤..앞, y 반폭, z 아래..위  [m]
+COLLISION_BOXES = [
+    ("base_plate", -0.0880, 0.1055, 0.0455, 0.012, 0.045),  # 아래 판·모터 (바닥에서 12 mm 띄움)
+    ("middle", -0.0723, 0.0750, 0.0420, 0.045, 0.095),      # 초음파 상자·위 판
+    ("rear_top", -0.0520, 0.0280, 0.0420, 0.095, 0.1321),   # 뒤쪽 위 덮개
+    ("camera_head", 0.0590, 0.1151, 0.0290, 0.075, 0.1274), # 카메라 짐벌
+]
 
-# 3. 카메라 (위치 미측정 → 도면 모양 보고 임시 배치)
-CAM_BRACKET_W = 0.05114  # 카메라 브래킷 폭 (도면)
-CAM_X = 0.070            # 로봇 중심 → 렌즈 앞쪽 거리 (임시)
-CAM_Z = 0.105            # 바닥 → 렌즈 높이 (임시)
+# 3. 카메라 (CAD: 렌즈 앞면, 지름 14 mm 렌즈 가운데. 짐벌 정면 상태)
+CAM_X = 0.1151           # base_link → 렌즈 앞면 (CAD)
+CAM_Z = 0.1016           # 바닥 → 렌즈 가운데 높이 (CAD)
 CAM_HFOV = 1.047         # 가로 화각 rad (60도, 임시)
 CAM_W, CAM_H = 640, 480  # 시뮬레이션 해상도
 CAM_RATE = 15            # 초당 프레임
 
-# 4. 초음파 센서 (위치 미측정 → 임시 배치). 거리 2 cm ~ 4 m, 좌우 약 15도
-US_X = LENGTH / 2 - 0.005  # 로봇 중심 → 센서 앞면 (임시: 앞 끝에서 5 mm 안쪽)
-US_Z = 0.045             # 바닥 → 센서 가운데 높이 (임시)
+# 4. 초음파 센서 (CAD: 눈 2개 앞면 가운데). 거리 2 cm ~ 4 m, 좌우 약 15도
+US_X = 0.0795            # base_link → 센서 앞면 (CAD)
+US_Z = 0.0610            # 바닥 → 센서 가운데 높이 (CAD)
 US_MIN, US_MAX = 0.02, 4.0
 US_FOV = 0.26            # 좌우 화각 rad (약 15도)
 US_RATE = 10
@@ -49,17 +52,9 @@ ODOM_TOPIC = "/odom"
 CAM_TOPIC = "/camera/image_raw"
 US_TOPIC = "/ultrasonic"
 
-# 6. 색
-C_BODY = (0.15, 0.15, 0.15)
-C_DECK = (0.10, 0.45, 0.80)
-C_WHEEL = (0.85, 0.75, 0.10)
-C_SENSOR = (0.20, 0.60, 0.90)
+# 6. 메시 (step_to_meshes.py 가 만든 파일, 이 폴더 기준 상대 경로)
+MESH_DIR = "meshes"
 # ============================ [설정 끝] ============================
-
-
-def material(c):
-    r, g, b = c
-    return f"<material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse></material>"
 
 
 def box_inertia(m, x, y, z):
@@ -73,14 +68,15 @@ def inertial(m, ixx, iyy, izz, pose="0 0 0 0 0 0"):
         </inertial>"""
 
 
-def box_visual(name, x, y, z, sx, sy, sz, color, collide=True):
-    geo = f"<geometry><box><size>{sx:.4f} {sy:.4f} {sz:.4f}</size></box></geometry>"
-    s = f"""
-        <visual name="{name}"><pose>{x:.4f} {y:.4f} {z:.4f} 0 0 0</pose>{geo}{material(color)}</visual>"""
-    if collide:
-        s += f"""
-        <collision name="{name}_c"><pose>{x:.4f} {y:.4f} {z:.4f} 0 0 0</pose>{geo}</collision>"""
-    return s
+def mesh_visual(name, file, pose="0 0 0 0 0 0"):
+    return f"""
+        <visual name="{name}"><pose>{pose}</pose><geometry><mesh><uri>{MESH_DIR}/{file}</uri></mesh></geometry></visual>"""
+
+
+def box_collision(name, x0, x1, hy, z0, z1):
+    return f"""
+        <collision name="{name}"><pose>{(x0 + x1) / 2:.4f} 0 {(z0 + z1) / 2:.4f} 0 0 0</pose>
+          <geometry><box><size>{x1 - x0:.4f} {2 * hy:.4f} {z1 - z0:.4f}</size></box></geometry></collision>"""
 
 
 def wheel(name, x, y, fdir):
@@ -91,7 +87,7 @@ def wheel(name, x, y, fdir):
     return f"""
       <link name="{name}">
         <pose>{x:.4f} {y:.4f} {WHEEL_R:.4f} -1.5707963 0 0</pose>{inertial(m, i_xy, i_xy, i_z)}
-        <visual name="v"><geometry><cylinder><radius>{WHEEL_R}</radius><length>{WHEEL_W}</length></cylinder></geometry>{material(C_WHEEL)}</visual>
+{mesh_visual("v", name + ".glb", "0 0 0 1.5707963 0 0")}
         <collision name="c"><geometry><sphere><radius>{WHEEL_R}</radius></sphere></geometry>
           <surface><friction><ode><mu>1.0</mu><mu2>0.0</mu2><fdir1 gz:expressed_in="base_link">{fdir}</fdir1></ode></friction></surface>
         </collision>
@@ -105,17 +101,18 @@ def wheel(name, x, y, fdir):
 def build():
     lx, ly = WHEELBASE / 2, TRACK / 2
     body_m = TOTAL_MASS - 4 * WHEEL_MASS
-    body_h = BODY_TOP - BODY_BOTTOM
-    body_z = (BODY_BOTTOM + BODY_TOP) / 2
-    ixx, iyy, izz = box_inertia(body_m, LENGTH, BODY_W, body_h)
+    # 관성: 충돌 상자 전체를 감싸는 상자 하나로 근사
+    x0 = min(bx[1] for bx in COLLISION_BOXES)
+    x1 = max(bx[2] for bx in COLLISION_BOXES)
+    z0 = min(bx[4] for bx in COLLISION_BOXES)
+    z1 = max(bx[5] for bx in COLLISION_BOXES)
+    hy = max(bx[3] for bx in COLLISION_BOXES)
+    ixx, iyy, izz = box_inertia(body_m, x1 - x0, 2 * hy, z1 - z0)
+    body_pose = f"{(x0 + x1) / 2:.4f} 0 {(z0 + z1) / 2:.4f} 0 0 0"
 
-    # 차체: 아래 판 + 위 판 + 카메라 기둥·브래킷 (모양은 단순화)
-    body = box_visual("body", 0, 0, body_z, LENGTH, BODY_W, body_h, C_BODY)
-    body += box_visual("deck", -0.01, 0, BODY_TOP + 0.003, 0.15, 0.12, 0.006, C_DECK)
-    post_h = HEIGHT - BODY_TOP - 0.03
-    body += box_visual("cam_post", CAM_X - 0.025, 0, BODY_TOP + post_h / 2, 0.01, 0.02, post_h, C_BODY, collide=False)
-    body += box_visual("cam_bracket", CAM_X - 0.016, 0, HEIGHT - 0.015, 0.03, CAM_BRACKET_W, 0.03, C_BODY)
-    body += box_visual("ultrasonic_body", US_X - 0.005, 0, US_Z, 0.01, 0.045, 0.02, C_SENSOR, collide=False)
+    body = mesh_visual("body", "chassis.glb")
+    for bx in COLLISION_BOXES:
+        body += box_collision(*bx)
 
     sensors = f"""
         <sensor name="camera" type="camera">
@@ -149,7 +146,7 @@ def build():
 <!-- make_raspbot.py 로 자동 생성된 파일. 직접 고치지 말고 make_raspbot.py 를 고친 뒤 다시 실행하세요. -->
 <sdf version="1.9">
   <model name="raspbot">
-    <link name="base_link">{inertial(body_m, ixx, iyy, izz, f"0 0 {body_z:.4f} 0 0 0")}{body}{sensors}
+    <link name="base_link">{inertial(body_m, ixx, iyy, izz, body_pose)}{body}{sensors}
     </link>{wheels}
 
     <plugin filename="gz-sim-mecanum-drive-system" name="gz::sim::systems::MecanumDrive">
@@ -179,9 +176,9 @@ def build():
         f.write("""<?xml version="1.0"?>
 <model>
   <name>raspbot</name>
-  <version>0.1</version>
+  <version>0.2</version>
   <sdf version="1.9">model.sdf</sdf>
-  <description>Raspbot V2 (메카넘 4륜) 단순화 모델. make_raspbot.py 로 생성.</description>
+  <description>Raspbot V2 (메카넘 4륜). 겉모양은 Yahboom 공식 STEP 에서 변환한 메시, 충돌은 상자 단순화. make_raspbot.py 로 생성.</description>
 </model>
 """)
     print(f"만들었어요: {os.path.join(here, 'model.sdf')}")
