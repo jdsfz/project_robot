@@ -29,6 +29,18 @@
 
 `TargetObservationArray`는 한 번의 인식 결과에 포함된 대상 관측 목록으로 구성합니다. 상세 IDL은 파트 간 검토 후 작성합니다.
 
+B가 C와의 검토용으로 메시지 정의 초안(v0.1)을 `src/project_robot_interfaces/msg/`에 만들었습니다(`PpeState`, `TargetObservation`, `TargetObservationArray`). C는 `robot_perception` 패키지의 가짜 관측 노드로 연동을 먼저 개발할 수 있습니다. 필드와 enum 값은 B·C 합의 후 확정하며, 바꿀 때는 이 문서와 메시지 파일을 같이 고칩니다.
+
+    ros2 launch robot_perception fake_observations.launch.py scenario:=demo   # 또는 static
+    ros2 topic echo /perception/observations
+
+| 상태 | 값 (초안) |
+|---|---|
+| `PpeState.state` | `UNKNOWN=0`, `WORN=1`, `NOT_WORN=2` |
+| `TargetObservation.track_state` | `TRACKED=1`, `TEMPORARILY_LOST=2`, `EXPIRED=3` |
+| `TargetObservation.zone_event` | `NONE=0`, `ENTERED=1`, `INSIDE=2`, `EXITED=3` |
+| `TargetObservationArray.source_status` | `UNKNOWN=0`, `CAMERA_OK=1`, `STALE=2`, `DISCONNECTED=3`, `INVALID=4` |
+
 | 필드 후보 | 의미와 규칙 |
 |---|---|
 | `header.stamp` | 영상이 촬영된 시각(처리 완료 시각이 아님) |
