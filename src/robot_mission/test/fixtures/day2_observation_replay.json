@@ -1,0 +1,728 @@
+{
+  "_about": "C 2일차(12/10) 관측 입력 재현 샘플. B v0.1 TargetObservationArray와 같은 필드 구조. OPEN-07 합의 전 잠정값. 시각은 정수 sec/nanosec, 각 사례의 now가 평가 시각이다.",
+  "_constants": {
+    "source_status": {
+      "0": "SOURCE_UNKNOWN",
+      "1": "SOURCE_CAMERA_OK",
+      "2": "SOURCE_STALE",
+      "3": "SOURCE_DISCONNECTED",
+      "4": "SOURCE_INVALID"
+    },
+    "track_state": {
+      "1": "TRACK_TRACKED",
+      "2": "TRACK_TEMPORARILY_LOST",
+      "3": "TRACK_EXPIRED"
+    },
+    "ppe_state": {
+      "0": "UNKNOWN",
+      "1": "WORN",
+      "2": "NOT_WORN"
+    }
+  },
+  "cases": [
+    {
+      "name": "normal",
+      "description": "정상: TRACKED, 위치 유효, valid_until이 평가 시각보다 0.9초 뒤",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t1-1",
+            "track_id": 1,
+            "track_state": 1,
+            "helmet": {
+              "state": 2,
+              "confidence": 0.91,
+              "reason": ""
+            },
+            "vest": {
+              "state": 1,
+              "confidence": 0.88,
+              "reason": ""
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "low_resolution"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 2.5,
+              "y": -2.5,
+              "z": 0.0
+            },
+            "position_valid": true,
+            "last_seen": {
+              "sec": 1796900000,
+              "nanosec": 400000000
+            },
+            "valid_until": {
+              "sec": 1796900001,
+              "nanosec": 400000000
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "valid"
+      ]
+    },
+    {
+      "name": "normal_nanosec_margin",
+      "description": "정상: valid_until이 평가 시각보다 1ns 뒤 (나노초 정밀도 확인)",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t1-2",
+            "track_id": 1,
+            "track_state": 1,
+            "helmet": {
+              "state": 2,
+              "confidence": 0.91,
+              "reason": ""
+            },
+            "vest": {
+              "state": 1,
+              "confidence": 0.88,
+              "reason": ""
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "low_resolution"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 2.5,
+              "y": -2.5,
+              "z": 0.0
+            },
+            "position_valid": true,
+            "last_seen": {
+              "sec": 1796900000,
+              "nanosec": 400000000
+            },
+            "valid_until": {
+              "sec": 1796900000,
+              "nanosec": 500000001
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "valid"
+      ]
+    },
+    {
+      "name": "expired_at_valid_until",
+      "description": "만료: TRACKED·위치 유효지만 평가 시각 == valid_until (경계 포함)",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796899999,
+            "nanosec": 500000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t1-3",
+            "track_id": 1,
+            "track_state": 1,
+            "helmet": {
+              "state": 2,
+              "confidence": 0.91,
+              "reason": ""
+            },
+            "vest": {
+              "state": 1,
+              "confidence": 0.88,
+              "reason": ""
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "low_resolution"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 2.5,
+              "y": -2.5,
+              "z": 0.0
+            },
+            "position_valid": true,
+            "last_seen": {
+              "sec": 1796899999,
+              "nanosec": 500000000
+            },
+            "valid_until": {
+              "sec": 1796900000,
+              "nanosec": 500000000
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "expired"
+      ]
+    },
+    {
+      "name": "expired_after_valid_until",
+      "description": "만료: TRACKED·위치 유효지만 평가 시각이 valid_until보다 1ns 뒤",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796899999,
+            "nanosec": 500000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t1-4",
+            "track_id": 1,
+            "track_state": 1,
+            "helmet": {
+              "state": 2,
+              "confidence": 0.91,
+              "reason": ""
+            },
+            "vest": {
+              "state": 1,
+              "confidence": 0.88,
+              "reason": ""
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "low_resolution"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 2.5,
+              "y": -2.5,
+              "z": 0.0
+            },
+            "position_valid": true,
+            "last_seen": {
+              "sec": 1796899999,
+              "nanosec": 500000000
+            },
+            "valid_until": {
+              "sec": 1796900000,
+              "nanosec": 499999999
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "expired"
+      ]
+    },
+    {
+      "name": "expired_track_state",
+      "description": "만료: B가 track_state=EXPIRED로 보낸 트랙 (B demo 24~26초 형태)",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t2-5",
+            "track_id": 2,
+            "track_state": 3,
+            "helmet": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "vest": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "position_valid": false,
+            "last_seen": {
+              "sec": 1796899994,
+              "nanosec": 300000000
+            },
+            "valid_until": {
+              "sec": 1796899994,
+              "nanosec": 300000000
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "expired"
+      ]
+    },
+    {
+      "name": "temporarily_lost",
+      "description": "일시 상실: track_state=TEMPORARILY_LOST, 위치 무효 (B demo 18~24초 형태)",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t2-6",
+            "track_id": 2,
+            "track_state": 2,
+            "helmet": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "vest": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "position_valid": false,
+            "last_seen": {
+              "sec": 1796899998,
+              "nanosec": 300000000
+            },
+            "valid_until": {
+              "sec": 1796899998,
+              "nanosec": 300000000
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "temporarily_lost"
+      ]
+    },
+    {
+      "name": "invalid_position",
+      "description": "위치 무효: TRACKED이고 valid_until 전이지만 position_valid=false",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t1-7",
+            "track_id": 1,
+            "track_state": 1,
+            "helmet": {
+              "state": 2,
+              "confidence": 0.91,
+              "reason": ""
+            },
+            "vest": {
+              "state": 1,
+              "confidence": 0.88,
+              "reason": ""
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "low_resolution"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "position_valid": false,
+            "last_seen": {
+              "sec": 1796900000,
+              "nanosec": 400000000
+            },
+            "valid_until": {
+              "sec": 1796900001,
+              "nanosec": 400000000
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "invalid_position"
+      ]
+    },
+    {
+      "name": "disconnected",
+      "description": "영상 단절: source_status=DISCONNECTED, 관측 목록 비어 있음",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 3,
+        "observations": []
+      },
+      "expected": [
+        "disconnected"
+      ]
+    },
+    {
+      "name": "stale",
+      "description": "영상 지연: source_status=STALE, 관측 목록 비어 있음",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 2,
+        "observations": []
+      },
+      "expected": [
+        "stale"
+      ]
+    },
+    {
+      "name": "no_target",
+      "description": "정상 영상에서 대상 미검출: source_status=CAMERA_OK, 관측 목록 비어 있음",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": []
+      },
+      "expected": [
+        "no_target"
+      ]
+    },
+    {
+      "name": "multiple_observations",
+      "description": "여러 관측: 정상·일시상실·시각 만료가 한 프레임에 섞임. 결과는 관측 순서대로",
+      "now": {
+        "sec": 1796900000,
+        "nanosec": 500000000
+      },
+      "frame": {
+        "header": {
+          "stamp": {
+            "sec": 1796900000,
+            "nanosec": 400000000
+          },
+          "frame_id": "map"
+        },
+        "camera_id": "fake_cctv_0",
+        "session_id": "fake_cctv_0-s0",
+        "source_status": 1,
+        "observations": [
+          {
+            "observation_id": "fake_cctv_0-s0-t1-8",
+            "track_id": 1,
+            "track_state": 1,
+            "helmet": {
+              "state": 2,
+              "confidence": 0.91,
+              "reason": ""
+            },
+            "vest": {
+              "state": 1,
+              "confidence": 0.88,
+              "reason": ""
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "low_resolution"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 2.5,
+              "y": -2.5,
+              "z": 0.0
+            },
+            "position_valid": true,
+            "last_seen": {
+              "sec": 1796900000,
+              "nanosec": 400000000
+            },
+            "valid_until": {
+              "sec": 1796900001,
+              "nanosec": 400000000
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          },
+          {
+            "observation_id": "fake_cctv_0-s0-t2-9",
+            "track_id": 2,
+            "track_state": 2,
+            "helmet": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "vest": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "track_lost"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": 0.0,
+              "y": 0.0,
+              "z": 0.0
+            },
+            "position_valid": false,
+            "last_seen": {
+              "sec": 1796899998,
+              "nanosec": 300000000
+            },
+            "valid_until": {
+              "sec": 1796899998,
+              "nanosec": 300000000
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          },
+          {
+            "observation_id": "fake_cctv_0-s0-t4-10",
+            "track_id": 4,
+            "track_state": 1,
+            "helmet": {
+              "state": 2,
+              "confidence": 0.91,
+              "reason": ""
+            },
+            "vest": {
+              "state": 1,
+              "confidence": 0.88,
+              "reason": ""
+            },
+            "gloves": {
+              "state": 0,
+              "confidence": 0.0,
+              "reason": "low_resolution"
+            },
+            "bbox": {
+              "x_offset": 0,
+              "y_offset": 0,
+              "height": 0,
+              "width": 0,
+              "do_rectify": false
+            },
+            "position": {
+              "x": -3.0,
+              "y": 3.0,
+              "z": 0.0
+            },
+            "position_valid": true,
+            "last_seen": {
+              "sec": 1796899999,
+              "nanosec": 0
+            },
+            "valid_until": {
+              "sec": 1796900000,
+              "nanosec": 0
+            },
+            "zone_event": 0,
+            "zone_id": ""
+          }
+        ]
+      },
+      "expected": [
+        "valid",
+        "temporarily_lost",
+        "expired"
+      ]
+    }
+  ]
+}
