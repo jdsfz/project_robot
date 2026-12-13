@@ -81,3 +81,14 @@ def test_moving_target_moves():
     xs = [o.position for f in frames(period=18.0)
           for o in f.observations if o.track_id == 2]
     assert xs[0] != xs[-1]
+
+
+def test_vest_gloves_always_out_of_scope():
+    """1차 범위는 안전모만: 조끼·장갑은 항상 UNKNOWN(not_in_scope) (C-1 #16)."""
+    for fn in (fs.demo_frame, fs.static_frame):
+        for f in frames(fn):
+            for o in f.observations:
+                for p in (o.vest, o.gloves):
+                    assert p.state == fs.UNKNOWN
+                    assert p.reason == 'not_in_scope'
+                    assert p.confidence == 0.0
