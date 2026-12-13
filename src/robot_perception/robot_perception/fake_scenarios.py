@@ -92,7 +92,7 @@ def _tracked(track_id, xy, ppe, t, validity, prev_xy=None):
     event = _zone_event(prev_xy, xy) if prev_xy else ZONE_NONE
     return Obs(
         track_id=track_id, track_state=TRACKED,
-        helmet=Ppe(*ppe[0]), vest=Ppe(*ppe[1]), gloves=Ppe(*ppe[2]),
+        helmet=Ppe(*ppe), vest=OUT_OF_SCOPE, gloves=OUT_OF_SCOPE,
         position=(xy[0], xy[1], 0.0), position_valid=True,
         last_seen=t, valid_until=t + validity,
         zone_event=event, zone_id=DANGER_ZONE_ID if event else '')
@@ -100,30 +100,34 @@ def _tracked(track_id, xy, ppe, t, validity, prev_xy=None):
 
 def _lost(track_id, state, last_seen):
     # 단절된 트랙은 마지막 PPE 상태·위치를 현재 값처럼 반복하지 않는다.
-    unknown = Ppe(UNKNOWN, 0.0, LOST_REASON)
     return Obs(
         track_id=track_id, track_state=state,
-        helmet=unknown, vest=unknown, gloves=Ppe(UNKNOWN, 0.0, LOST_REASON),
+        helmet=Ppe(UNKNOWN, 0.0, LOST_REASON),
+        vest=OUT_OF_SCOPE, gloves=OUT_OF_SCOPE,
         position_valid=False, last_seen=last_seen, valid_until=last_seen)
 
 
-# 고정 대상: 안전모 미착용, 조끼 착용, 장갑 판정 불가(저해상도)
+# 1차 PPE 범위는 안전모만 (C-1 #16). 조끼·장갑은 항상 판정 범위 밖
+OUT_OF_SCOPE_REASON = 'not_in_scope'
+OUT_OF_SCOPE = Ppe(UNKNOWN, 0.0, OUT_OF_SCOPE_REASON)
+
+# 고정 대상: 안전모 미착용
 STATIC_XY = (2.5, -2.5)
-STATIC_PPE = ((NOT_WORN, 0.91, ''), (WORN, 0.88, ''),
-              (UNKNOWN, 0.0, 'low_resolution'))
-# 이동 대상: 안전모 착용, 조끼 미착용. 출입문 쪽 통로를 따라 이동
+STATIC_PPE = (NOT_WORN, 0.91, '')
+# 이동 대상: 안전모 미착용. 출입문 쪽 통로를 따라 이동
 MOVER_PATH = [(3.4, -3.2), (3.4, 0.0), (3.4, 3.0), (1.0, 3.2)]
-MOVER_PPE = ((WORN, 0.86, ''), (NOT_WORN, 0.83, ''), (WORN, 0.72, ''))
-# 위험구역 통과자: 모두 착용
+MOVER_PPE = (NOT_WORN, 0.86, '')
+# 위험구역 통과자: 안전모 착용
 ZONE_PATH = [(-1.0, 0.5), (-3.0, 3.0), (-1.0, 0.5)]
-ZONE_PPE = ((WORN, 0.93, ''), (WORN, 0.9, ''), (WORN, 0.75, ''))
+ZONE_PPE = (WORN, 0.93, '')
 
 
 def demo_frame(t, dt, validity):
     """
     60초 주기 데모 시나리오의 t초 시점 관측.
 
-    0~18   대상1 고정(안전모 미착용), 대상2 이동(조끼 미착용), 대상4 위험구역 통과
+    0~18   대상1 고정(안전모 미착용), 대상2 이동(안전모 미착용), 대상4 위험구역 통과
+    조끼·장갑은 모든 관측에서 UNKNOWN(not_in_scope) (C-1 #16)
     18~24  대상2 가려짐(TEMPORARILY_LOST, 위치 무효)
     24~26  대상2 만료(EXPIRED)
     26~38  같은 사람이 새 ID 3으로 다시 검출 (C는 대상 재확인 필요)
