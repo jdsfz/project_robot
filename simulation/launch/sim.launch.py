@@ -1,0 +1,61 @@
+"""교실 월드 + 라즈봇 + ROS 브리지를 한 번에 실행 (A-NFR-02).
+
+실행: ros2 launch simulation/launch/sim.launch.py
+"""
+import math
+import sys
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+HERE = Path(__file__).resolve().parent
+WORLD = HERE.parent / 'examples' / 'classroom' / 'classroom.sdf'
+
+sys.path.insert(0, str(HERE.parent / 'models' / 'raspbot'))
+import make_raspbot as raspbot  # noqa: E402
+
+
+def static_tf(parent, child, **pose):
+    args = [a for key, value in pose.items() for a in (f'--{key}', str(value))]
+    return Node(package='tf2_ros', executable='static_transform_publisher',
+                arguments=[*args, '--frame-id', parent, '--child-frame-id', child])
+
+
+def generate_launch_description():
+    gz_sim = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(
+            str(Path(get_package_share_directory('ros_gz_sim')) / 'launch' / 'gz_sim.launch.py')),
+        launch_arguments={
+            'gz_args': [LaunchConfiguration('gz_flags'), f' {WORLD}'],
+            'on_exit_shutdown': 'true',
+        }.items(),
+    )
+
+    bridge = Node(
+        package='ros_gz_bridge',
+        executable='parameter_bridge',
+        parameters=[{'config_file': str(HERE / 'bridge.yaml'), 'use_sim_time': True}],
+        output='screen',
+    )
+
+    # 센서 위치는 모델 생성기 설정값을 그대로 써서 모델과 TF 가 어긋나지 않게 함
+    sensor_tfs = [
+        static_tf('base_link', 'camera_link',
+                  x=raspbot.CAM_X, z=raspbot.CAM_Z, pitch=raspbot.CAM_PITCH),
+        # 광학 좌표계: z 앞, x 오른쪽, y 아래
+        static_tf('camera_link', raspbot.CAM_FRAME, roll=-math.pi / 2, yaw=-math.pi / 2),
+        static_tf('base_link', 'raspbot/base_link/ultrasonic', x=raspbot.US_X, z=raspbot.US_Z),
+    ]
+
+    return LaunchDescription([
+        DeclareLaunchArgument('gz_flags', default_value='-r',
+                              description='gz sim 옵션. -r 바로 재생, 화면 없이는 "-r -s"'),
+        gz_sim,
+        bridge,
+        *sensor_tfs,
+    ])

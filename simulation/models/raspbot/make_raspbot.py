@@ -35,6 +35,8 @@ COLLISION_BOXES = [
 # 3. 카메라 (CAD: 렌즈 앞면, 지름 14 mm 렌즈 가운데. 짐벌 정면 상태)
 CAM_X = 0.1151           # base_link → 렌즈 앞면 (CAD)
 CAM_Z = 0.1016           # 바닥 → 렌즈 가운데 높이 (CAD)
+CAM_PITCH = -math.radians(20)  # 위로 20도 (pitch 는 음수가 위). 실물 tilt 70, 협업요청 A-1 #4
+CAM_FRAME = "camera_optical_frame"  # 영상 frame_id (z 앞, x 오른쪽, y 아래). TF 는 sim.launch.py
 CAM_HFOV = 1.047         # 가로 화각 rad (60도, 임시)
 CAM_W, CAM_H = 640, 480  # 시뮬레이션 해상도
 CAM_RATE = 15            # 초당 프레임
@@ -116,7 +118,8 @@ def build():
 
     sensors = f"""
         <sensor name="camera" type="camera">
-          <pose>{CAM_X:.4f} 0 {CAM_Z:.4f} 0 0 0</pose>
+          <pose>{CAM_X:.4f} 0 {CAM_Z:.4f} 0 {CAM_PITCH:.6f} 0</pose>
+          <gz_frame_id>{CAM_FRAME}</gz_frame_id>
           <always_on>true</always_on><update_rate>{CAM_RATE}</update_rate><visualize>false</visualize>
           <topic>{CAM_TOPIC}</topic>
           <camera><horizontal_fov>{CAM_HFOV}</horizontal_fov>
