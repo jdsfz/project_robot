@@ -13,6 +13,7 @@ setup(
             ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
+        ('share/' + package_name + '/config', glob('config/*.yaml')),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -29,6 +30,7 @@ setup(
         'console_scripts': [
             'fake_observation_publisher = '
             'robot_perception.fake_observation_publisher:main',
+            'perception_node = robot_perception.perception_node:main',
         ],
     },
 )
