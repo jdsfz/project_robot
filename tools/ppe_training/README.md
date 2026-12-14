@@ -59,3 +59,16 @@ Hardhat 원본의 `person` 박스는 616개뿐이고 대부분 사진에서 사�
     $V tools/ppe_training/evaluate.py --weights ~/ppe_runs/rfdetr_s_v1/checkpoint_best_ema.pth --data ~/datasets/ppe_b_v1 --split test
 
 클래스별 COCO AP와 신뢰도 기준(기본 0.3·0.5·0.7)별 정밀도·재현율을 출력합니다. 공개 자료 점수는 참고용입니다.
+
+## 6. 사람별 안전모 판정 파일럿 (12-14)
+
+사람 검출(COCO 사전학습) → 머리 검출(`rfdetr_s_v1`) → 사람-머리 연결 → 사람별 WORN/NOT_WORN/UNKNOWN을 이미지나 영상에 돌려 봅니다. 설정은 `src/robot_perception/config/perception.yaml`의 `recognition` 절을 그대로 읽습니다. 연결 규칙은 [B 상세설계서 6.2절](../../docs/parts/B_영상인식_대상관리/상세설계서.md#62-사람과-ppe-연결)에 있습니다.
+
+    # 공개 자료 test에서 1인 20장 + 다인 20장, 정답 머리 박스와 비교
+    $V tools/ppe_training/run_pipeline.py --images ~/datasets/ppe_b_v1/test \
+        --gt ~/datasets/ppe_b_v1/test/_annotations.coco.json \
+        --pick-single 20 --pick-multi 20 --out ~/ppe_runs/pipeline_1214
+    # 영상은 N 프레임마다 하나
+    $V tools/ppe_training/run_pipeline.py --video clip.mp4 --every 5 --out ~/ppe_runs/pipeline_clip
+
+결과 폴더에는 판정을 그린 이미지(`images/`), 사람별 CSV(`people.csv`), 요약(`summary.txt`)이 남습니다. 그림에서 초록은 WORN, 빨강은 NOT_WORN, 노랑은 UNKNOWN(사유 표시)입니다. 사람에 붙은 머리는 사람 박스 위쪽 가운데와 선으로 잇고, 모호해서 못 붙인 머리는 자홍색, 어느 사람에도 안 붙은 머리는 회색입니다. 공개 자료에는 사람 정답이 없으므로, 누구의 머리인지가 맞는지는 그림을 보고 확인합니다.
