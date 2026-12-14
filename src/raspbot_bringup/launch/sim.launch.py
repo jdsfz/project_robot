@@ -1,22 +1,25 @@
-"""교실 월드 + 라즈봇 + ROS 브리지를 한 번에 실행 (A-NFR-02).
+"""
+교실 월드 + 라즈봇 + ROS 브리지 (A-NFR-02).
 
-실행: ros2 launch simulation/launch/sim.launch.py
+실행: ros2 launch raspbot_bringup sim.launch.py
 """
 import math
-import sys
 from pathlib import Path
+import sys
 
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
-HERE = Path(__file__).resolve().parent
-WORLD = HERE.parent / 'examples' / 'classroom' / 'classroom.sdf'
+PKG = Path(get_package_share_directory('raspbot_bringup'))
+# install/raspbot_bringup 의 두 단계 위 = 워크스페이스(저장소) 루트
+REPO = Path(get_package_prefix('raspbot_bringup')).parents[1]
+WORLD = REPO / 'simulation' / 'examples' / 'classroom' / 'classroom.sdf'
 
-sys.path.insert(0, str(HERE.parent / 'models' / 'raspbot'))
+sys.path.insert(0, str(REPO / 'simulation' / 'models' / 'raspbot'))
 import make_raspbot as raspbot  # noqa: E402
 
 
@@ -31,15 +34,14 @@ def generate_launch_description():
         PythonLaunchDescriptionSource(
             str(Path(get_package_share_directory('ros_gz_sim')) / 'launch' / 'gz_sim.launch.py')),
         launch_arguments={
-            'gz_args': [LaunchConfiguration('gz_flags'), f' {WORLD}'],
+            'gz_args': [LaunchConfiguration('gz_flags'), ' ', LaunchConfiguration('world')],
             'on_exit_shutdown': 'true',
         }.items(),
     )
 
     bridge = Node(
-        package='ros_gz_bridge',
-        executable='parameter_bridge',
-        parameters=[{'config_file': str(HERE / 'bridge.yaml'), 'use_sim_time': True}],
+        package='ros_gz_bridge', executable='parameter_bridge',
+        parameters=[{'config_file': str(PKG / 'config' / 'bridge.yaml'), 'use_sim_time': True}],
         output='screen',
     )
 
@@ -53,6 +55,7 @@ def generate_launch_description():
     ]
 
     return LaunchDescription([
+        DeclareLaunchArgument('world', default_value=str(WORLD)),
         DeclareLaunchArgument('gz_flags', default_value='-r',
                               description='gz sim 옵션. -r 바로 재생, 화면 없이는 "-r -s"'),
         gz_sim,
