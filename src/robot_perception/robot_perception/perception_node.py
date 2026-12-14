@@ -37,8 +37,8 @@ class PerceptionNode(Node):
         self.camera_id = p('camera_id', 'raspbot_cam_0').value
         input_type = p('input_type', 'image').value
         topic = p('image_topic', '/camera/image_raw').value
-        # 임시(A-1 미회신): A-1 #2 합의 전 Gazebo 기본 이름
-        camera_frame = p('camera_frame_id', 'raspbot/base_link/camera').value
+        # A-1 #2 합의 (12-13 A 동의): 영상 메시지는 광학 좌표계
+        camera_frame = p('camera_frame_id', 'camera_optical_frame').value
         self.output_frame_id = p('output_frame_id', 'map').value
         output_topic = p('output_topic', '/perception/observations').value
         rate = p('publish_rate_hz', 5.0).value
