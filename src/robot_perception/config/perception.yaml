@@ -29,8 +29,9 @@ perception_node:
       allowed_encodings: [rgb8, bgr8]      # Gazebo rgb8, 압축·파일 입력은 bgr8로 풀림
 
     # 사람·안전모 인식 (12-14, B 제안 초기값 — 파일럿·팀 합의 전)
-    # 지금은 오프라인 실행(tools/ppe_training/run_pipeline.py)만 읽는다. 노드 연결은 12-15
+    # 노드와 오프라인 실행(tools/ppe_training/run_pipeline.py)이 같이 읽는다 (노드 연결 12-15)
     recognition:
+      enabled: true                        # false면 인식 없이 입력 상태만 발행. true인데 rfdetr를 못 불러오면 노드 시작 실패
       person_detector:
         model: RFDETRSmall
         weights: ''                        # 빈 값이면 COCO 사전학습 가중치
@@ -47,3 +48,14 @@ perception_node:
         min_head_px: 0.0                   # low_resolution 기준. 12-16 Pi 실측 뒤 정함 (0이면 검사 안 함)
         min_person_px: 0.0                 # 머리 없이 사람이 이보다 작으면 low_resolution (0이면 검사 안 함)
         top_edge_px: 2.0                   # 사람 박스 위쪽이 화면 위에서 이 안이면 out_of_view
+
+    # 임시 추적·연속 관측 확정 (12-15, B 제안 초기값 — 실측·C 합의 전, 상세설계서 6.3절·10장 묶음 A)
+    tracking:
+      iou_match: 0.3                       # 이전 박스와 IoU가 이 이상이어야 같은 트랙
+      min_hits: 2                          # 연속 검출 2번이면 TRACKED (한 프레임짜리 거짓 검출 제외)
+      expire_after_sec: 3.0                # 놓친 지 3초 초과면 EXPIRED (묶음 A 관측 만료 시간)
+      expired_report_sec: 1.0              # EXPIRED를 1초 동안 알린 뒤 지움
+      validity_sec: 1.0                    # valid_until = 촬영 시각 + 1.0초 (C-1 #7)
+      confirm_window_sec: 2.0              # 확정 시간 창 (묶음 A: 최근 2초)
+      confirm_ratio: 0.7                   # 시간 창 판정 중 같은 상태 70% 이상이면 확정
+      confirm_min_samples: 6               # 시간 창 안 판정이 6개 미만이면 확정 안 함 (5 Hz × 2초 = 10)

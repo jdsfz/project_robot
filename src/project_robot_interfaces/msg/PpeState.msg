@@ -10,3 +10,8 @@ uint8 state
 float32 confidence
 # 판정 불가 사유 등 보조 설명 (예: occluded, low_resolution, track_lost). 없으면 빈 문자열
 string reason
+
+# 연속 관측으로 확정한 상태 (C-1 #5: C v0.5대로 B가 확정한다고 가정, 12-15 추가)
+# 최근 시간 창의 판정 중 같은 상태가 정해진 비율 이상일 때만 WORN/NOT_WORN, 아니면 UNKNOWN.
+# 트랙이 TRACKED가 아니거나 확정 전이면 UNKNOWN. 시간 창·비율은 perception.yaml tracking 절
+uint8 confirmed_state
