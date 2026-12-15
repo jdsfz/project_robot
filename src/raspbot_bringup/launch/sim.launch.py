@@ -54,6 +54,12 @@ def generate_launch_description():
         static_tf('base_link', 'raspbot/base_link/ultrasonic', x=raspbot.US_X, z=raspbot.US_Z),
     ]
 
+    safety = Node(
+        package='raspbot_bringup', executable='safety_monitor',
+        parameters=[str(PKG / 'config' / 'safety.yaml'), {'use_sim_time': True}],
+        output='screen',
+    )
+
     return LaunchDescription([
         DeclareLaunchArgument('world', default_value=str(WORLD)),
         DeclareLaunchArgument('gz_flags', default_value='-r',
@@ -61,4 +67,5 @@ def generate_launch_description():
         gz_sim,
         bridge,
         *sensor_tfs,
+        safety,
     ])

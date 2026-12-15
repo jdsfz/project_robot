@@ -1,0 +1,8 @@
+# 안전 계층 설정 (A-NFR-01). 수치는 임시값, 안전 정지 기준 합의(OPEN-05) 후 확정
+safety_monitor:
+  ros__parameters:
+    cmd_timeout: 0.5      # s, 명령이 이 시간 넘게 안 오면 정지 (A-SAF-01)
+    sensor_timeout: 1.0   # s, 초음파가 이 시간 넘게 안 오면 자율 주행 정지 (A-SAF-05)
+    max_linear: 0.2       # m/s, 앞뒤·옆 최대 속도 (A-SAF-07)
+    max_angular: 1.0      # rad/s, 최대 회전 속도
+    stop_distance: 0.15   # m, 전방 장애물이 이보다 가까우면 전진 금지 (A-OBS-01)
