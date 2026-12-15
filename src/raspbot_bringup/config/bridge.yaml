@@ -5,7 +5,8 @@
   gz_type_name: gz.msgs.Clock
   direction: GZ_TO_ROS
 
-- ros_topic_name: /cmd_vel
+# 로봇은 안전 계층을 거친 명령만 받는다
+- ros_topic_name: /cmd_vel_safe
   gz_topic_name: /cmd_vel
   ros_type_name: geometry_msgs/msg/Twist
   gz_type_name: gz.msgs.Twist

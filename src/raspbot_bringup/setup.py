@@ -24,6 +24,7 @@ setup(
     extras_require={'test': ['pytest']},
     entry_points={
         'console_scripts': [
+            'safety_monitor = raspbot_bringup.safety_monitor:main',
         ],
     },
 )
