@@ -852,6 +852,156 @@
           <material><ambient>0.95 0.8 0.1 1.0</ambient><diffuse>0.95 0.8 0.1 1.0</diffuse></material></visual>
       </link>
     </model>
+    <model name="standby_area">
+      <static>true</static>
+      <pose>0.000 -3.200 0 0 0 0</pose>
+      <link name="area">
+        <pose>0.000 0.000 0.005 0 0 0</pose>
+        <visual name="v"><geometry><box><size>0.500 0.500 0.01</size></box></geometry>
+          <transparency>0.00</transparency>
+          <material><ambient>0.1 0.7 0.25 1.0</ambient><diffuse>0.1 0.7 0.25 1.0</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="charging_station">
+      <static>true</static>
+      <pose>-2.000 0.000 0 0 0 0</pose>
+      <link name="charger">
+        <pose>0.000 -3.765 0.075 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.300 0.120 0.150</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.300 0.120 0.150</size></box></geometry>
+          <material><ambient>0.2 0.2 0.22 1</ambient><diffuse>0.2 0.2 0.22 1</diffuse></material></visual>
+      </link>
+      <link name="led">
+        <pose>0.000 -3.700 0.112 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.180 0.010 0.020</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.180 0.010 0.020</size></box></geometry>
+          <material><ambient>0.2 1.0 0.3 1</ambient><diffuse>0.2 1.0 0.3 1</diffuse></material></visual>
+      </link>
+      <link name="pad">
+        <pose>0.000 -3.450 0.005 0 0 0</pose>
+        <visual name="v"><geometry><box><size>0.400 0.400 0.01</size></box></geometry>
+          <transparency>0.00</transparency>
+          <material><ambient>0.1 0.35 0.9 1.0</ambient><diffuse>0.1 0.35 0.9 1.0</diffuse></material></visual>
+      </link>
+    </model>
+    <model name="helmet_station">
+      <static>true</static>
+      <pose>1.800 0.000 0 0 0 0</pose>
+      <link name="side0">
+        <pose>0.430 -3.675 0.650 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.040 0.300 1.300</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.040 0.300 1.300</size></box></geometry>
+          <material><ambient>0.1 0.25 0.6 1</ambient><diffuse>0.1 0.25 0.6 1</diffuse></material></visual>
+      </link>
+      <link name="side1">
+        <pose>-0.430 -3.675 0.650 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.040 0.300 1.300</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.040 0.300 1.300</size></box></geometry>
+          <material><ambient>0.1 0.25 0.6 1</ambient><diffuse>0.1 0.25 0.6 1</diffuse></material></visual>
+      </link>
+      <link name="shelf0">
+        <pose>0.000 -3.675 0.035 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.900 0.300 0.030</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.900 0.300 0.030</size></box></geometry>
+          <material><ambient>0.95 0.45 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+      </link>
+      <link name="shelf1">
+        <pose>0.000 -3.675 0.435 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.900 0.300 0.030</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.900 0.300 0.030</size></box></geometry>
+          <material><ambient>0.95 0.45 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+      </link>
+      <link name="helmet1_0">
+        <pose>-0.280 -3.675 0.455 0 0 1.5708</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+      <link name="helmet1_1">
+        <pose>0.000 -3.675 0.455 0 0 1.5708</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>1.0 0.75 0.0 1</ambient><diffuse>1.0 0.75 0.0 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+      <link name="helmet1_2">
+        <pose>0.280 -3.675 0.455 0 0 1.5708</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+      <link name="shelf2">
+        <pose>0.000 -3.675 0.885 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.900 0.300 0.030</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.900 0.300 0.030</size></box></geometry>
+          <material><ambient>0.95 0.45 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+      </link>
+      <link name="helmet2_0">
+        <pose>-0.280 -3.675 0.905 0 0 1.5708</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>1.0 0.75 0.0 1</ambient><diffuse>1.0 0.75 0.0 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+      <link name="helmet2_1">
+        <pose>0.000 -3.675 0.905 0 0 1.5708</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+      <link name="helmet2_2">
+        <pose>0.280 -3.675 0.905 0 0 1.5708</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>1.0 0.75 0.0 1</ambient><diffuse>1.0 0.75 0.0 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+      <link name="shelf3">
+        <pose>0.000 -3.675 1.285 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.900 0.300 0.030</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.900 0.300 0.030</size></box></geometry>
+          <material><ambient>0.95 0.45 0.1 1</ambient><diffuse>0.95 0.45 0.1 1</diffuse></material></visual>
+      </link>
+      <link name="sign">
+        <pose>0.000 -3.815 1.500 0 0 0.000</pose>
+        <collision name="c"><geometry><box><size>0.900 0.020 0.300</size></box></geometry></collision>
+        <visual name="v"><geometry><box><size>0.900 0.020 0.300</size></box></geometry>
+          <material><ambient>1.0 0.75 0.0 1</ambient><diffuse>1.0 0.75 0.0 1</diffuse></material></visual>
+      </link>
+    </model>
+    <include>
+      <name>worker1_helmet</name>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Standing person/3</uri>
+      <static>true</static>
+      <pose>1.100 3.590 0 0 0 -1.2900</pose>
+    </include>
+    <model name="worker1_helmet_hardhat">
+      <static>true</static>
+      <pose>0.000 0.000 0 0 0 0</pose>
+      <link name="link">
+        <pose>1.053 3.571 1.820 0 0 -2.8608</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>1.0 0.75 0.0 1</ambient><diffuse>1.0 0.75 0.0 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+    </model>
+    <include>
+      <name>worker2_no_helmet</name>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Casual female/4</uri>
+      <static>true</static>
+      <pose>1.290 2.050 0 0 0 -0.8000</pose>
+    </include>
+    <include>
+      <name>worker3_helmet</name>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Casual female/4</uri>
+      <static>true</static>
+      <pose>2.780 3.230 0 0 0 0.0900</pose>
+    </include>
+    <model name="worker3_helmet_hardhat">
+      <static>true</static>
+      <pose>0.000 0.000 0 0 0 0</pose>
+      <link name="link">
+        <pose>2.782 3.210 1.580 0 0 -1.4808</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>0.95 0.95 0.95 1</ambient><diffuse>0.95 0.95 0.95 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>
+    </model>
+    <include>
+      <name>worker4_no_helmet</name>
+      <uri>https://fuel.gazebosim.org/1.0/OpenRobotics/models/Standing person/3</uri>
+      <static>true</static>
+      <pose>2.990 2.540 0 0 0 -1.6400</pose>
+    </include>
     <model name="raspbot">
       <pose>0.000 -3.200 0.01 0 0 1.5708</pose>
     <link name="base_link">

@@ -11,6 +11,7 @@
   z : 바닥(0) → 위
   방 한가운데 바닥이 (0, 0, 0). 단위는 m(미터).
 """
+import math
 import os
 
 # ============================== [설정] ==============================
@@ -72,7 +73,40 @@ LINE_W = 0.06      # 통로 바닥의 노란 선 폭 (보이기만 하고 부딪
 #    로봇 치수를 바꾸면 make_raspbot.py → make_classroom.py 순서로 다시 실행.
 ROBOT = dict(x=0.0, y=-3.2, yaw=1.5708)
 
-# 6. 색 (빨강, 초록, 파랑) 0~1
+# 6. 작업자: 안전모 착용·미착용 확인용 (B 파트 PPE 판정 시험, A-OBS-02 사람 장애물)
+#    사람 모델은 Gazebo Fuel(CC0)에서 처음 실행할 때 내려받음 (인터넷 필요, ~/.gz/fuel 에 저장, 약 50 MB).
+#    안전모는 simulation/models/hardhat/hardhat.obj (make_hardhat.py 로 생성).
+#    PERSON_MODELS: Fuel 모델 주소 → 모델 좌표 기준 안전모 자리 (x, y, z). 사람은 yaw 0 일 때 -y 를 봄.
+#    버전(/3, /4)을 고정해 둠. 바꾸면 안전모 자리를 다시 맞춰야 함 (렌더링으로 맞춘 값).
+FUEL = "https://fuel.gazebosim.org/1.0/OpenRobotics/models/"
+PERSON_MODELS = {
+    "Standing person/3": (0.005, -0.05, 1.82),   # 남성, 키 약 1.9 m
+    "Casual female/4": (0.0, -0.02, 1.58),       # 여성, 키 약 1.65 m
+}
+#    앞쪽 빈 공간(기계 위험구역 오른쪽, 깊이 2 m)에 둠. 로봇이 (-1.5, 2.85)에서 +x 를 보면 서로 가리지 않게
+#    부채꼴(방향 -16°~+16°, 거리 2.7~4.5 m)로 보임. 카메라 20° 위 → 안전모는 약 1.7 m 부터 화면에 들어옴 (A-1 #4).
+#    yaw: 앞·옆·뒤 모습이 다 나오게 섞음. helmet = 안전모 색 (r, g, b), None 이면 미착용.
+#    같은 모델을 착용·미착용 한 번씩 써서 얼굴·옷이 아니라 안전모로만 구분되게 함.
+HELMET_YELLOW, HELMET_WHITE = (1.0, 0.75, 0.0), (0.95, 0.95, 0.95)
+WORKERS = [
+    dict(name="worker1_helmet", model="Standing person/3", x=1.10, y=3.59, yaw=-1.29, helmet=HELMET_YELLOW),
+    dict(name="worker2_no_helmet", model="Casual female/4", x=1.29, y=2.05, yaw=-0.80, helmet=None),
+    dict(name="worker3_helmet", model="Casual female/4", x=2.78, y=3.23, yaw=0.09, helmet=HELMET_WHITE),
+    dict(name="worker4_no_helmet", model="Standing person/3", x=2.99, y=2.54, yaw=-1.64, helmet=None),
+]
+
+# 7. 로봇 집 (뒤쪽 빈 공간, 뒷벽 앞): 대기 구역, 충전소, 안전모 보관함
+#    *_POSE = 로봇이 서야 할 자리 (x, y, yaw). Nav2 목표·C 임무 위치로 그대로 씀 (map 좌표 = 월드 좌표).
+#    대기 구역 = 로봇 시작 위치. 바닥에 초록 표시만 하고 부딪히지 않음.
+STANDBY_POSE = (ROBOT["x"], ROBOT["y"], ROBOT["yaw"])
+#    충전소: 뒷벽에 붙은 충전기 + 바닥 파란 표시. 로봇은 충전기를 보고(-y) 표시 위에 섬 (자동 충전, 12-19).
+CHARGER = dict(x=-2.0, w=0.30, d=0.12, h=0.15)
+CHARGE_POSE = (CHARGER["x"], -3.45, -1.5708)
+#    안전모 보관함: 뒷벽에 붙은 2단 선반, 칸마다 안전모 3개. 로봇은 보관함을 보고(-y) 섬.
+HELMET_SHELF = dict(x=1.8, w=0.9, d=0.30, levels=(0.45, 0.90), top=1.30)
+HELMET_POSE = (HELMET_SHELF["x"], -3.25, -1.5708)
+
+# 8. 색 (빨강, 초록, 파랑) 0~1
 C_WALL = (0.75, 0.77, 0.78)
 C_FLOOR = (0.50, 0.51, 0.52)
 C_POST = (0.10, 0.25, 0.60)
@@ -86,6 +120,10 @@ C_DANGER = (0.90, 0.10, 0.10)
 C_PILLAR = (0.80, 0.80, 0.78)
 C_SIGN = (0.05, 0.45, 0.25)
 C_DOOR = (0.40, 0.43, 0.47)
+C_STANDBY = (0.10, 0.70, 0.25)
+C_CHARGE = (0.10, 0.35, 0.90)
+C_CHARGER = (0.20, 0.20, 0.22)
+C_LED = (0.20, 1.00, 0.30)
 
 # ============================ [설정 끝] ============================
 
@@ -138,6 +176,36 @@ def model(name, x, y, links):
       <static>true</static>
       <pose>{x:.3f} {y:.3f} 0 0 0 0</pose>{links}
     </model>"""
+
+
+def hardhat(name, x, y, z, yaw, color):
+    """안전모 한 개 (보이기만 함). yaw 는 앞챙 방향."""
+    r, g, b = color
+    return f"""
+      <link name="{name}">
+        <pose>{x:.3f} {y:.3f} {z:.3f} 0 0 {yaw:.4f}</pose>
+        <visual name="v"><geometry><mesh><uri>../../models/hardhat/hardhat.obj</uri></mesh></geometry>
+          <material><ambient>{r} {g} {b} 1</ambient><diffuse>{r} {g} {b} 1</diffuse><specular>0.4 0.4 0.4 1</specular></material></visual>
+      </link>"""
+
+
+def worker(w):
+    """Fuel 사람 모델 + (착용이면) 머리 위 안전모. 사람이 돌아가 있으면 안전모 자리도 같이 돌림."""
+    s = f"""
+    <include>
+      <name>{w['name']}</name>
+      <uri>{FUEL}{w['model']}</uri>
+      <static>true</static>
+      <pose>{w['x']:.3f} {w['y']:.3f} 0 0 0 {w['yaw']:.4f}</pose>
+    </include>"""
+    if w["helmet"]:
+        hx, hy, hz = PERSON_MODELS[w["model"]]
+        c, sn = math.cos(w["yaw"]), math.sin(w["yaw"])
+        # 안전모 +x(앞챙) 를 사람이 보는 방향(-y)에 맞춤
+        s += model(f"{w['name']}_hardhat", 0, 0,
+                   hardhat("link", w["x"] + c * hx - sn * hy, w["y"] + sn * hx + c * hy, hz,
+                           w["yaw"] - math.pi / 2, w["helmet"]))
+    return s
 
 
 def rack_links(w, d):
@@ -229,6 +297,32 @@ def build():
                           C_LINE, alpha=1.0)
     parts.append(model("aisle_lines", 0, 0, lines))
 
+    # ---- 로봇 집: 대기 구역, 충전소, 안전모 보관함 (뒷벽 앞) ----
+    wall_in = -half_d + WALL_T / 2              # 뒷벽 안쪽 면 y
+    parts.append(model("standby_area", STANDBY_POSE[0], STANDBY_POSE[1],
+                       zone("area", 0, 0, 0.5, 0.5, C_STANDBY, alpha=1.0)))
+    ch = CHARGER
+    links = box("charger", 0, wall_in + ch["d"] / 2, ch["h"] / 2, ch["w"], ch["d"], ch["h"], C_CHARGER)
+    links += box("led", 0, wall_in + ch["d"] + 0.005, ch["h"] * 0.75, ch["w"] * 0.6, 0.01, 0.02, C_LED)
+    links += zone("pad", 0, CHARGE_POSE[1], 0.4, 0.4, C_CHARGE, alpha=1.0)
+    parts.append(model("charging_station", ch["x"], 0, links))
+    hs = HELMET_SHELF
+    y0, t, post = wall_in + hs["d"] / 2, 0.03, 0.04
+    links = ""
+    for i, sx in enumerate((1, -1)):           # 옆판 2장 + 선반
+        links += box(f"side{i}", sx * (hs["w"] - post) / 2, y0, hs["top"] / 2, post, hs["d"], hs["top"], C_POST)
+    for i, h in enumerate((0.05,) + hs["levels"] + (hs["top"],)):
+        links += box(f"shelf{i}", 0, y0, h - t / 2, hs["w"], hs["d"], t, C_SHELF)
+        if h in hs["levels"]:                   # 칸마다 안전모 3개, 앞챙이 통로 쪽(+y)
+            for k in range(3):
+                links += hardhat(f"helmet{i}_{k}", (k - 1) * 0.28, y0, h + 0.005, math.pi / 2,
+                                 (HELMET_YELLOW, HELMET_WHITE)[(i + k) % 2])
+    links += box("sign", 0, wall_in + 0.01, hs["top"] + 0.2, hs["w"], 0.02, 0.3, HELMET_YELLOW)
+    parts.append(model("helmet_station", hs["x"], 0, links))
+
+    # ---- 작업자 (안전모 착용·미착용) ----
+    parts += [worker(w) for w in WORKERS]
+
     # ---- 라즈봇: simulation/models/raspbot/model.sdf 의 <model> 을 그대로 넣고 시작 위치만 붙임 ----
     robot = ""
     if ROBOT:
@@ -286,7 +380,9 @@ def build():
     with open(out, "w", encoding="utf-8") as f:
         f.write(world)
     print(f"만들었어요: {out}")
-    print(f"랙 {racks}개")
+    print(f"랙 {racks}개, 작업자 {len(WORKERS)}명 (안전모 착용 {sum(1 for w in WORKERS if w['helmet'])}명)")
+    for name, (x, y, yaw) in (("대기", STANDBY_POSE), ("충전", CHARGE_POSE), ("안전모", HELMET_POSE)):
+        print(f"{name} 위치: x={x:.2f} y={y:.2f} yaw={yaw:.4f}")
     print(f"보기: gz sim {out}")
 
 
