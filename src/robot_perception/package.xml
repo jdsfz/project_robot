@@ -3,7 +3,7 @@
 <package format="3">
   <name>robot_perception</name>
   <version>0.0.1</version>
-  <description>B 파트 영상 인식·대상 관측 (현재: C 연동용 가짜 관측 노드, 영상 입력 상태 발행 노드)</description>
+  <description>B 파트 영상 인식·대상 관측 (가짜 관측 노드, 인식·추적 관측 노드)</description>
   <maintainer email="jdsfz@naver.com">sub</maintainer>
   <license>TODO: License declaration</license>
 

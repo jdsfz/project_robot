@@ -33,6 +33,9 @@ def _to_ppe(ppe):
     msg.state = ppe.state
     msg.confidence = float(ppe.confidence)
     msg.reason = ppe.reason
+    # 가짜 시나리오의 판정은 일정하므로 확정 상태 = 판정 (12-15 confirmed_state 추가).
+    # 끊긴 트랙·판정 불가는 UNKNOWN이라 확정도 UNKNOWN
+    msg.confirmed_state = ppe.state
     return msg
 
 
