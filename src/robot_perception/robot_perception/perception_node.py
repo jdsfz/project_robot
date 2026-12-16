@@ -17,7 +17,10 @@ recognition.enabled가 false이면 인식 없이 입력 상태만 발행한다 (
 불러오지 못하면 노드를 시작하지 않는다 (CAMERA_OK에 빈 목록을 보내 '대상
 없음'으로 오해되지 않게).
 
-위치(position)는 아직 계산하지 않으므로 position_valid=false (12-16 좌표 변환).
+위치(position)는 사람 박스 아래쪽 가운데를 바닥면에 투영해 map 좌표로 낸다
+(12-16, ground_projection). 보정 정보는 camera_info_topic, 카메라 자세는 촬영
+시각의 TF(output_frame_id ← 영상 frame_id)를 쓴다. 못 쓰면 position_valid=false
+이고 사유는 로그에만 남긴다 (메시지에 위치 사유 필드 없음).
 
 파라미터는 config/perception.yaml 참고. 시뮬레이션에서는 use_sim_time:=true.
 """
@@ -31,7 +34,10 @@ import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
+from rclpy.time import Time as RosTime
 
+from robot_perception import ground_projection as gp
 from robot_perception import video_input
 from robot_perception.association import (
     AssociationConfig, not_in_scope, STATE_NAMES)
@@ -39,7 +45,8 @@ from robot_perception.frame_health import (
     FrameHealth, HealthConfig, SOURCE_CAMERA_OK, STATUS_NAMES)
 from robot_perception.tracker import (
     TRACK_STATE_NAMES, TRACKED, Tracker, TrackerConfig)
-from sensor_msgs.msg import RegionOfInterest
+from sensor_msgs.msg import CameraInfo, RegionOfInterest
+import tf2_ros
 
 
 def _to_time(sec):
@@ -120,6 +127,20 @@ class PerceptionNode(Node):
         self.obs_seq = 0
         self.prev_tracks = {}         # track_id → (track_state, confirmed)
 
+        # 위치 산출 (12-16): 보정 정보 + 촬영 시각 TF
+        self.position_cfg = gp.PositionConfig(**{
+            k: p(f'position.{k}', v).value
+            for k, v in vars(gp.PositionConfig()).items()})
+        self.camera_model = None
+        self.prev_positions = {}      # track_id → (valid, reason)
+        self.tf_buffer = tf2_ros.Buffer()
+        self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
+        info_topic = p('camera_info_topic', '/camera/camera_info').value
+        if info_topic:
+            self.create_subscription(CameraInfo, info_topic,
+                                     self._on_camera_info,
+                                     qos_profile_sensor_data)
+
         self.source = video_input.make_source(
             self, input_type, self.camera_id, camera_frame, self._on_frame,
             topic=topic,
@@ -162,6 +183,37 @@ class PerceptionNode(Node):
         _, elapsed = pipeline.process(np.zeros((480, 640, 3), np.uint8))
         self.get_logger().info(f'recognition warm-up {elapsed:.2f}s')
         return pipeline
+
+    def _on_camera_info(self, msg):
+        model = gp.CameraModel.from_camera_info(msg)
+        if model != self.camera_model:
+            self.get_logger().info(
+                f'camera_info {msg.width}x{msg.height} '
+                + (f'fx={model.fx:.2f} fy={model.fy:.2f} '
+                   f'cx={model.cx:.1f} cy={model.cy:.1f}' if model
+                   else 'invalid K'))
+        self.camera_model = model
+
+    def camera_pose(self, frame):
+        """촬영 시각의 map ← 카메라 4×4 변환과 사유. 못 구하면 (None, 사유)."""
+        target, source = self.output_frame_id, frame.frame_id
+        when = RosTime(nanoseconds=int(round(frame.stamp * 1e9)))
+        try:
+            tf = self.tf_buffer.lookup_transform(target, source, when)
+        except tf2_ros.ExtrapolationException as e:
+            # 촬영 시각보다 TF가 조금 늦게 오는 경우만 가장 최근 값을 쓴다
+            try:
+                tf = self.tf_buffer.lookup_transform(target, source, RosTime())
+            except tf2_ros.TransformException:
+                return None, str(e).splitlines()[0]
+            gap = frame.stamp - (tf.header.stamp.sec
+                                 + tf.header.stamp.nanosec * 1e-9)
+            if not 0.0 <= gap <= self.position_cfg.tf_tolerance_sec:
+                return None, str(e).splitlines()[0]
+        except tf2_ros.TransformException as e:
+            return None, str(e).splitlines()[0]
+        t, q = tf.transform.translation, tf.transform.rotation
+        return gp.transform_matrix((t.x, t.y, t.z), (q.x, q.y, q.z, q.w)), ''
 
     def _steady(self):
         return self.steady.now().nanoseconds * 1e-9
@@ -211,6 +263,7 @@ class PerceptionNode(Node):
         if st.new_session:
             self.tracker.reset()
             self.prev_tracks = {}
+            self.prev_positions = {}
         # CAMERA_OK가 아니면 observations는 빈 목록 (C-1 메시지 규칙)
         if ok and self.pipeline is not None:
             f = self.last_frame
@@ -222,9 +275,22 @@ class PerceptionNode(Node):
             if outputs is None:
                 return
             msg.header.stamp = _to_time(f.stamp)
+            pose, why = self.camera_pose(f)
+            if pose is None and self.camera_model is not None and any(
+                    o.track_state == TRACKED for o in outputs):
+                self.get_logger().warning(
+                    f'no camera TF {self.output_frame_id} <- {f.frame_id} '
+                    f'at {f.stamp:.3f}: {why}', throttle_duration_sec=5.0)
+            positions = {}
             for o in outputs:
+                pos = gp.estimate(
+                    o.box if o.track_state == TRACKED else None,
+                    self.camera_model, pose, self.position_cfg,
+                    (f.width, f.height))
+                positions[o.track_id] = pos
                 msg.observations.append(
-                    self._to_observation(o, msg.session_id, f))
+                    self._to_observation(o, msg.session_id, f, pos))
+            self._log_positions(positions, f)
 
         self.pub.publish(msg)
 
@@ -258,7 +324,22 @@ class PerceptionNode(Node):
             self.get_logger().info(f'track t{tid} removed stamp={f.stamp:.3f}')
         self.prev_tracks = now
 
-    def _to_observation(self, o, session_id, f):
+    def _log_positions(self, positions, f):
+        """트랙별 위치 유효 여부·사유가 바뀔 때만 남긴다."""
+        for tid, pos in positions.items():
+            key = (pos.valid, pos.reason)
+            if self.prev_positions.get(tid) != key:
+                self.get_logger().info(
+                    f'position t{tid} '
+                    + ('valid' if pos.valid else f'invalid({pos.reason})')
+                    + (f' x={pos.x:.2f} y={pos.y:.2f} dist={pos.distance:.2f}'
+                       f' err={pos.expected_error:.2f}'
+                       if pos.distance else '')
+                    + f' stamp={f.stamp:.3f}')
+        self.prev_positions = {
+            tid: (pos.valid, pos.reason) for tid, pos in positions.items()}
+
+    def _to_observation(self, o, session_id, f, pos=None):
         self.obs_seq += 1
         ob = TargetObservation()
         ob.observation_id = f'{session_id}-t{o.track_id}-{self.obs_seq}'
@@ -269,7 +350,12 @@ class PerceptionNode(Node):
         ob.gloves = _to_ppe(not_in_scope())
         ob.bbox = _to_roi(o.box if o.track_state == TRACKED else None,
                           f.width, f.height)
-        ob.position_valid = False     # 좌표 변환은 12-16
+        if pos is not None and pos.valid:
+            ob.position.x, ob.position.y = float(pos.x), float(pos.y)
+            ob.position.z = float(self.position_cfg.ground_z)
+            ob.position_valid = True
+        else:
+            ob.position_valid = False
         ob.last_seen = _to_time(o.last_seen)
         ob.valid_until = _to_time(o.valid_until)
         return ob

@@ -187,3 +187,123 @@ def test_tracks_published_with_tracker(ros):
         ex.shutdown()
         node.destroy_node()
         helper.destroy_node()
+
+
+class FakeWidePipeline:
+    """64×48 영상에서 발밑이 (24, 40)인 사람 한 명 (위치 시험용)."""
+
+    def process(self, rgb):
+        from robot_perception.association import (
+            AssociationConfig, associate, Detection)
+        assert rgb.shape == (48, 64, 3)
+        persons = [Detection('person', 0.9, (20, 5, 28, 40))]
+        heads = [Detection('head', 0.8, (22, 5, 26, 9))]
+        return associate(persons, heads, AssociationConfig()), 0.001
+
+
+def test_position_from_camera_info_and_tf(ros):
+    """보정 정보와 TF가 생기면 position_valid=true, 값은 투영 결과와 같음."""
+    import math
+
+    from geometry_msgs.msg import TransformStamped
+    import numpy as np
+    from robot_perception import ground_projection as gp
+    from sensor_msgs.msg import CameraInfo
+    from tf2_ros import StaticTransformBroadcaster
+
+    info_topic = '/test_perception/camera_info'
+    params = [
+        Parameter('camera_id', value='test_cam'),
+        Parameter('image_topic', value=TOPIC),
+        Parameter('camera_info_topic', value=info_topic),
+        Parameter('output_topic', value=OUT),
+        Parameter('output_frame_id', value='map'),
+        Parameter('publish_rate_hz', value=10.0),
+        Parameter('health.min_rate_hz', value=0.0),
+    ]
+    node = PerceptionNode(pipeline=FakeWidePipeline(),
+                          parameter_overrides=params)
+    helper = rclpy.create_node('test_helper3')
+    pub = helper.create_publisher(Image, TOPIC, 10)
+    info_pub = helper.create_publisher(CameraInfo, info_topic, 10)
+    got = []
+    helper.create_subscription(Obs, OUT, got.append, 10)
+    ex = SingleThreadedExecutor()
+    ex.add_node(node)
+    ex.add_node(helper)
+
+    info = CameraInfo()
+    info.width, info.height = 64, 48
+    info.k = [50.0, 0.0, 32.0, 0.0, 50.0, 24.0, 0.0, 0.0, 1.0]
+    info.d = [0.0] * 5
+
+    # map ← 광학: 카메라 (1, 2, 1) 위치에서 +x를 보며 30° 아래로
+    pitch = math.radians(30)
+    base = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], float)  # 광학 → 앞 수평
+    down = np.array([[math.cos(pitch), 0, math.sin(pitch)], [0, 1, 0],
+                     [-math.sin(pitch), 0, math.cos(pitch)]])
+    rot = down @ base
+    w = math.sqrt(max(0.0, 1 + rot[0, 0] + rot[1, 1] + rot[2, 2])) / 2
+    tf = TransformStamped()
+    tf.header.frame_id, tf.child_frame_id = 'map', 'cam_optical'
+    tf.transform.translation.x = 1.0
+    tf.transform.translation.y = 2.0
+    tf.transform.translation.z = 1.0
+    tf.transform.rotation.w = w
+    tf.transform.rotation.x = (rot[2, 1] - rot[1, 2]) / (4 * w)
+    tf.transform.rotation.y = (rot[0, 2] - rot[2, 0]) / (4 * w)
+    tf.transform.rotation.z = (rot[1, 0] - rot[0, 1]) / (4 * w)
+    pose = np.eye(4)
+    pose[:3, :3], pose[:3, 3] = rot, (1.0, 2.0, 1.0)
+    cam = gp.CameraModel.from_camera_info(info)
+    expect = gp.ground_point(cam, pose, 24.0, 40.0)
+
+    def run(seconds, until, with_info):
+        end = time.monotonic() + seconds
+        next_send = 0.0
+        while time.monotonic() < end:
+            if got and until(got[-1]):
+                return True
+            if time.monotonic() >= next_send:
+                msg = Image()
+                msg.header.stamp = node.get_clock().now().to_msg()
+                msg.header.frame_id = 'cam_optical'
+                msg.width, msg.height, msg.encoding = 64, 48, 'rgb8'
+                msg.step = 64 * 3
+                msg.data = bytes(64 * 3 * 48)
+                pub.publish(msg)
+                if with_info:
+                    info.header = msg.header
+                    info_pub.publish(info)
+                next_send = time.monotonic() + 1 / 30
+            ex.spin_once(timeout_sec=0.005)
+        return False
+
+    def tracked(valid):
+        return lambda m: any(
+            o.track_state == TargetObservation.TRACK_TRACKED
+            and o.position_valid == valid for o in m.observations)
+
+    broadcaster = None
+    try:
+        # 보정 정보·TF가 없으면 추적은 되지만 위치는 무효
+        assert run(3.0, tracked(False), with_info=False)
+        # 보정 정보만 있으면 아직 무효 (no_tf)
+        n = len(got)
+        run(0.5, lambda m: False, with_info=True)
+        assert got[n:] and not any(
+            o.position_valid for m in got[n:] for o in m.observations)
+        # TF까지 있으면 유효
+        broadcaster = StaticTransformBroadcaster(helper)
+        tf.header.stamp = helper.get_clock().now().to_msg()
+        broadcaster.sendTransform(tf)
+        assert run(3.0, tracked(True), with_info=True)
+        o = got[-1].observations[0]
+        assert o.position.x == pytest.approx(expect[0], abs=1e-4)
+        assert o.position.y == pytest.approx(expect[1], abs=1e-4)
+        assert o.position.z == 0.0
+        assert got[-1].header.frame_id == 'map'
+    finally:
+        ex.shutdown()
+        node.destroy_node()
+        helper.destroy_node()
