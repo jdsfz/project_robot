@@ -52,11 +52,13 @@ def generate_launch_description():
         # 광학 좌표계: z 앞, x 오른쪽, y 아래
         static_tf('camera_link', raspbot.CAM_FRAME, roll=-math.pi / 2, yaw=-math.pi / 2),
         static_tf('base_link', 'raspbot/base_link/ultrasonic', x=raspbot.US_X, z=raspbot.US_Z),
+        static_tf('base_link', 'raspbot/base_link/lidar', x=raspbot.LIDAR_X, z=raspbot.LIDAR_Z),
+
     ]
 
     safety = Node(
         package='raspbot_bringup', executable='safety_monitor',
-        parameters=[str(PKG / 'config' / 'safety.yaml'), {'use_sim_time': True}],
+        parameters=[str(PKG / 'config' / 'safety.yaml')],
         output='screen',
     )
 

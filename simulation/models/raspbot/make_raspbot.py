@@ -47,6 +47,12 @@ US_Z = 0.0610            # 바닥 → 센서 가운데 높이 (CAD)
 US_MIN, US_MAX = 0.02, 4.0
 US_FOV = 0.26            # 좌우 화각 rad (약 15도)
 US_RATE = 10
+# 가상 라이다 (시뮬 전용, 실물에는 없음): SLAM 지도 작성용
+LIDAR_X, LIDAR_Z = -0.012, 0.150   # 차체 뒤쪽 윗면 위 (몸체에 가리지 않게)
+LIDAR_MIN, LIDAR_MAX = 0.12, 8.0   # 최소 거리를 차체보다 길게 → 자기 몸이 안 찍힘
+LIDAR_SAMPLES = 360                # 1도에 1개, 360도
+LIDAR_RATE = 10
+LIDAR_TOPIC = "/scan"
 
 # 5. 토픽 (Gazebo 쪽 이름. ROS 로 쓰려면 ros_gz_bridge 로 연결)
 CMD_TOPIC = "/cmd_vel"
@@ -138,7 +144,19 @@ def build():
             </scan>
             <range><min>{US_MIN}</min><max>{US_MAX}</max><resolution>0.01</resolution></range>
           </lidar>
-        </sensor>"""
+        </sensor>        <sensor name="lidar" type="gpu_lidar">
+          <pose>{LIDAR_X:.4f} 0 {LIDAR_Z:.4f} 0 0 0</pose>
+          <always_on>true</always_on><update_rate>{LIDAR_RATE}</update_rate><visualize>false</visualize>
+          <topic>{LIDAR_TOPIC}</topic>
+          <lidar>
+            <scan><horizontal><samples>{LIDAR_SAMPLES}</samples><resolution>1</resolution>
+              <min_angle>-3.14159</min_angle><max_angle>3.14159</max_angle></horizontal>
+              <vertical><samples>1</samples><resolution>1</resolution><min_angle>0</min_angle><max_angle>0</max_angle></vertical>
+            </scan>
+            <range><min>{LIDAR_MIN}</min><max>{LIDAR_MAX}</max><resolution>0.01</resolution></range>
+          </lidar>
+        </sensor>
+"""
 
     wheels = (wheel("front_left_wheel", lx, ly, "1 -1 0")
               + wheel("front_right_wheel", lx, -ly, "1 1 0")
