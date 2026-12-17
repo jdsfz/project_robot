@@ -33,7 +33,8 @@
     ├── src/
     │   ├── robot_teleop/           # ROS 2 수동 조작 패키지
     │   ├── project_robot_interfaces/  # 파트 간 메시지 정의 (B→C 관측 초안)
-    │   └── robot_perception/       # B 영상 인식 (현재: 가짜 관측 발행 노드)
+    │   ├── robot_perception/       # B 영상 인식 (현재: 가짜 관측 발행 노드)
+    │   └── robot_console/          # D 관제 화면 (현재: 웹 화면 뼈대 + 모의 C 연결)
     ├── test/
     │   └── README.md               # 시험 자료 구성 및 추적 원칙
     ├── build/                      # colcon 생성물 (Git 제외)

@@ -1,0 +1,256 @@
+"""
+D 관제 화면 노드 (F안 화면, 로봇 ID 키 구조).
+
+ROS 입력을 받아 마지막 수신 시각과 단절을 기록하고, 브라우저 화면에 JSON으로
+보여 준다. 운영자 버튼은 mission_link를 통해 C에 '요청'만 보낸다.
+D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3장).
+
+구독 (모두 읽기 전용). {접두어}는 로봇마다 robot_prefixes 값 (기본 1대, 빈 값)
+  /perception/observations          TargetObservationArray  B 관측 (공통)
+  {접두어}/camera/image_raw         sensor_msgs/Image       탑재 카메라 (로봇별)
+  {접두어}/odom                     nav_msgs/Odometry       위치·속도 (로봇별)
+  {접두어}/safety/stop_reason       std_msgs/UInt8          A 안전 계층 정지 사유 (로봇별)
+아직 제공되지 않아 '수신 전'으로만 표시하는 항목: 로봇 상태, 배터리, 지도, CCTV, 오류
+
+웹 (표준 라이브러리 http.server, 기본 127.0.0.1:8080)
+  GET  /                화면
+  GET  /api/state       전체 상태 JSON
+  GET  /api/camera.jpg?robot=r1  그 로봇의 마지막 카메라 영상 (없으면 404)
+  POST /api/request     {"kind", "robot_id", "mission_id", "operator"} → 요청 생성
+
+파라미터는 config/console.yaml 참고. 기한 값은 팀 합의 전 잠정값이다.
+"""
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+import signal
+import threading
+import time
+
+from ament_index_python.packages import get_package_share_directory
+import cv2
+from nav_msgs.msg import Odometry
+from project_robot_interfaces.msg import PpeState, TargetObservation, TargetObservationArray
+from raspbot_bringup import safety_monitor as sm
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import HistoryPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
+from robot_console.console_state import (
+    build_state, check_request_target, FLEET_KINDS, InputMonitor, KIND_LABELS, odom_value,
+    parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
+from robot_console.mission_link import MockMissionLink
+from robot_console.web_api import make_handler, render_page
+from robot_perception.video_input import image_msg_to_array, stamp_to_sec
+from sensor_msgs.msg import Image
+from std_msgs.msg import UInt8
+
+OBSERVATION_QOS = QoSProfile(
+    reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=10)
+
+STOP_REASONS = {
+    sm.REASON_NONE: '없음',
+    sm.REASON_CMD_TIMEOUT: '명령 만료',
+    sm.REASON_ESTOP: '비상 정지',
+    sm.REASON_OBSTACLE: '전방 장애물',
+    sm.REASON_SENSOR_LOST: '센서 끊김',
+}
+PPE_NAMES = {PpeState.UNKNOWN: 'UNKNOWN', PpeState.WORN: 'WORN', PpeState.NOT_WORN: 'NOT_WORN'}
+TRACK_NAMES = {
+    TargetObservation.TRACK_TRACKED: 'TRACKED',
+    TargetObservation.TRACK_TEMPORARILY_LOST: 'TEMPORARILY_LOST',
+    TargetObservation.TRACK_EXPIRED: 'EXPIRED',
+}
+SOURCE_NAMES = {
+    TargetObservationArray.SOURCE_UNKNOWN: 'UNKNOWN',
+    TargetObservationArray.SOURCE_CAMERA_OK: 'CAMERA_OK',
+    TargetObservationArray.SOURCE_STALE: 'STALE',
+    TargetObservationArray.SOURCE_DISCONNECTED: 'DISCONNECTED',
+    TargetObservationArray.SOURCE_INVALID: 'INVALID',
+}
+TO_BGR = {'rgb8': cv2.COLOR_RGB2BGR, 'rgba8': cv2.COLOR_RGBA2BGR,
+          'bgra8': cv2.COLOR_BGRA2BGR, 'mono8': cv2.COLOR_GRAY2BGR}
+
+
+def summarize_observations(msg):
+    """B 관측 배열을 화면용 사전으로 바꾼다 (안전모만 1차 범위, 협업요청 16번)."""
+    return {
+        'stamp': stamp_to_sec(msg.header.stamp),
+        'frame_id': msg.header.frame_id,
+        'camera_id': msg.camera_id,
+        'session_id': msg.session_id,
+        'source_status': SOURCE_NAMES.get(msg.source_status, str(msg.source_status)),
+        'observations': [{
+            'track_id': o.track_id,
+            'track_state': TRACK_NAMES.get(o.track_state, str(o.track_state)),
+            'helmet': PPE_NAMES.get(o.helmet.state, str(o.helmet.state)),
+            'helmet_confirmed': PPE_NAMES.get(o.helmet.confirmed_state,
+                                              str(o.helmet.confirmed_state)),
+            'helmet_reason': o.helmet.reason,
+            'confidence': round(float(o.helmet.confidence), 2),
+            'position': [round(o.position.x, 2), round(o.position.y, 2)],
+            'position_valid': o.position_valid,
+            'zone_id': o.zone_id,
+        } for o in msg.observations],
+    }
+
+
+class ConsoleNode(Node):
+    """D 관제 노드. lock이 monitor·tracker·link·last_image를 ROS 콜백과 웹 스레드 사이에서 보호한다."""
+
+    def __init__(self):
+        super().__init__('robot_console')
+        p = self.declare_parameter
+        self.http_host = p('http_host', '127.0.0.1').value
+        self.http_port = p('http_port', 8080).value
+        self.operator_default = p('operator', 'D').value
+        self.jpeg_quality = p('jpeg_quality', 70).value
+        # TODO(미확정: README 인터페이스 절, OPEN-08) 아래 웹 기한·상한은 잠정값이다.
+        self.max_body_bytes = p('http_max_body_bytes', 4096).value
+        self.body_read_timeout = p('http_body_read_timeout', 2.0).value
+        ui_config = {
+            'poll_interval_ms': int(p('ui_poll_interval', 0.5).value * 1000),
+            'fetch_timeout_ms': int(p('ui_fetch_timeout', 2.0).value * 1000),
+        }
+        # TODO(미확정: UI 설계 §8.6 U7·U10) 로봇 목록·접두어. 기본 1대, 접두어 없음 = 지금 토픽.
+        self.robots = parse_robots(p('robots', ['r1']).value,
+                                   p('robot_names', ['R1']).value,
+                                   p('robot_prefixes', ['']).value)
+        self.robot_ids = [r.robot_id for r in self.robots]
+        # TODO(미확정: OPEN-08) 단절 기한은 잠정값. 로봇 입력은 모든 로봇에 같은 값을 쓴다.
+        t = {name: p(f'timeouts.{name}', default).value for name, default in (
+            ('observations', 2.0), ('camera', 2.0), ('odom', 1.0), ('stop_reason', 1.0),
+            ('robot_status', 2.0), ('map', 10.0), ('battery', 10.0), ('mission', 2.0),
+            ('cctv', 2.0), ('errors', 10.0))}
+        self.shared = InputMonitor({n: (label, t[n]) for n, label in SHARED_INPUTS.items()})
+        self.robot_monitors = {
+            r.robot_id: InputMonitor({n: (label, t[n]) for n, label in ROBOT_INPUTS.items()})
+            for r in self.robots}
+        self.tracker = RequestTracker(p('c_reply_timeout', 3.0).value,
+                                      p('a_reply_timeout', 10.0).value)
+        link = p('mission_link', 'mock').value
+        if link != 'mock':
+            raise ValueError(f'mission_link={link}: C 계약 확정 전에는 mock만 지원')
+        self.link = MockMissionLink(p('mock_mode', 'normal').value,
+                                    p('mock_c_delay', 0.5).value,
+                                    p('mock_a_delay', 1.5).value,
+                                    time.time() if p('mock_hold', False).value else None)
+
+        self.lock = threading.Lock()
+        self.last_image = {r.robot_id: None for r in self.robots}
+        web = Path(get_package_share_directory('robot_console')) / 'web' / 'index.html'
+        self.page = render_page(web.read_text(encoding='utf-8'), ui_config)
+
+        self.create_subscription(TargetObservationArray, '/perception/observations',
+                                 self.on_observations, OBSERVATION_QOS)
+        for r in self.robots:
+            rid = r.robot_id
+            self.create_subscription(Image, r.topic('/camera/image_raw'),
+                                     lambda m, rid=rid: self.on_image(rid, m),
+                                     qos_profile_sensor_data)
+            self.create_subscription(Odometry, r.topic('/odom'),
+                                     lambda m, rid=rid: self.on_odom(rid, m), 10)
+            self.create_subscription(UInt8, r.topic('/safety/stop_reason'),
+                                     lambda m, rid=rid: self.on_stop_reason(rid, m), 10)
+        self.create_timer(0.2, self.tick)
+
+        self.server = ThreadingHTTPServer((self.http_host, self.http_port), make_handler(self))
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        robots = ', '.join(f'{r.robot_id}({r.prefix or "접두어 없음"})' for r in self.robots)
+        self.get_logger().info(
+            f'관제 화면 http://{self.http_host}:{self.http_port}/ '
+            f'(임무 연결: 모의 {self.link.mode}, 로봇: {robots})')
+
+    def _received(self, robot_id, name, value):
+        """robot_id가 None이면 공통 입력, 아니면 그 로봇의 입력으로 기록한다."""
+        monitor = self.shared if robot_id is None else self.robot_monitors[robot_id]
+        with self.lock:
+            monitor.received(name, time.monotonic(), time.time(), value)
+
+    def on_observations(self, msg):
+        self._received(None, 'observations', summarize_observations(msg))
+
+    def on_image(self, robot_id, msg):
+        with self.lock:
+            self.last_image[robot_id] = msg
+        self._received(robot_id, 'camera', {'width': msg.width, 'height': msg.height,
+                                            'encoding': msg.encoding,
+                                            'stamp': stamp_to_sec(msg.header.stamp)})
+
+    def on_odom(self, robot_id, msg):
+        pose, twist = msg.pose.pose, msg.twist.twist
+        self._received(robot_id, 'odom', odom_value(
+            pose.position, pose.orientation, twist.linear, twist.angular,
+            msg.header.frame_id, stamp_to_sec(msg.header.stamp)))
+
+    def on_stop_reason(self, robot_id, msg):
+        self._received(robot_id, 'stop_reason', {
+            'code': msg.data, 'label': STOP_REASONS.get(msg.data, f'알 수 없음 {msg.data}')})
+
+    def tick(self):
+        now, wall = time.monotonic(), time.time()
+        with self.lock:
+            for event in self.link.poll(now):
+                kind, rid, ok, text = event
+                if kind == 'c':
+                    self.tracker.on_c_result(rid, ok, text, now, wall)
+                else:
+                    self.tracker.on_a_result(rid, ok, text, now, wall)
+            self.tracker.tick(now)
+            # 모의 연결은 같은 프로세스 안이라 늘 '수신'이다. 실제 연결은 응답을 받을 때 갱신한다.
+            self.shared.received('mission', now, wall, self.link.snapshot())
+
+    # 아래는 웹 서버 스레드에서 불린다.
+
+    def state(self):
+        now = time.monotonic()
+        with self.lock:
+            return build_state(
+                self.robots, self.shared, self.robot_monitors, self.tracker,
+                self.link.holds(), now, time.time(),
+                request_kinds=KIND_LABELS, fleet_kinds=sorted(FLEET_KINDS),
+                operator_default=self.operator_default,
+                mock={'mission_link': self.link.source == 'mock', 'mode': self.link.mode})
+
+    def submit(self, kind, mission_id, operator, robot_id=None):
+        now, wall = time.monotonic(), time.time()
+        robot_id = check_request_target(kind, robot_id, self.robot_ids)
+        with self.lock:
+            req = self.tracker.new(kind, mission_id, operator, now, wall, robot_id)
+            self.link.submit(req, now)
+            self.get_logger().info(
+                f'요청 {req.request_id} {kind} robot={robot_id or "전체"} '
+                f'mission={mission_id} operator={operator}')
+            return req.view()
+
+    def camera_jpeg(self, robot_id):
+        """robot_id 로봇의 마지막 영상을 JPEG로. 모르는 로봇이면 KeyError, 영상 없으면 None."""
+        if robot_id not in self.last_image:
+            raise KeyError(robot_id)
+        with self.lock:
+            msg = self.last_image[robot_id]
+        if msg is None:
+            return None
+        arr = image_msg_to_array(msg)
+        if arr is None:
+            return None
+        if msg.encoding in TO_BGR:
+            arr = cv2.cvtColor(arr, TO_BGR[msg.encoding])
+        ok, buf = cv2.imencode('.jpg', arr, [cv2.IMWRITE_JPEG_QUALITY, int(self.jpeg_quality)])
+        return buf.tobytes() if ok else None
+
+
+def main():
+    rclpy.init()
+    node = ConsoleNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        # launch가 SIGINT를 한 번 더 보내도 정리 도중 끊기지 않게 한다.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        node.server.shutdown()
+        node.server.server_close()
+        node.destroy_node()
+        rclpy.try_shutdown()

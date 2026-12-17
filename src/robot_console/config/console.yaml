@@ -1,0 +1,43 @@
+# D 관제 화면 설정. 기한 값은 모두 팀 합의 전 잠정값이다 (OPEN-08 측정 후 조정).
+robot_console:
+  ros__parameters:
+    http_host: 127.0.0.1    # 다른 PC에서 볼 때만 0.0.0.0 (인증 없음, 시험망에서만)
+    http_port: 8080
+    operator: D             # 요청에 남길 기본 운영자 이름 (화면에서 바꿀 수 있음)
+    jpeg_quality: 70
+
+    # 웹 서버·화면 (잠정값)
+    http_max_body_bytes: 4096     # POST 본문 상한. 넘으면 413
+    http_body_read_timeout: 2.0   # 선언한 길이만큼 본문이 안 오면 이 시간(초) 뒤 408
+    ui_poll_interval: 0.5         # 화면이 /api/state를 다시 조회하기까지 쉬는 시간(초)
+    ui_fetch_timeout: 2.0         # 화면 요청 제한 시간(초). 넘으면 '관제 서버 연결 끊김'
+
+    # 로봇 목록 (잠정: 로봇 namespace 규칙 U7, 목록 출처 U10 미정). 세 목록은 같은 길이·순서.
+    # 접두어가 빈 값이면 지금 토픽(/odom 등)을 그대로 쓴다. 2대 이상 예: ['', '/r2']
+    robots: ['r1']
+    robot_names: ['R1']
+    robot_prefixes: ['']
+
+    # 마지막 수신 뒤 이 시간(초)이 지나면 '단절'로 표시. 로봇 입력은 모든 로봇에 같은 값
+    timeouts:
+      observations: 2.0
+      camera: 2.0
+      odom: 1.0
+      stop_reason: 1.0
+      robot_status: 2.0
+      map: 10.0
+      battery: 10.0
+      mission: 2.0
+      cctv: 2.0              # 영상원 미정(U4): 지금은 늘 '수신 전'
+      errors: 10.0           # 오류 계약 전: 지금은 늘 '수신 전'
+
+    # 요청 후 이 시간(초) 안에 응답이 없으면 '확인 안 됨'
+    c_reply_timeout: 3.0    # 요청 → C 수락·거부
+    a_reply_timeout: 10.0   # C 수락 → A 실행 결과
+
+    # C 연결. C 계약 확정 전에는 mock만 있다.
+    mission_link: mock
+    mock_mode: normal       # normal | c_reject | c_silent | a_silent | a_fail
+    mock_c_delay: 0.5
+    mock_a_delay: 1.5
+    mock_hold: false        # true면 '출동 승인 대기' 항목 하나를 모의로 둔다 (화면 확인용)
