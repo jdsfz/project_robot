@@ -18,8 +18,8 @@
 | 흐름 | 제안 방식 및 이름 | 보낼 내용 | 받는 쪽의 책임 |
 |---|---|---|---|
 | B → C 대상 관측 | 토픽 `/perception/observations`; `project_robot_interfaces/msg/TargetObservationArray` (사용자 정의 후보) | 대상 임시 ID, PPE 판정, 신뢰도, 관측 시각, 위치와 유효성 | 판정 불가·오래된 관측·좌표 무효를 출동 대상으로 사용하지 않음 |
-| C → A 이동 목표 | Nav2 액션 `NavigateToPose` 사용 후보 | `map` 기준 목표 위치와 방향 | 목표를 수락·수행·취소하고 결과를 반환 |
-| A → C 이동 결과 | 액션 피드백·결과; 로봇 상태 토픽 후보 `/robot/status` | 이동 중/성공/취소/실패, 위치 유효성, 정지 사유 | 결과를 임무 상태에 반영하고 성공·실패를 구분 |
+| C → A 이동 목표 | Nav2 액션 `/navigate_to_pose` (`NavigateToPose`), A 구현 완료 (12-18, 4장 "A → C·D 로봇 상태") | `map` 기준 목표 위치와 방향 | 목표를 수락·수행·취소하고 결과를 반환 |
+| A → C 이동 결과 | 액션 피드백·결과 + 토픽 `/robot/status` (`project_robot_interfaces/msg/RobotStatus`), A 구현 완료 (12-18) | 이동 중/성공/취소/실패, 위치 유효성, 정지 사유 | 결과를 임무 상태에 반영하고 성공·실패를 구분 |
 | 각 노드 → 운영·통합 | `/diagnostics`; `diagnostic_msgs/msg/DiagnosticArray` | 발생 노드, 심각도, 고정 오류 코드, 복구 가능 여부 | 오류를 표시하고 정지·복구 정책과 연결 |
 | Nav2 → 안전 제어 → 베이스 | `/cmd_vel` (`geometry_msgs/msg/Twist` 현재 초안 유지 후보) | 선속도 m/s, 각속도 rad/s | 안전 제어가 제한·정지한 뒤 실물 또는 Gazebo 구동부로 전달 |
 
@@ -59,6 +59,19 @@ B가 C와의 검토용으로 메시지 정의 초안(v0.1)을 `src/project_robot
 ### 로봇/이동 상태
 
 초기 상태 ID 후보: `IDLE`, `MOVING`, `PAUSED`, `STOPPED`, `ERROR`. 임무 상태와 로봇 이동 상태는 서로 다른 개념이므로 한 enum에 섞지 않습니다. 상태 메시지에는 최소한 상태 ID, 상태가 바뀐 시각, 위치 유효 여부, 적용 중인 임무 ID(없으면 비움)를 둡니다.
+
+### A → C·D 로봇 상태 (A 제안 v0.1, 2026-12-18)
+
+- 이동 명령: Nav2 액션 `/navigate_to_pose` (`nav2_msgs/action/NavigateToPose`), `pose.header.frame_id = map`. 취소는 액션 취소.
+- 상태: 토픽 `/robot/status` (`project_robot_interfaces/msg/RobotStatus`), 5 Hz, Reliable. 필드 설명은 메시지 파일 주석.
+- `session`: A 상태 노드가 켜질 때마다 바뀌는 ID. 바뀌면 A가 다시 시작된 것이므로 진행 중 목표를 다시 확인한다.
+- `goal_id`: 가장 최근에 받은 목표의 UUID(16진수 32자). C는 목표를 보낼 때 받은 UUID와 임무 ID를 짝지어 두고, 다른 `goal_id`의 상태는 이력에만 남긴다.
+- `nav_state`: 0 대기, 1 이동 중, 2 성공, 3 실패, 4 취소.
+- `stop_reason`: 0 없음, 1 명령 만료, 2 비상 정지, 3 전방 장애물, 4 센서 끊김 (`/safety/stop_reason`과 같은 값).
+- `pose_valid=false`이면 위치를 표시·판단에 쓰지 않는다. 상태가 2초 넘게 안 오면 A 연결 끊김으로 본다.
+- 위험구역 안은 경로가 없어 실패(3)가 된다. 출동 목표는 위험구역 밖 가장자리로 잡는다. 길이 완전히 막히면 실패까지 약 159 s 걸린다(시뮬 측정).
+- 배터리: `battery_percent` 0~100(모르면 NaN), `charging`. 원본은 `/battery_state` (`sensor_msgs/BatteryState`, 1 Hz, percentage 0~1). **시뮬은 모의 배터리**이며 실물 잔량 측정은 미확보.
+- 충전: "언제 충전하러 갈지"는 C가 정한다. 충전 위치는 map (−2.0, −3.455), 방향 −y(yaw −1.5708) (`raspbot_bringup/config/battery.yaml`). 이 위치 반경 0.15 m 안에 멈춰 있어야 `charging=true`.
 
 ### 임무 상태
 

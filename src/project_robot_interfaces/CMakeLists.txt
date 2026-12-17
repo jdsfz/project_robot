@@ -12,6 +12,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/PpeState.msg"
   "msg/TargetObservation.msg"
   "msg/TargetObservationArray.msg"
+  "msg/RobotStatus.msg"
   DEPENDENCIES builtin_interfaces geometry_msgs sensor_msgs std_msgs
 )
 

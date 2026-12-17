@@ -1,0 +1,34 @@
+from action_msgs.msg import GoalInfo, GoalStatus
+from project_robot_interfaces.msg import RobotStatus
+
+from raspbot_bringup.robot_status import latest_goal, PoseFreshness
+
+
+def goal(sec, status, byte):
+    info = GoalInfo()
+    info.stamp.sec = sec
+    info.goal_id.uuid = [byte] * 16
+    return GoalStatus(goal_info=info, status=status)
+
+
+def test_no_goal_is_idle():
+    assert latest_goal([]) == (RobotStatus.NAV_IDLE, '')
+
+
+def test_newest_goal_wins():
+    old = goal(1, GoalStatus.STATUS_SUCCEEDED, 1)
+    new = goal(5, GoalStatus.STATUS_EXECUTING, 2)
+    assert latest_goal([new, old]) == (RobotStatus.NAV_MOVING, '02' * 16)
+
+
+def test_aborted_is_failed():
+    assert latest_goal([goal(1, GoalStatus.STATUS_ABORTED, 3)])[0] == RobotStatus.NAV_FAILED
+
+
+def test_pose_goes_stale_when_tf_stops():
+    f = PoseFreshness(1.0)
+    assert f.valid(100, 0.0)
+    assert f.valid(200, 0.9)
+    assert f.valid(200, 1.5)        # 0.9 s 에 마지막으로 바뀜
+    assert not f.valid(200, 2.0)
+    assert f.valid(300, 2.1)        # 다시 들어오면 살아남

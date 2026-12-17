@@ -1,0 +1,10 @@
+# 시뮬 모의 배터리 (자동 충전 시연용). 충전 위치 = 월드의 충전소 앞 (C 는 이 좌표로 복귀 목표를 보낸다)
+battery_sim:
+  ros__parameters:
+    initial_percent: 100.0
+    idle_drain_per_min: 0.5
+    move_drain_per_min: 3.0
+    charge_per_min: 20.0
+    dock_x: -2.0
+    dock_y: -3.455
+    dock_radius: 0.15     # m, nav2.yaml 의 도착 허용 오차보다 크게

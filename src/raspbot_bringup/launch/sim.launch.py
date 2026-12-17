@@ -62,6 +62,11 @@ def generate_launch_description():
         output='screen',
     )
 
+    # 상태 보고(C·D 연동)와 시뮬 모의 배터리. /clock 을 받지 않게 시뮬 시간은 쓰지 않음
+    status = Node(package='raspbot_bringup', executable='robot_status', output='screen')
+    battery = Node(package='raspbot_bringup', executable='battery_sim', output='screen',
+                   parameters=[str(PKG / 'config' / 'battery.yaml')])
+
     return LaunchDescription([
         DeclareLaunchArgument('world', default_value=str(WORLD)),
         DeclareLaunchArgument('gz_flags', default_value='-r',
@@ -70,4 +75,6 @@ def generate_launch_description():
         bridge,
         *sensor_tfs,
         safety,
+        status,
+        battery,
     ])

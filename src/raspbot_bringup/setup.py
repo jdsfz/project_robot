@@ -26,6 +26,8 @@ setup(
         'console_scripts': [
             'safety_monitor = raspbot_bringup.safety_monitor:main',
             'add_zones = raspbot_bringup.add_zones:main',
+            'robot_status = raspbot_bringup.robot_status:main',
+            'battery_sim = raspbot_bringup.battery_sim:main',
         ],
     },
 )
