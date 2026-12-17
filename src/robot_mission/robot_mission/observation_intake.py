@@ -20,7 +20,7 @@ NOT_WORN으로 바꾸지 않는다. 출동 여부 같은 임무 결정은 여기
   - header.stamp·last_seen·valid_until과 now_ns는 같은 ROS 시계다
     (둘 다 시스템 시각이거나 둘 다 use_sim_time의 /clock).
   - now_ns >= valid_until 이면 만료.
-  - header.stamp·last_seen이 now_ns보다 max_future_ns(기본 0.5 s)를 넘게
+  - header.stamp·last_seen이 now_ns보다 max_future_ns(기본 0.2 s)를 넘게
     앞서면 시각 이상으로 거부한다.
   - 시각 0은 정상 값이다(B .msg가 0을 예약하지 않았고 시뮬레이션은 0에서
     시작할 수 있다). 형식 오류(필드 없음·음수·nanosec 범위 밖)만 거부한다.
@@ -53,7 +53,7 @@ PPE_NAMES = {PPE_UNKNOWN: 'UNKNOWN', PPE_WORN: 'WORN',
 PPE_ITEMS = ('helmet', 'vest', 'gloves')
 
 MAP_FRAME = 'map'
-DEFAULT_MAX_FUTURE_NS = NS_PER_SEC // 2
+DEFAULT_MAX_FUTURE_NS = NS_PER_SEC // 5
 
 # 결정 문자열 ---------------------------------------------------------------
 # 관측 단위
@@ -222,11 +222,15 @@ def target_key(frame, ob):
 
 
 def ppe_summary(ob):
-    """PPE 품목별 상태를 그대로 적는다. UNKNOWN은 UNKNOWN으로 남긴다."""
+    """PPE 품목별 상태와 안전모 확정 상태를 그대로 적는다. UNKNOWN은 UNKNOWN으로 남긴다."""
     parts = []
     for item in PPE_ITEMS:
         state = getattr(getattr(ob, item, None), 'state', None)
         parts.append(f'{item}={PPE_NAMES.get(state, f"INVALID({state})")}')
+    confirmed = getattr(getattr(ob, 'helmet', None), 'confirmed_state', None)
+    name = ('MISSING' if confirmed is None
+            else PPE_NAMES.get(confirmed, f'INVALID({confirmed})'))
+    parts.append(f'helmet_confirmed={name}')
     return ' '.join(parts)
 
 

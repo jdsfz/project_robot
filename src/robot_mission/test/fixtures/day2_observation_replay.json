@@ -46,17 +46,20 @@
             "helmet": {
               "state": 2,
               "confidence": 0.91,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 2
             },
             "vest": {
               "state": 1,
               "confidence": 0.88,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "low_resolution"
+              "reason": "low_resolution",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -114,17 +117,20 @@
             "helmet": {
               "state": 2,
               "confidence": 0.91,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 2
             },
             "vest": {
               "state": 1,
               "confidence": 0.88,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "low_resolution"
+              "reason": "low_resolution",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -182,17 +188,20 @@
             "helmet": {
               "state": 2,
               "confidence": 0.91,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 2
             },
             "vest": {
               "state": 1,
               "confidence": 0.88,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "low_resolution"
+              "reason": "low_resolution",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -250,17 +259,20 @@
             "helmet": {
               "state": 2,
               "confidence": 0.91,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 2
             },
             "vest": {
               "state": 1,
               "confidence": 0.88,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "low_resolution"
+              "reason": "low_resolution",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -318,17 +330,20 @@
             "helmet": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "vest": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -386,17 +401,20 @@
             "helmet": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "vest": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -454,17 +472,20 @@
             "helmet": {
               "state": 2,
               "confidence": 0.91,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 2
             },
             "vest": {
               "state": 1,
               "confidence": 0.88,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "low_resolution"
+              "reason": "low_resolution",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -594,17 +615,20 @@
             "helmet": {
               "state": 2,
               "confidence": 0.91,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 2
             },
             "vest": {
               "state": 1,
               "confidence": 0.88,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "low_resolution"
+              "reason": "low_resolution",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -637,17 +661,20 @@
             "helmet": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "vest": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "track_lost"
+              "reason": "track_lost",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,
@@ -680,17 +707,20 @@
             "helmet": {
               "state": 2,
               "confidence": 0.91,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 2
             },
             "vest": {
               "state": 1,
               "confidence": 0.88,
-              "reason": ""
+              "reason": "",
+              "confirmed_state": 0
             },
             "gloves": {
               "state": 0,
               "confidence": 0.0,
-              "reason": "low_resolution"
+              "reason": "low_resolution",
+              "confirmed_state": 0
             },
             "bbox": {
               "x_offset": 0,

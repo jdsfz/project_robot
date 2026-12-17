@@ -7,7 +7,7 @@ B 관측 읽기 전용 수신 노드 (C 2일차, OPEN-07 합의 전 잠정).
 파라미터
   topic               구독 토픽 (기본 /perception/observations)
   silence_timeout_sec 입력원별 무수신 보고 기준, 단조 수신 시계 (기본 2.0, 잠정)
-  max_future_sec      header.stamp 미래 허용치 (기본 0.5, 잠정)
+  max_future_sec      header.stamp 미래 허용치 (기본 0.2, 잠정)
   log_every_frame     true면 매 프레임 로그, false면 결정이 바뀔 때만 (기본 false)
 
 QoS: reliable, keep_last depth 10 (B 협업요청 10번 후보와 동일)
@@ -42,7 +42,7 @@ class ObservationReader(Node):
         silence = float(self.declare_parameter(
             'silence_timeout_sec', 2.0).value)
         self.max_future_ns = int(float(self.declare_parameter(
-            'max_future_sec', 0.5).value) * oi.NS_PER_SEC)
+            'max_future_sec', 0.2).value) * oi.NS_PER_SEC)
         self.log_every_frame = bool(self.declare_parameter(
             'log_every_frame', False).value)
 

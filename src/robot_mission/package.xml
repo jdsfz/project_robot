@@ -3,7 +3,7 @@
 <package format="3">
   <name>robot_mission</name>
   <version>0.0.1</version>
-  <description>C 파트 임무·운영 (현재: 2일차 B 관측 읽기 전용 수신·분류, OPEN-07 합의 전 잠정)</description>
+  <description>C 파트 임무·운영 (현재: 관측 수신·분류, B confirmed_state 확인을 포함한 고정 인계점·추종 모의 임무, OPEN-07 합의 전 잠정)</description>
   <maintainer email="jdsfz@naver.com">sub</maintainer>
   <license>TODO: License declaration</license>
 

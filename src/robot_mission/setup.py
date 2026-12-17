@@ -15,7 +15,7 @@ setup(
     zip_safe=True,
     maintainer='sub',
     maintainer_email='jdsfz@naver.com',
-    description='C 파트 임무·운영 (2일차: B 관측 읽기 전용 수신·분류)',
+    description='C 파트 임무·운영 (관측 수신·분류, B confirmed_state 확인을 포함한 고정 인계점·추종 모의 임무)',
     license='TODO: License declaration',
     extras_require={
         'test': [

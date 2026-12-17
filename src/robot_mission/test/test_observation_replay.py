@@ -217,3 +217,38 @@ def test_b_demo_session_changes_after_reconnect(fake_scenarios):
     before, _ = demo_to_msg(fake_scenarios.demo_frame(30.0, 0.2, 1.0))
     after, _ = demo_to_msg(fake_scenarios.demo_frame(50.0, 0.2, 1.0))
     assert before.session_id != after.session_id
+
+
+def test_future_stamp_tolerance():
+    normal = next(case for case in CASES if case['name'] == 'normal')
+    frame = to_msg(normal['frame'])
+    stamp = to_ns(normal['frame']['header']['stamp'])
+    assert classify_frame(frame, now_ns=stamp - 200_000_000) == ('valid',)
+    assert classify_frame(frame, now_ns=stamp - 200_000_001) == ('future_stamp',)
+
+
+@pytest.mark.parametrize('confirmed, expected', [(0, False), (1, False), (2, True)])
+def test_ros_message_confirmation_gate(confirmed, expected):
+    """실제 생성 메시지로 게이트를 확인한다. import 불가면 건너뛰고, 옛 스키마면 실패한다."""
+    msgs = pytest.importorskip('project_robot_interfaces.msg')
+    assert hasattr(msgs.PpeState(), 'confirmed_state'), (
+        'PpeState.confirmed_state 없음: project_robot_interfaces를 재빌드하고 '
+        'install/setup.bash를 다시 소싱하세요.')
+    from robot_mission.dispatch import Inputs, Settings, unmet
+    from robot_mission.fixed_mission import candidate
+
+    frame = msgs.TargetObservationArray(camera_id='cam', session_id='s1', source_status=1)
+    frame.header.frame_id = 'map'
+    frame.header.stamp.sec = 100
+    ob = msgs.TargetObservation(observation_id='o1', track_id=7, track_state=1,
+                                position_valid=True)
+    ob.last_seen.sec, ob.valid_until.sec = 100, 101
+    ob.helmet.state, ob.helmet.confidence = 2, 0.9
+    ob.helmet.confirmed_state = confirmed
+    frame.observations.append(ob)
+    now = 100_000_000_000
+    found = candidate(frame, ('cam', 's1', 7), now)
+    assert found is ob
+    reasons = unmet(found, ('cam', 's1', 7), Inputs(), Settings(), now=now,
+                    freshness_ns=1, auto=False)
+    assert ('confirmed_state' not in reasons) is expected
