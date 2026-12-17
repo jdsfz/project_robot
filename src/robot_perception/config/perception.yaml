@@ -1,5 +1,5 @@
 # B 관측 노드(perception_node) 설정 — Gazebo 기준 (12-13)
-# 임계값은 B 제안 초기값이며 실측·합의 전입니다. Raspberry Pi 값은 12-17 실측 뒤 따로 정합니다.
+# 임계값은 B 제안 초기값이며 실측·합의 전입니다. Raspberry Pi 값은 12-18 실측 뒤 따로 정합니다.
 # 입력 토픽·camera_frame_id는 A-1 #1·#2 합의값입니다 (12-13 A 동의, 12-14 반영).
 perception_node:
   ros__parameters:
@@ -46,7 +46,7 @@ perception_node:
         head_top_ratio: 0.35               # 머리 중심이 사람 박스 위쪽 35% 안이어야 후보
         head_above_tolerance: 0.5          # 사람 박스 위로 머리 높이의 0.5배까지 튀어나와도 허용
         ambiguity_margin: 0.15             # 후보 1·2등 맞춤 점수 차가 이보다 작으면 ambiguous_association
-        min_head_px: 0.0                   # low_resolution 기준. 12-17 Pi 실측 뒤 정함 (0이면 검사 안 함)
+        min_head_px: 0.0                   # low_resolution 기준. 12-18 Pi 실측 뒤 정함 (0이면 검사 안 함)
         min_person_px: 0.0                 # 머리 없이 사람이 이보다 작으면 low_resolution (0이면 검사 안 함)
         top_edge_px: 2.0                   # 사람 박스 위쪽이 화면 위에서 이 안이면 out_of_view
 
