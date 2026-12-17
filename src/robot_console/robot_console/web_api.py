@@ -1,0 +1,174 @@
+"""
+관제 화면 HTTP 처리 (ROS 불필요).
+
+요청 본문 판정(parse_request_body)과 핸들러(make_handler)를 노드에서 떼어 두어
+ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰는 node 속성:
+  page, state(), camera_jpeg(robot_id)(모르는 로봇이면 KeyError),
+  submit(kind, mission_id, operator, robot_id),
+  max_body_bytes, body_read_timeout, get_logger()
+
+POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
+  200 요청 생성
+  400 본문이 JSON 객체가 아님, 깨진 JSON·UTF-8, 길이 값이 숫자가 아님, 잘못된 요청 종류,
+      robot_id 없음·목록 밖 (자동 켜기·끄기는 robot_id를 받지 않음)
+  408 선언한 길이만큼 본문이 오지 않음 (읽기 제한 시간 초과)
+  411 Content-Length 없음
+  413 Content-Length가 상한(max_body_bytes) 초과
+  415 Content-Type이 application/json이 아님 (교차 출처 단순 요청 차단)
+  500 예상 밖 예외 (로그에 기록)
+"""
+from http.server import BaseHTTPRequestHandler
+import json
+import re
+from urllib.parse import parse_qs
+
+JSON_TYPE = 'application/json'
+_DIGITS = re.compile(r'[0-9]+')
+PAGE_CONFIG_MARK = '__CONSOLE_UI_CONFIG__'
+
+
+def render_page(html, ui_config):
+    """화면 HTML의 설정 자리표시자를 서버 설정 JSON으로 바꾼다 (화면에 기한을 박지 않는다)."""
+    if PAGE_CONFIG_MARK not in html:
+        raise ValueError(f'index.html에 {PAGE_CONFIG_MARK} 자리표시자가 없습니다')
+    # <script> 안에 들어가므로 '<'를 이스케이프해 태그가 닫히지 않게 한다.
+    config = json.dumps(ui_config).replace('<', '\\u003c')
+    return html.replace(PAGE_CONFIG_MARK, config).encode('utf-8')
+
+
+class HttpError(Exception):
+    """상태 코드와 사유를 담은 요청 거부."""
+
+    def __init__(self, code, reason):
+        super().__init__(reason)
+        self.code = code
+        self.reason = reason
+
+
+def check_request_headers(content_type, content_length, max_bytes):
+    """
+    본문을 읽기 전에 헤더를 판정해 읽을 바이트 수를 돌려준다.
+
+    content_type, content_length는 헤더 문자열(없으면 None)이다.
+    거부할 때는 HttpError를 던지며, 이때 본문은 읽지 않는다.
+    """
+    media = (content_type or '').split(';', 1)[0].strip().lower()
+    if media != JSON_TYPE:
+        raise HttpError(415, f'Content-Type은 {JSON_TYPE}이어야 합니다 (받음: {content_type!r})')
+    if content_length is None:
+        raise HttpError(411, 'Content-Length가 없습니다')
+    text = content_length.strip()
+    # int()는 '-1', '+5', ' 5', '1_0'도 받아들이므로 숫자만으로 된 값만 허용한다.
+    if not _DIGITS.fullmatch(text):
+        raise HttpError(400, f'Content-Length가 0 이상의 정수가 아닙니다: {content_length!r}')
+    length = int(text)
+    if length > max_bytes:
+        raise HttpError(413, f'본문이 너무 깁니다 ({length} > {max_bytes} 바이트)')
+    return length
+
+
+def parse_request_body(raw):
+    """본문 바이트를 JSON 객체(dict)로 읽는다. 아니면 HttpError(400)."""
+    try:
+        body = json.loads(raw.decode('utf-8'))
+    except UnicodeDecodeError as e:
+        raise HttpError(400, f'본문이 UTF-8이 아닙니다: {e}') from e
+    except json.JSONDecodeError as e:
+        raise HttpError(400, f'본문이 JSON이 아닙니다: {e}') from e
+    if not isinstance(body, dict):
+        raise HttpError(400, f'본문은 JSON 객체여야 합니다 (받음: {type(body).__name__})')
+    return body
+
+
+def make_handler(node):
+    """node를 감싼 HTTP 요청 처리 클래스를 만든다."""
+
+    class Handler(BaseHTTPRequestHandler):
+
+        # 선언한 길이보다 본문이 짧을 때 스레드가 무한히 묶이지 않게 한다.
+        timeout = node.body_read_timeout
+
+        def _send(self, code, body, ctype='application/json; charset=utf-8'):
+            if isinstance(body, (dict, list)):
+                body = json.dumps(body, ensure_ascii=False).encode()
+            self.send_response(code)
+            self.send_header('Content-Type', ctype)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            if self.close_connection:
+                self.send_header('Connection', 'close')
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _fail(self, code, reason):
+            # 읽지 않은 본문이 남아 있을 수 있으므로 연결을 닫는다.
+            self.close_connection = True
+            self._send(code, {'error': reason})
+
+        def _guarded(self, handler):
+            try:
+                handler()
+            except (BrokenPipeError, ConnectionResetError):
+                pass   # 클라이언트가 먼저 끊었다. 보낼 곳이 없으므로 무시한다.
+            except Exception as e:   # HTTP 핸들러 최상단 (conventions §10)
+                node.get_logger().error(f'HTTP {self.command} {self.path} 처리 실패: {e!r}')
+                try:
+                    self._fail(500, '관제 서버 내부 오류')
+                except OSError:
+                    pass   # 응답 도중 연결이 끊겼다. 이미 기록했다.
+
+        def do_GET(self):
+            self._guarded(self._get)
+
+        def do_POST(self):
+            self._guarded(self._post)
+
+        def _get(self):
+            path, _, query = self.path.partition('?')
+            if path in ('/', '/index.html'):
+                self._send(200, node.page, 'text/html; charset=utf-8')
+            elif path == '/api/state':
+                self._send(200, node.state())
+            elif path == '/api/camera.jpg':
+                robot = parse_qs(query).get('robot', [''])[0]
+                try:
+                    jpg = node.camera_jpeg(robot)
+                except KeyError:
+                    self._send(404, {'error': f'알 수 없는 로봇: {robot!r}'})
+                    return
+                if jpg is None:
+                    self._send(404, {'error': '영상 없음'})
+                else:
+                    self._send(200, jpg, 'image/jpeg')
+            else:
+                self._send(404, {'error': 'not found'})
+
+        def _post(self):
+            if self.path != '/api/request':
+                self._fail(404, 'not found')
+                return
+            try:
+                length = check_request_headers(self.headers.get('Content-Type'),
+                                               self.headers.get('Content-Length'),
+                                               node.max_body_bytes)
+                try:
+                    raw = self.rfile.read(length)
+                except TimeoutError as e:
+                    raise HttpError(408, '본문을 제한 시간 안에 다 받지 못했습니다') from e
+                if len(raw) != length:
+                    raise HttpError(400, f'본문이 선언한 길이보다 짧습니다 ({len(raw)} < {length})')
+                body = parse_request_body(raw)
+                req = node.submit(body.get('kind', ''), body.get('mission_id', ''),
+                                  body.get('operator', ''), body.get('robot_id'))
+            except HttpError as e:
+                self._fail(e.code, e.reason)
+                return
+            except (ValueError, TypeError) as e:
+                self._fail(400, str(e))
+                return
+            self._send(200, req)
+
+        def log_message(self, fmt, *args):
+            pass   # 주기 조회 로그로 터미널을 채우지 않는다
+
+    return Handler

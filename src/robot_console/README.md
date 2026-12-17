@@ -1,0 +1,136 @@
+# robot_console (D 관제 화면)
+
+운영자가 로봇과 임무 상태를 보고, 출동 승인·취소 같은 **요청**을 C(임무·통합)에 보내는 웹 관제 화면입니다.
+화면 배치는 F안(왼쪽 확인 필요 · 가운데 로봇 카드·지도·임무 단계·입력 표 · 오른쪽 선택 로봇 상세)입니다. 모든 로봇 값은 로봇 ID로 나눕니다.
+C의 관제 연동 계약이 아직 없어서, C 응답은 모의(mock)로 만들고 화면에 「모의」라고 표시합니다.
+
+## 화면 규칙
+
+`변경사항.md` 2~4장과 C 상세설계서 §7의 D 규칙을 따릅니다.
+
+- **요청은 C에만 보냅니다.** D는 A(주행)에 직접 명령하지 않습니다. 버튼을 눌러도 즉시 실행되는 것이 아니라 요청이 하나 생깁니다.
+- **요청은 3단계로 표시합니다.** 요청함 → C 처리(수락 또는 거부와 사유) → A 확인(실행 결과).
+  - 기한 안에 C나 A의 응답이 없으면 "확인 안 됨 (C 무응답)" 또는 "확인 안 됨 (A 무응답)"으로 표시합니다. 완료로 바꾸지 않습니다.
+  - 기한이 지난 뒤 응답이 오면 반영하되, "늦은 응답"으로 함께 표시합니다.
+  - A 결과는 C가 수락한 요청에만 반영합니다.
+- **취소 버튼은 비상 정지가 아닙니다.** 버튼 바로 아래와 확인 창에 항상 안내합니다. 비상 정지는 A의 안전 감시(`safety_monitor`)가 담당합니다.
+- **입력마다 마지막 수신 시각을 보여 줍니다.** 기한이 지나면 "단절"로 바꾸고, 마지막 값은 흐리게 남겨서 현재값처럼 보이지 않게 합니다. 한 번도 받지 않은 입력은 "수신 전"입니다.
+- **확인 필요** 목록은 서버가 만듭니다: C 출동 보류(운영자 승인 대기), 확인 안 된 요청, A 확인 대기 요청, 단절 입력. 원인이 풀리면 사라집니다. 한 번도 받지 않은 입력(수신 전)은 단절이 아니므로 넣지 않습니다.
+- **배정 로봇은 C 값만 표시합니다.** C가 주지 않으면 「제공 안 됨」입니다. 로봇이 1대여도 D가 배정을 추정하지 않습니다.
+- 버튼은 오른쪽에서 고른 로봇을 대상으로 하고 문구에 로봇 이름이 들어갑니다(「R1 취소 요청」). 자동 모드 켜기·끄기는 전체 대상입니다. 확인 창이 열린 채 선택 로봇이 바뀌면 창을 닫습니다.
+- 셀 수 없는 값은 0으로 쓰지 않고 「수신 전」「제공 안 됨」으로 씁니다.
+- 관제 서버(이 노드)와 브라우저의 연결이 끊기면 화면 전체를 흐리게 하고 "관제 서버 연결 끊김"을 표시합니다.
+
+## 실행
+
+    source /opt/ros/jazzy/setup.bash
+    cd ~/project_robot
+    colcon build --packages-up-to robot_console
+    source install/setup.bash
+    ros2 launch robot_console console.launch.py
+
+브라우저에서 http://127.0.0.1:8080/ 을 엽니다. WSL에서 실행해도 Windows 브라우저에서 같은 주소로 열립니다.
+
+launch 인자는 다음과 같습니다.
+
+| 인자 | 기본값 | 설명 |
+|---|---|---|
+| `fake_observations` | `true` | B의 `fake_observation_publisher`를 함께 실행 |
+| `scenario` | `demo` | 가짜 관측 시나리오 (`demo`, `static`) |
+| `mock_mode` | `normal` | 모의 C 응답 방식 (아래 표) |
+| `use_sim_time` | `false` | Gazebo와 함께 쓸 때 `true` |
+
+| `mock_mode` | 동작 | 확인할 화면 |
+|---|---|---|
+| `normal` | C 수락 0.5초 뒤, A 확인 1.5초 뒤 | 3단계가 차례로 완료 |
+| `c_reject` | C가 거부 | 거부 사유 표시 |
+| `c_silent` | C 무응답 | 3초 뒤 "확인 안 됨 (C 무응답)" |
+| `a_silent` | C 수락 후 A 무응답 | 10초 뒤 "확인 안 됨 (A 무응답)" |
+| `a_fail` | A 실행 실패 | 실패 사유 표시 |
+
+모의 C는 C의 임무 규칙을 흉내 내지 않습니다. 화면이 응답 순서와 기한을 바르게 표시하는지 확인하는 용도입니다.
+Gazebo 영상과 위치까지 보려면 다른 터미널에서 `raspbot_bringup`의 `sim.launch.py`를 실행합니다.
+
+### 로봇 목록
+
+`config/console.yaml`의 `robots`·`robot_names`·`robot_prefixes`는 같은 길이의 목록입니다. 기본은 1대(`r1`, 접두어 없음 = 지금 토픽)입니다. 2대 예:
+
+    ros2 run robot_console console_node --ros-args --params-file install/robot_console/share/robot_console/config/console.yaml \
+      -p "robots:=[r1,r2]" -p "robot_names:=[R1,R2]" -p 'robot_prefixes:=["",/r2]'
+
+ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 어기면 노드가 시작하지 않습니다. 로봇 namespace 규칙은 팀 합의 전 잠정값입니다.
+
+설정값(포트, 단절 기한, 응답 기한)은 `config/console.yaml`에 있습니다. 기한 값은 모두 팀 합의 전 잠정값입니다.
+
+## 입력
+
+로봇 입력은 로봇마다 따로 판정합니다(`{접두어}`는 그 로봇의 `robot_prefixes` 값).
+
+| 구분 | 항목 | 토픽 | 단절 기한(초) |
+|---|---|---|---|
+| 로봇 | 위치·속도 | `{접두어}/odom` (`nav_msgs/Odometry`, 속도는 twist 값) | 1.0 |
+| 로봇 | 카메라 | `{접두어}/camera/image_raw` (`sensor_msgs/Image`) | 2.0 |
+| 로봇 | 정지 사유 | `{접두어}/safety/stop_reason` (`std_msgs/UInt8`) | 1.0 |
+| 로봇 | 로봇 상태, 배터리 | A가 아직 제공하지 않음 | 항상 "수신 전" |
+| 공통 | B 관측 | `/perception/observations` (`TargetObservationArray`) | 2.0 |
+| 공통 | 임무 | 모의 C 연결 | 2.0 |
+| 공통 | 지도, CCTV, 오류 | 아직 제공되지 않음 | 항상 "수신 전" |
+
+지도는 아직 없으므로 화면의 위치 그림은 odom 좌표를 그대로 그린 것이며 「odom 기준 — 지도 아님」이라고 표시합니다. 프레임이 다른 B 관측 위치는 겹쳐 그리지 않고 개수만 알립니다.
+
+B 관측은 1차 범위에 따라 안전모 상태만 표시합니다.
+
+## HTTP API
+
+| 메서드 | 경로 | 설명 |
+|---|---|---|
+| GET | `/` | 관제 화면 |
+| GET | `/api/state` | 상태 (JSON, 아래 형태) |
+| GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
+| POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator"}` (아래 응답 코드) |
+
+`/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`), `attention`(확인 필요 항목, 서버가 정렬), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `mock`. 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
+
+`POST /api/request` 응답 코드:
+
+| 코드 | 경우 |
+|---|---|
+| 200 | 요청 생성. 본문은 생성된 요청 |
+| 400 | 본문이 JSON 객체가 아님(배열·문자열·숫자), 깨진 JSON·UTF-8, `Content-Length`가 0 이상의 정수가 아님, 본문이 선언 길이보다 짧음, `robot_id` 없음·목록 밖·전체 요청에 `robot_id` 있음, 잘못된 요청 종류 |
+| 408 | 선언한 길이만큼 본문이 `http_body_read_timeout` 안에 오지 않음 |
+| 411 | `Content-Length` 없음 |
+| 413 | `Content-Length`가 `http_max_body_bytes` 초과 |
+| 415 | `Content-Type`이 `application/json`이 아님. 다른 웹 페이지가 교차 출처 단순 요청(폼·`text/plain`)으로 요청을 만들지 못하게 한다 |
+| 500 | 예상 밖 서버 오류(노드 로그에 기록) |
+
+오류 응답 본문은 `{"error": "사유"}`입니다. 411·413·415와 400의 길이 오류는 본문을 읽지 않고 연결을 닫습니다.
+
+화면은 모든 조회·요청에 `ui_fetch_timeout` 제한 시간을 두고, 앞 조회가 끝난 뒤 `ui_poll_interval`만큼 쉬고 다음 조회를 합니다. 서버가 연결만 받고 응답하지 않아도 제한 시간 뒤 "관제 서버 연결 끊김"을 표시합니다. 요청 버튼의 응답이 제한 시간을 넘으면 접수 여부가 확인되지 않았다고 알리고, 요청 이력에서 확인하게 합니다.
+
+요청 종류(`kind`)는 `approve`(출동 승인), `cancel`(취소), `auto_on`, `auto_off`(자동 모드 켜기·끄기), `pickup`(수령 확인)입니다. `auto_on`·`auto_off`는 전체 대상이라 `robot_id`를 넣지 않고, 나머지는 로봇 목록 안의 `robot_id`가 꼭 있어야 합니다.
+
+서버에는 인증이 없습니다. 기본으로 `127.0.0.1`에서만 열며, 다른 PC에서 보려면 시험망에서만 `http_host`를 `0.0.0.0`으로 바꿉니다.
+
+## 구성
+
+| 파일 | 내용 |
+|---|---|
+| `robot_console/console_state.py` | 입력 단절 판정, 요청 3단계 추적, 로봇 목록·요청 대상 판정, 확인 필요 목록, `/api/state` 형태 (ROS 없이 시험 가능) |
+| `robot_console/mission_link.py` | C 연결. 지금은 `MockMissionLink`만 있음 |
+| `robot_console/console_node.py` | ROS 구독, 주기 처리, HTTP 서버 |
+| `robot_console/web_api.py` | HTTP 요청 판정과 핸들러 (ROS 없이 시험 가능) |
+| `web/index.html` | 화면 (외부 라이브러리 없이 `/api/state`를 주기적으로 조회) |
+
+## 아직 없는 것
+
+- **C 관제 연동 계약**: 요청을 받는 방법, 수락·거부 응답, A 실행 결과 전달, 임무 상태 조회. 계약이 정해지면 `MockMissionLink`와 같은 형태(`submit`, `poll`, `snapshot`)로 실제 연결을 추가합니다.
+- **A 제공 정보**: 로봇 상태, 지도, 배터리 토픽.
+- 지도(현재는 odom 좌표 그림), 기록 조회 화면.
+- C 임무 상태 ID 목록: 화면의 임무 단계 줄은 지금 모의 상태 ID(`PENDING`·`NAVIGATING`·`RETURNING`)만 단계로 바꾸고, 모르는 ID는 그대로 「알 수 없는 상태」로 보입니다.
+
+## 시험
+
+    colcon test --packages-select robot_console
+    colcon test-result --verbose --test-result-base build/robot_console
+
+`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를 시험합니다.
