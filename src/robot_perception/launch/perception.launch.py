@@ -8,6 +8,10 @@ site-packages를 PYTHONPATH에 붙입니다 (12-15 B 제안, 시스템 Python �
 
 인식 없이 입력 상태만 보려면 recognition:=false (빈 관측 목록).
 
+가짜 관측 노드로 바꾸려면(시연 대체 경로) source:=fake scenario:=demo|static.
+두 노드는 같은 /perception/observations를 쓰므로 한 번에 하나만 뜹니다.
+Gazebo 없이 가짜 노드만 쓸 때는 use_sim_time:=false를 함께 줍니다.
+
 Gazebo:  ros2 launch robot_perception perception.launch.py
 압축:    ros2 launch robot_perception perception.launch.py \
            input_type:=compressed image_topic:=/camera/image_raw/compressed
@@ -25,7 +29,8 @@ import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.substitutions import LaunchConfiguration
+from launch.conditions import IfCondition
+from launch.substitutions import EqualsSubstitution, LaunchConfiguration
 from launch_ros.actions import Node
 
 
@@ -35,6 +40,9 @@ def generate_launch_description():
         'config', 'perception.yaml')
     lc = LaunchConfiguration
     args = [
+        DeclareLaunchArgument('source', default_value='real',
+                              choices=['real', 'fake']),
+        DeclareLaunchArgument('scenario', default_value='demo'),
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument('params_file', default_value=default_params),
         DeclareLaunchArgument('input_type', default_value='image'),
@@ -45,6 +53,15 @@ def generate_launch_description():
     ]
     return LaunchDescription(args + [
         Node(
+            condition=IfCondition(EqualsSubstitution(lc('source'), 'fake')),
+            package='robot_perception',
+            executable='fake_observation_publisher',
+            parameters=[{'scenario': lc('scenario'),
+                         'use_sim_time': lc('use_sim_time')}],
+            output='screen',
+        ),
+        Node(
+            condition=IfCondition(EqualsSubstitution(lc('source'), 'real')),
             package='robot_perception',
             executable='perception_node',
             parameters=[
