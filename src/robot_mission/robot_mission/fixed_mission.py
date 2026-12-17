@@ -1,0 +1,930 @@
+"""Single-controller mission rehearsal: fixed handover point or moving target.
+
+No ROS actuator or automatic replay.
+"""
+
+from contextlib import contextmanager
+from copy import deepcopy
+from dataclasses import asdict, dataclass, field, replace
+import json
+import re
+import sqlite3
+
+from . import dispatch, follow
+from .dispatch import FIXED, FOLLOW
+from .observation_intake import (
+    DEFAULT_MAX_FUTURE_NS, PPE_NOT_WORN, SOURCE_CAMERA_OK, time_to_ns, VALID, classify_frame)
+
+
+@dataclass(frozen=True)
+class Command:
+    kind: str
+    goal: str
+    session: str
+    point: str
+    pose: follow.GoalPose | None = None  # only for a follow_target move
+    goal_seq: int = 0
+
+
+@dataclass(frozen=True)
+class CancelResult:
+    """Outcome of an operator cancel; send command to A when there is one.
+
+    status: requested (command to send), recorded (no live goal to cancel), repeated,
+    closed, not_recorded (storage failed and nothing to send), other_mission or
+    no_mission (ignored). duplicate means status is the earlier result of a resent request.
+    """
+
+    status: str
+    command: Command | None = None
+    duplicate: bool = False
+
+
+@dataclass
+class Mission:
+    mid: str
+    target: tuple
+    session: str
+    phase: str = 'pending'
+    point: str = 'handover'
+    claim_ns: int = 0
+    cancel_sent: bool = False
+    result: str = ''
+    result_ns: int = 0
+    stop_ns: int = 0
+    received: bool = False
+    unreceived: bool = False  # operator approved a return without receipt
+    recovering: bool = False
+    last_ns: int = 0
+    mode: str = 'operator'  # operator | auto
+    basis: dict = field(default_factory=dict)
+    delivery: str = FIXED
+    goal_seq: int = 0       # handover goals; 0 keeps the plain fixed goal ID
+    issued: int = 0         # handover moves sent so far
+    pose: dict | None = None
+    reference: tuple | None = None  # robot position the pose was computed from
+    cancel_ns: int = 0      # latest cancel of the current goal
+    last_goal: str = ''     # last issued goal that ended, and when
+    ended_ns: int = 0
+    since_ns: int = 0       # start of the current wait for A, or of operator_wait
+    reason: str = ''        # why the goal was replaced, halted or locked
+
+    def owns(self, ref):
+        """Whether ref is this mission's ID or any of its goal IDs."""
+        return ref == self.mid or bool(re.fullmatch(
+            re.escape(self.mid) + r'/(base|handover(/\d+)?)', ref or ''))
+
+    def stop_goals(self):
+        """Goal IDs whose stop evidence counts now."""
+        if self.claim_ns or not self.last_goal:
+            return {self.goal}
+        # A does not know the next goal yet and reports the one that ended. While locked
+        # the operator may reconcile under the current ID; that can only close the mission.
+        return {self.last_goal, self.goal} if self.recovering else {self.last_goal}
+
+    @property
+    def live(self):
+        """A move was issued and A has not reported its final result."""
+        return bool(self.claim_ns) and not self.result
+
+    @property
+    def goal(self):
+        if self.point == 'handover' and self.goal_seq:
+            return f'{self.mid}/handover/{self.goal_seq}'
+        return f'{self.mid}/{self.point}'
+
+    def next_goal(self):
+        """Clear the finished goal. Its stop evidence stays until the next one."""
+        if self.claim_ns:
+            self.last_goal, self.ended_ns = self.goal, self.result_ns
+        self.phase = 'pending'
+        self.claim_ns = self.result_ns = self.cancel_ns = 0
+        self.result = ''
+        self.cancel_sent = False
+        self.pose = self.reference = None
+
+    def wait_operator(self, now, reason=''):
+        self.phase, self.since_ns = 'operator_wait', now
+        self.reason = reason or self.reason
+
+
+CLOSED = {'completed', 'unreceived', 'cancelled', 'rejected'}
+# C has ended the goal: replacing issues a new one after the stop, halting asks the operator.
+ENDING = {'cancelling', 'replacing', 'halting'}
+RESULTS = {'success', 'aborted', 'canceled'}
+
+
+def locked(m):
+    """Recovery lock: only recover or close_on_site ends the mission."""
+    return bool(m) and (m.recovering or m.phase == 'failed')
+
+
+def candidate(frame, target, now):
+    """Require exactly one matching track, with a usable helmet observation."""
+    decisions = classify_frame(frame, now_ns=now)
+    if VALID not in decisions:
+        return None
+    matches = [(ob, code) for ob, code in zip(frame.observations, decisions)
+               if (frame.camera_id, frame.session_id, getattr(ob, 'track_id', None)) == target]
+    if len(matches) != 1:
+        return None
+    ob, code = matches[0]
+    if (code == VALID and ob.helmet.state == PPE_NOT_WORN
+            and ob.helmet.reason != 'not_in_scope'):
+        return ob
+    return None
+
+
+class Controller:
+    """One serialized mock event loop per SQLite file. Times are virtual ns."""
+
+    def __init__(self, path, *, freshness_ns, settings=dispatch.Settings(),
+                 mock_approval=False):
+        """mock_approval allows approve without inputs. For rehearsal tests only."""
+        if freshness_ns <= 0:
+            raise ValueError('freshness_ns must be positive')
+        self.freshness = freshness_ns
+        self.settings = settings
+        self.mock_approval = mock_approval
+        # Set while storage fails. No move is possible; the next successful write locks
+        # the mission and clears this.
+        self.alarm = None
+        self._known = None  # last committed mission, for cancelling without storage
+        self._seen_ns = 0
+        self._clock_fault = False  # kept until watch or handle has locked the mission
+        self._frames, self._rx_ns = {}, {}  # newest frame and its arrival, by camera
+        self._conflicts = {}  # newest stamp that came with two contents, by camera
+        self.db = sqlite3.connect(path, isolation_level=None)
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS approvals(mid TEXT PRIMARY KEY, obs TEXT UNIQUE);
+            CREATE TABLE IF NOT EXISTS events(
+                seq INTEGER PRIMARY KEY, event TEXT, snapshot TEXT);
+            CREATE TABLE IF NOT EXISTS dispatch_log(
+                seq INTEGER PRIMARY KEY, kind TEXT, now INTEGER,
+                request TEXT UNIQUE, data TEXT);
+        """)
+        with self._transaction() as m:
+            if m and m.phase not in CLOSED:
+                m.recovering = True
+                m.stop_ns = 0
+                self._record('restart', m)
+            self._auto_off(['restart'], m.last_ns if m else 0)
+
+    def close(self):
+        self.db.close()
+
+    @property
+    def state(self):
+        row = self.db.execute('SELECT snapshot FROM events ORDER BY seq DESC LIMIT 1').fetchone()
+        if row:
+            data = json.loads(row[0])
+            data['target'] = tuple(data['target'])
+            return Mission(**data)
+
+    @contextmanager
+    def _transaction(self, now=0):
+        try:
+            with self.db:
+                self.db.execute('BEGIN IMMEDIATE')
+                m = self.state
+                if self.alarm:
+                    self._reconcile(m, now)
+                yield m
+            self._known = self.state
+            self.alarm = None
+        except sqlite3.Error as error:
+            self.alarm = {'reason': 'storage_failure', 'error': str(error)}
+            raise
+
+    def _reconcile(self, m, now):
+        """First write after a storage failure: what happened meanwhile is uncertain."""
+        self._log('storage_failure', now, self.alarm)
+        self._auto_off(['storage_failure'], now)
+        if m and m.phase not in CLOSED:
+            if self._known and self._known.goal == m.goal:
+                m.cancel_sent |= self._known.cancel_sent
+                m.cancel_ns = max(m.cancel_ns, self._known.cancel_ns)
+            m.recovering, m.reason, m.stop_ns = True, 'storage_failure', 0
+            self._record('storage_failure', m)
+
+    def _record(self, event, m):
+        self.db.execute('INSERT INTO events(event,snapshot) VALUES (?,?)',
+                        (event, json.dumps(asdict(m))))
+
+    # Dispatch log: on/off are the auto mode, hold/refused only explain a decision.
+    def _log(self, kind, now, data, request=None):
+        self.db.execute('INSERT INTO dispatch_log(kind,now,request,data) VALUES (?,?,?,?)',
+                        (kind, now, request, json.dumps(data)))
+
+    @property
+    def auto(self):
+        """Auto mode as {'on', 'seq', 'now', ...}; an off entry carries its reasons."""
+        row = self.db.execute("SELECT seq,kind,now,data FROM dispatch_log "
+                              "WHERE kind IN ('on','off') ORDER BY seq DESC LIMIT 1").fetchone()
+        if not row:
+            return {'on': False, 'seq': 0, 'now': 0, 'reasons': ['default_off']}
+        data = json.loads(row[3])
+        if 'source' in data:
+            data['source'] = tuple(data['source'])
+        return {'on': row[1] == 'on', 'seq': row[0], 'now': row[2], **data}
+
+    def _auto_off(self, reasons, now, **who):
+        if reasons and self.auto['on']:
+            self._log('off', now, {'reasons': reasons, **who})
+
+    def _hold(self, reasons, now, mid, target):
+        """Record why a dispatch was held, once per change rather than per frame."""
+        data = {'reasons': reasons, 'mid': mid, 'target': target}
+        row = self.db.execute(
+            'SELECT kind,data FROM dispatch_log ORDER BY seq DESC LIMIT 1').fetchone()
+        if row != ('hold', json.dumps(data)):
+            self._log('hold', now, data)
+
+    def _watch(self, m, now, inputs=None, frame=None):
+        """Turn auto mode off on a lock, clock reversal, lost input or changed baseline."""
+        reasons = []
+        if now < self._seen_ns or (m and m.phase not in CLOSED and now < m.last_ns):
+            self._clock_fault = True
+            self._frames.clear()  # Their stamps are not comparable any more.
+            self._rx_ns.clear()
+            self._conflicts.clear()
+        if self._clock_fault:
+            reasons.append('clock_reversed')
+        self._seen_ns = now
+        if locked(m):
+            reasons.append('recovery_lock')
+        auto = self.auto
+        if inputs is not None:
+            reasons += dispatch.lost(inputs, frame, now, self.freshness)
+            if auto['on']:
+                reasons += dispatch.changed(inputs, frame, auto)
+        self._auto_off(reasons, now)
+        return reasons
+
+    def watch(self, inputs, *, now, frame=None):
+        """Call on every B frame, A status and timer tick; send the returned command.
+
+        Never turns auto mode on and never returns a move, only a cancel. A storage
+        failure does not raise here: it sets alarm, and a due cancel is still returned.
+        """
+        try:
+            with self._transaction(now) as m:
+                self._watch(m, now, inputs, frame)
+                command = self._supervise(m, inputs, frame, now)
+        except sqlite3.Error:
+            m = self._known
+            if m and m.phase not in CLOSED and m.live and (
+                    self._clock_fault or now < m.last_ns or self._lock_reason(m, inputs, now)
+                    or self._loss(m, inputs, self._accept(frame, now, m.target[0]), now)):
+                return self._cancel_goal(m, now)
+            return None
+        self._clock_fault = False
+        return command
+
+    def _order(self, frame):
+        """Compare with the newest frame of the same camera: -1 older, 0 same, 1 newer.
+
+        Sessions share the ROS clock, so a restarted session is newer by its stamp.
+        """
+        newest = self._frames.get(frame.camera_id)
+        if newest is None:
+            return 1
+        stamp, last = time_to_ns(frame.header.stamp), time_to_ns(newest.header.stamp)
+        if stamp != last:
+            return 1 if stamp > last else -1
+        # A source fault may repeat the stamp of the last good frame.
+        if (getattr(frame, 'source_status', None) != SOURCE_CAMERA_OK
+                or frame.session_id != newest.session_id):
+            return 1
+        return 0 if newest.source_status == SOURCE_CAMERA_OK else -1
+
+    @staticmethod
+    def _orderable(frame, now):
+        stamp = time_to_ns(getattr(getattr(frame, 'header', None), 'stamp', None))
+        return (isinstance(getattr(frame, 'camera_id', None), str)
+                and bool(frame.camera_id.strip()) and hasattr(frame, 'session_id')
+                and stamp is not None and stamp <= now + DEFAULT_MAX_FUTURE_NS)
+
+    def _conflicting(self, frame):
+        """Whether the newest stamp of this camera came with another content."""
+        newest = self._frames.get(frame.camera_id)
+        return (newest is not None and newest.header.stamp == frame.header.stamp
+                and getattr(newest, 'source_status', None) == SOURCE_CAMERA_OK
+                and getattr(frame, 'source_status', None) == SOURCE_CAMERA_OK
+                and newest != frame)
+
+    def _conflict(self, camera):
+        """Neither content may start a move until a newer frame arrives."""
+        newest = self._frames.get(camera)
+        return (newest is not None
+                and self._conflicts.get(camera) == time_to_ns(newest.header.stamp))
+
+    def _accept(self, frame, now, camera):
+        """Remember the newest frame per camera and return the one to judge for camera."""
+        self._rx_ns.setdefault(camera, now)
+        if frame is not None:
+            if self._orderable(frame, now):
+                if self._conflicting(frame):
+                    self._conflicts[frame.camera_id] = time_to_ns(frame.header.stamp)
+                if self._order(frame) > 0:
+                    self._frames[frame.camera_id] = deepcopy(frame)
+                    self._rx_ns[frame.camera_id] = now
+            elif follow.check_target(frame, (camera, '', 0), now_ns=now).action != follow.KEEP:
+                return frame  # Judged now, but must not block later frames.
+        return self._frames.get(camera)
+
+    def _loss(self, m, inputs, frame, now):
+        """Return why the target or B input no longer supports the approach, or ''."""
+        if m.point != 'handover':
+            return ''  # B loss does not affect the return trip.
+        limit = self.settings.frame_timeout_ns
+        if inputs.source_ok is not True or (
+                limit is not None and now - self._rx_ns.get(m.target[0], now) >= limit):
+            return follow.INPUT_LOST
+        if inputs.source is not None and inputs.source != m.target[:2]:
+            return follow.TARGET_CHANGED
+        if frame is None and limit is not None:
+            return ''  # Just restarted: wait for the first frame until the limit.
+        seen = follow.check_target(frame, m.target, now_ns=now)
+        return seen.reason if seen.action == follow.STOP else ''
+
+    def _lock_reason(self, m, inputs, now):
+        """Return why an issued goal can no longer be followed up, or ''."""
+        if m.phase not in ENDING | {'sent', 'moving', 'await_stop'}:
+            return ''
+        reason = dispatch.robot_fault(inputs, m.session, now, self.freshness)
+        if reason or m.phase == 'moving':
+            return reason
+        limit, name = ((self.settings.stop_timeout_ns, 'stop_timeout') if m.result
+                       else (self.settings.response_timeout_ns, 'response_timeout'))
+        return name if limit is not None and now - m.since_ns >= limit else ''
+
+    def _lock(self, m, now, reason):
+        """Enter the recovery lock and cancel a live goal that was not cancelled yet."""
+        m.recovering, m.reason = True, reason
+        m.stop_ns, m.last_ns = 0, now
+        self._auto_off(['recovery_lock'], now)
+        return self._cancel_goal(m, now)
+
+    def _reverse(self, m, now):
+        """Clock reversal: drop an unissued approval, otherwise lock on the new clock."""
+        command = None
+        if m.phase == 'pending' and not m.issued and not m.recovering:
+            m.phase, m.reason, m.last_ns = 'cancelled', 'clock_reversed', now
+        else:
+            if m.claim_ns:
+                m.claim_ns = max(1, min(m.claim_ns, now))
+            m.result_ns, m.since_ns = min(m.result_ns, now), now
+            m.cancel_ns, m.ended_ns = min(m.cancel_ns, now), min(m.ended_ns, now)
+            command = self._lock(m, now, 'clock_reversed')
+        self._record('clock_reversed', m)
+        return command
+
+    def _supervise(self, m, inputs, frame, now):
+        camera = m.target[0] if m else getattr(frame, 'camera_id', None)
+        frame = self._accept(frame, now, camera)
+        if not m or m.phase in CLOSED:
+            return
+        if self._clock_fault:
+            return self._reverse(m, now)
+        reason, event = self._lock_reason(m, inputs, now), 'lock'
+        if m.recovering:
+            # Locked, but an issued goal still needs its one cancel when support is lost.
+            if not m.live or m.cancel_sent or not (reason or self._loss(m, inputs, frame, now)):
+                return
+            command, event = self._cancel_goal(m, now), 'cancel_locked'
+        elif reason:
+            command = self._lock(m, now, reason)
+        else:
+            changed, command = self._follow(m, inputs, frame, now)
+            if not changed:
+                return
+            event = m.phase
+        m.last_ns = now
+        self._record(event, m)
+        return command
+
+    def _follow(self, m, inputs, frame, now):
+        """Apply target loss, receipt timeout and goal updates: (changed, command)."""
+        if not (m.phase in ('sent', 'moving', 'await_stop', 'replacing', 'receipt')
+                or (m.phase == 'pending' and m.issued)):
+            return False, None
+        reason = self._loss(m, inputs, frame, now)
+        limit = self.settings.receipt_timeout_ns
+        if (not reason and m.phase == 'receipt' and limit is not None
+                and now - m.since_ns >= limit):
+            reason = 'receipt_timeout'
+        if reason:
+            if m.phase in ('receipt', 'pending'):
+                m.wait_operator(now, reason)
+                return True, None
+            m.phase, m.reason = 'halting', reason
+        elif m.phase == 'moving' and m.point == 'handover' and m.delivery == FOLLOW:
+            # Reuse the reference of the issued goal: robot motion alone is no update.
+            decision = follow.evaluate(
+                frame, m.target, m.reference, follow.GoalPose(**m.pose), self.settings.follow,
+                now_ns=now, last_replace_ns=m.claim_ns,
+                hazard_zones=self.settings.hazard_zones,
+                drivable_areas=self.settings.drivable_areas)
+            if decision.action != follow.UPDATE:
+                return False, None
+            m.phase, m.reason = 'replacing', decision.reason
+        else:
+            return False, None
+        return True, self._cancel_goal(m, now)
+
+    @staticmethod
+    def _cancel_goal(m, now, again=False):
+        """Cancel the live goal: once automatically, again only for the operator."""
+        if not m.live or (m.cancel_sent and not again):
+            return
+        if not m.cancel_sent:  # A resend does not postpone the response timeout.
+            m.since_ns = now
+        m.cancel_sent, m.cancel_ns = True, now
+        return Command('cancel', m.goal, m.session, m.point, goal_seq=m.goal_seq)
+
+    def cancel(self, mission_id, *, now, request_id=None):
+        """Operator cancel of the current goal, by mission ID or any goal ID of it.
+
+        Never raises on a storage failure. In receipt it asks for the operator's decision
+        (operator_wait); there a second cancel ends the mission. While A has not reported the
+        final result, every call returns the cancel again. Otherwise a resent request_id only
+        returns its earlier result and does not touch a later goal.
+        """
+        try:
+            with self._transaction(now) as m:
+                self._watch(m, now)
+                outcome = self._cancel(m, mission_id, now, request_id)
+        except sqlite3.Error:
+            m = self._known
+            try:
+                earlier = self._earlier_cancel(m, request_id)
+            except sqlite3.Error:
+                earlier = None  # Unknown: cancelling is the safe side.
+            if earlier:
+                return earlier
+            if not m or not m.owns(mission_id):
+                return CancelResult('other_mission' if m else 'no_mission')
+            if m.phase in CLOSED:
+                return CancelResult('closed')
+            command = self._cancel_goal(m, now, again=True)
+            return CancelResult('requested' if command else 'not_recorded', command)
+        self._clock_fault = False
+        return outcome
+
+    def _earlier_cancel(self, m, request_id):
+        """Return the earlier result of a resent request unless its goal is still live."""
+        row = request_id and self.db.execute(
+            "SELECT data FROM dispatch_log WHERE request=? AND kind='cancel'",
+            (request_id,)).fetchone()
+        if not row:
+            return None
+        data = json.loads(row[0])
+        if m and m.phase not in CLOSED and m.live and m.goal == data.get('goal'):
+            return None
+        return CancelResult(data.get('status', 'recorded'), duplicate=True)
+
+    def _cancel(self, m, mission_id, now, request_id):
+        active, command = bool(m) and m.phase not in CLOSED, None
+        if active and self._clock_fault:
+            command = self._reverse(m, now)
+        earlier = self._earlier_cancel(m, request_id)
+        if earlier:
+            return replace(earlier, command=command)
+        goal = m.goal if m else ''
+        if not m or not m.owns(mission_id) or not active:
+            status = ('no_mission' if not m else
+                      'closed' if m.owns(mission_id) else 'other_mission')
+            self._log('ignored_cancel', now, {'mission': mission_id, 'status': status})
+        else:
+            status, command = self._cancel_current(m, now)
+        if request_id and not self._handled(request_id):
+            self._log('cancel', now, {'mission': mission_id, 'goal': goal, 'status': status},
+                      request_id)
+        return CancelResult(status, command)
+
+    def _cancel_current(self, m, now):
+        if m.phase == 'cancelled':  # The reversal has just dropped the approval.
+            return 'recorded', None
+        command = self._cancel_goal(m, now, again=True)  # The earlier one may be lost.
+        if m.phase == 'cancelling' and not command:
+            return 'repeated', None
+        if m.recovering:
+            if m.phase != 'failed':
+                m.phase = 'cancelling'
+        elif m.phase == 'receipt':
+            m.wait_operator(now, 'operator_cancel')
+        elif not m.claim_ns or m.phase == 'operator_wait':
+            m.phase = 'cancelled'
+        else:
+            m.phase = 'cancelling'
+        m.last_ns = now
+        self._record('cancel', m)
+        return 'requested' if command else 'recorded', command
+
+    def _handled(self, request_id):
+        return self.db.execute('SELECT 1 FROM dispatch_log WHERE request=?',
+                               (request_id,)).fetchone() is not None
+
+    def enable_auto(self, request_id, operator, inputs, *, now):
+        """Operator action only. Return the refusal reasons, or [] when switched on."""
+        if not request_id or not operator:
+            return ['operator_required']
+        with self._transaction(now) as m:
+            reasons = self._watch(m, now, inputs)
+            # A resent request must not switch the mode back on after it went off.
+            if self._handled(request_id):
+                return ['duplicate_request']
+            if self.auto['on']:
+                return ['already_on']
+            baseline = {name: getattr(inputs, name) for name in dispatch.BASELINE}
+            reasons += [name for name, value in baseline.items() if not value]
+            if now <= 0:
+                reasons.append('clock_unset')
+            if reasons:
+                self._log('refused', now, {'reasons': reasons, 'operator': operator}, request_id)
+            else:
+                self._log('on', now, {'operator': operator, **baseline}, request_id)
+            return reasons
+
+    def disable_auto(self, operator, *, now):
+        """Always allowed. An active mission is kept; the operator cancels it separately."""
+        with self._transaction(now):
+            self._auto_off(['operator_off'], now, operator=operator)
+
+    def _unmet(self, ob, target, session, inputs, now, auto, delivery):
+        if inputs is None:
+            return ['inputs']
+        reasons = dispatch.unmet(ob, target, inputs, self.settings, now=now,
+                                 freshness_ns=self.freshness, auto=auto, delivery=delivery)
+        if inputs.robot_session != session and 'robot_ready' not in reasons:
+            reasons.append('robot_session')
+        return reasons
+
+    def _closed_ns(self, target):
+        return self.db.execute(
+            "SELECT max(json_extract(snapshot,'$.last_ns')) FROM events "
+            "WHERE json_extract(snapshot,'$.target')=json(?) "
+            "AND json_extract(snapshot,'$.phase') "
+            "IN ('completed','unreceived','cancelled','rejected')",
+            (json.dumps(target),)).fetchone()[0]
+
+    def _open(self, mid, target, frame, ob, session, now, mode, inputs, delivery,
+              **basis):
+        """The only place a mission is created, for both dispatch modes."""
+        key = json.dumps([frame.camera_id, frame.session_id, ob.observation_id])
+        if not self.db.execute('INSERT OR IGNORE INTO approvals VALUES (?,?)',
+                               (mid, key)).rowcount:
+            return False
+        basis['observation_id'] = ob.observation_id
+        if inputs is not None:
+            basis.update(inputs=asdict(inputs), settings=asdict(self.settings))
+        self._frames[frame.camera_id] = deepcopy(frame)
+        self._rx_ns[frame.camera_id] = now
+        self._record('approve' if mode == 'operator' else 'auto_dispatch',
+                     Mission(mid, target, session, last_ns=now, mode=mode, basis=basis,
+                             delivery=delivery, goal_seq=int(delivery == FOLLOW)))
+        return True
+
+    def approve(self, mid, target, frame, *, session, now, ready=False, inputs=None,
+                delivery=FIXED):
+        """mid is the stable operator request ID. Every operator condition is in inputs.
+
+        Without inputs only ready is checked. That needs mock_approval and a fixed point.
+        """
+        if inputs is None and not self.mock_approval:
+            return False
+        if not mid or not session or (inputs is None and ready is not True) or now <= 0:
+            return False
+        ob = candidate(frame, target, now)
+        if inputs is None and (ob is None or delivery != FIXED):
+            return False
+        with self._transaction(now) as old:
+            self._watch(old, now, inputs, frame if inputs is not None else None)
+            if self._clock_fault or (old and old.phase not in CLOSED):
+                return False
+            old_frame = ob is not None and self._order(frame) < 0
+            self._accept(frame, now, target[0])
+            reasons = ['old_frame'] * old_frame
+            if inputs is not None:
+                reasons += self._unmet(ob, target, session, inputs, now, False, delivery)
+            reasons += ['conflicting_frame'] * self._conflict(target[0])
+            if reasons:
+                self._hold(reasons, now, mid, target)
+                return False
+            return self._open(mid, target, frame, ob, session, now, 'operator', inputs,
+                              delivery)
+
+    def auto_dispatch(self, mid, target, frame, inputs, *, now, delivery=FIXED):
+        """Open one auto mission. Return the hold reasons, or [] when dispatched."""
+        with self._transaction(now) as old:
+            reasons = self._watch(old, now, inputs, frame)
+            auto = self.auto
+            if not auto['on']:
+                return ['auto_off'] + reasons
+            if old and old.phase not in CLOSED:
+                reasons.append('active_mission')
+            ob = candidate(frame, target, now)
+            if ob is not None and self._order(frame) < 0:
+                reasons.append('old_frame')
+            self._accept(frame, now, target[0])
+            reasons += self._unmet(ob, target, inputs.robot_session, inputs, now,
+                                   True, delivery)
+            reasons += ['conflicting_frame'] * self._conflict(target[0])
+            reasons += dispatch.redispatch_unmet(ob, self._closed_ns(target),
+                                                 self.settings, now)
+            if not mid:
+                reasons.append('mission_id')
+            if not reasons and not self._open(mid, target, frame, ob, inputs.robot_session,
+                                              now, 'auto', inputs, delivery,
+                                              auto_seq=auto['seq']):
+                reasons.append('duplicate_observation')
+            if reasons:
+                self._hold(reasons, now, mid, target)
+            return reasons
+
+    def resume(self, request_id, operator, frame, inputs, *, now, delivery=None):
+        """Operator choice in operator_wait. Return refusal reasons, or [] when reopened.
+
+        delivery=None keeps the mode; fixed_handoff switches to the fixed point. The new
+        goal still goes through claim. Ending the mission is handle('cancel').
+        """
+        if not request_id or not operator:
+            return ['operator_required']
+        with self._transaction(now) as m:
+            self._watch(m, now, inputs, frame)
+            if self._handled(request_id):
+                return ['duplicate_request']
+            if not m or m.phase != 'operator_wait' or m.recovering:
+                reasons = ['not_waiting']
+            elif self._clock_fault:
+                reasons = ['clock_reversed']
+            else:
+                delivery = delivery or m.delivery
+                frame = self._accept(frame, now, m.target[0])
+                ob = candidate(frame, m.target, now)
+                reasons = self._unmet(ob, m.target, m.session, inputs, now, False, delivery)
+                reasons += ['conflicting_frame'] * self._conflict(m.target[0])
+                if delivery not in (m.delivery, FIXED):
+                    reasons.append('delivery_mode')
+                if ob is not None and time_to_ns(ob.last_seen) <= m.since_ns:
+                    reasons.append('old_observation')
+                if not self._stopped(m, now):
+                    reasons.append('stop_evidence')
+            data = {'operator': operator, 'delivery': delivery}
+            if reasons:
+                self._log('refused', now, {'reasons': reasons, **data}, request_id)
+                return reasons
+            self._log('resume', now, data, request_id)
+            m.next_goal()
+            m.delivery, m.last_ns = delivery, now
+            m.goal_seq += 1
+            m.basis.update(inputs=asdict(inputs), resumed_by=operator,
+                           observation_id=ob.observation_id)
+            self._record('resume', m)
+            return []
+
+    def _stopped(self, m, now):
+        return bool(m.stop_ns) and now - m.stop_ns <= self.freshness
+
+    def return_unreceived(self, request_id, operator, inputs, *, now):
+        """Operator approval in operator_wait to go back without receipt.
+
+        Return refusal reasons, or [] when the base goal may be claimed.
+        """
+        if not request_id or not operator:
+            return ['operator_required']
+        with self._transaction(now) as m:
+            self._watch(m, now, inputs)
+            if self._handled(request_id):
+                return ['duplicate_request']
+            if not m or m.phase != 'operator_wait' or m.recovering:
+                reasons = ['not_waiting']
+            elif self._clock_fault:
+                reasons = ['clock_reversed']
+            else:
+                reasons = dispatch.robot_unmet(inputs, m.session, now, self.freshness)
+                if not self._stopped(m, now):
+                    reasons.append('stop_evidence')
+            if reasons:
+                self._log('refused', now, {'reasons': reasons, 'operator': operator}, request_id)
+                return reasons
+            self._log('return_unreceived', now, {'operator': operator}, request_id)
+            m.next_goal()
+            m.point, m.unreceived, m.last_ns = 'base', True, now
+            self._record('return_unreceived', m)
+            return []
+
+    def close_on_site(self, request_id, operator, evidence, *, stop_confirmed, now,
+                      inputs=None):
+        """Close a locked mission whose result A can no longer report.
+
+        operator and evidence describe the on-site check. It only closes the mission:
+        no command is sent. Without a final result it also needs proof that A cannot report
+        one: inputs showing A lost or restarted, or the response timeout after the latest
+        cancel. Return refusal reasons, or [] when closed.
+        """
+        if not all(isinstance(v, str) and v.strip() for v in (request_id, operator, evidence)):
+            return ['evidence_required']
+        with self._transaction(now) as m:
+            self._watch(m, now)
+            if self._handled(request_id):
+                return ['duplicate_request']
+            reasons, lost = [], ''
+            if not m or m.phase in CLOSED or not locked(m):
+                reasons.append('not_locked')
+            elif m.live and not m.cancel_sent:
+                reasons.append('cancel_required')
+            elif m.live:
+                limit = self.settings.response_timeout_ns
+                if inputs is not None:
+                    lost = dispatch.robot_fault(inputs, m.session, now, self.freshness)
+                if not lost and limit is not None and (
+                        now - (m.cancel_ns or m.since_ns) >= limit):
+                    lost = 'response_timeout'
+                if not lost:
+                    reasons.append('response_timeout_unset' if limit is None
+                                   else 'result_pending')
+            if self._clock_fault:
+                reasons.append('clock_reversed')
+            if stop_confirmed is not True:
+                reasons.append('stop_evidence')
+            data = {'operator': operator, 'evidence': evidence,
+                    'stop_confirmed': stop_confirmed is True}
+            if reasons:
+                self._log('refused', now, {'reasons': reasons, **data}, request_id)
+                return reasons
+            data |= {'result_known': not m.live, 'result_lost': lost}
+            self._log('close_on_site', now, data, request_id)
+            m.basis['closed_on_site'] = data
+            m.phase, m.recovering, m.last_ns = 'cancelled', False, now
+            self._record('close_on_site', m)
+            return []
+
+    def _claim_unmet(self, m, frame, inputs, now):
+        """Recheck a mission opened with inputs just before each handover move."""
+        ob = candidate(frame, m.target, now)
+        # An operator resume replaces the auto approval of the mission.
+        needs_auto = m.mode == 'auto' and 'resumed_by' not in m.basis
+        reasons = self._unmet(ob, m.target, m.session, inputs, now, needs_auto, m.delivery)
+        reasons += ['conflicting_frame'] * self._conflict(m.target[0])
+        if inputs is not None:
+            fixed = ('handover_point',) if m.delivery == FIXED else ()
+            reasons += [name + '_changed' for name in (*fixed, 'map_version')
+                        if getattr(inputs, name) != m.basis['inputs'][name]]
+            if m.issued:
+                loss = self._loss(m, inputs, frame, now)
+                if loss:
+                    reasons.append(loss)
+        auto = self.auto
+        # Re-enabling does not revive a mission opened under an earlier switch-on.
+        if needs_auto and not (auto['on'] and auto['seq'] == m.basis['auto_seq']):
+            reasons.append('auto_off')
+        return reasons
+
+    def handle(self, event, goal, session, *, now, stamp=None, ready=False, frame=None,
+               inputs=None):
+        """Only return a command after committing its claim. Ignore stale goal IDs.
+
+        A mission opened with inputs needs current inputs to claim any move.
+        Any event may return a cancel when it reveals a clock reversal.
+        """
+        if event == 'cancel':
+            return self.cancel(goal, now=now).command
+        with self._transaction(now) as m:
+            self._watch(m, now, inputs, frame if inputs is not None else None)
+            if self._clock_fault and m and m.phase not in CLOSED:
+                self._late(m, event, goal, session, now, stamp)
+                command = self._reverse(m, now)
+            else:
+                command = self._event(m, event, goal, session, now, stamp, ready, frame, inputs)
+        self._clock_fault = False
+        return command
+
+    def _event(self, m, event, goal, session, now, stamp, ready, frame, inputs):
+        if (not m or m.phase in CLOSED or session != m.session or now < m.last_ns
+                or goal not in (m.stop_goals() if event == 'stopped' else {m.goal})):
+            self._late(m, event, goal, session, now, stamp)
+            return
+        if m.recovering and event not in RESULTS | {'rejected', 'stopped', 'recover'}:
+            return
+        if event == 'claim' and m.phase == 'pending':
+            reasons, checked = [], 'inputs' in m.basis
+            if checked and m.point == 'handover':
+                frame = self._accept(frame, now, m.target[0])
+                reasons = self._claim_unmet(m, frame, inputs, now)
+            elif m.point == 'handover':
+                self._accept(frame, now, m.target[0])
+                reasons = ['conflicting_frame'] * self._conflict(m.target[0])
+            elif m.point == 'base' and (checked or inputs is not None):
+                reasons = ['inputs'] if inputs is None else dispatch.robot_unmet(
+                    inputs, m.session, now, self.freshness)
+            if m.issued and not self._stopped(m, now):
+                reasons.append('stop_evidence')
+            if reasons:
+                self._hold(reasons, now, m.mid, m.target)
+                # A first goal or a missing stop may be retried; the rest needs the operator.
+                if (checked and m.point == 'handover' and m.issued
+                        and reasons != ['stop_evidence']):
+                    m.wait_operator(now, reasons[0])
+                    m.last_ns = now
+                    self._record('claim_refused', m)
+                return
+            if checked and m.point == 'handover':
+                ready = True
+                if m.delivery == FOLLOW:
+                    pose, _ = dispatch.plan_follow(
+                        candidate(frame, m.target, now), inputs, self.settings)
+                    m.pose, m.reference = asdict(pose), inputs.robot_xy
+        command = self._advance(m, event, now, stamp, ready, frame)
+        if command is False:
+            self._late(m, event, goal, session, now, stamp)
+            return
+        m.last_ns = now
+        self._record(event, m)
+        if locked(m):
+            self._auto_off(['recovery_lock'], now)
+        return command
+
+    def _late(self, m, event, goal, session, now, stamp):
+        """Keep an ignored A response in the history without touching the mission."""
+        if m and event in RESULTS | {'accepted', 'rejected'}:
+            self._log('late_result', now, {'event': event, 'goal': goal, 'session': session,
+                                           'stamp': stamp, 'current': m.goal})
+
+    def _advance(self, m, event, now, stamp, ready, frame):
+        # False means ignored, None means a recorded transition without a command.
+        if event == 'recover' and m.recovering:
+            # Explicit operator reconciliation. Never continue an interrupted trip.
+            if ready is not True or (m.claim_ns and not m.result):
+                return False
+            if not self._stopped(m, now):
+                return False
+            m.phase = 'cancelled'
+            m.recovering = False
+        elif event == 'claim' and m.phase == 'pending':
+            if ready is not True:
+                return False
+            if m.point == 'handover' and not candidate(frame, m.target, now):
+                return False
+            m.phase = 'sent'
+            m.claim_ns = m.since_ns = now
+            m.issued += m.point == 'handover'
+            return Command('move', m.goal, m.session, m.point,
+                           follow.GoalPose(**m.pose) if m.pose else None, m.goal_seq)
+        elif event == 'accepted' and m.phase == 'sent':
+            m.phase = 'moving'
+        elif (event == 'rejected' and not m.result
+              and (m.phase in ('sent', 'cancelling', 'halting'))):
+            if stamp is not None and not m.claim_ns <= stamp <= now:
+                return False
+            m.result, m.result_ns, m.since_ns = event, now, now
+            if m.phase == 'sent' and not m.recovering:
+                if m.point == 'base':
+                    m.phase, m.recovering, m.reason = 'failed', True, 'return_failed'
+                elif m.issued == 1:
+                    m.phase = 'rejected'
+                else:
+                    m.phase, m.reason = 'halting', 'goal_rejected'
+        elif event in RESULTS and m.claim_ns and not m.result:
+            if stamp is None or not m.claim_ns <= stamp <= now:
+                return False
+            m.result, m.result_ns, m.since_ns = event, stamp, now
+            if m.phase not in ENDING:
+                m.phase = 'await_stop'
+        elif event == 'stopped' and (m.result or m.phase == 'operator_wait'
+                                     or (m.phase == 'pending' and m.issued)
+                                     or (m.recovering and not m.claim_ns)):
+            if (stamp is None or not max(m.result_ns, m.ended_ns, m.stop_ns) < stamp <= now
+                    or now - stamp > self.freshness or stamp < m.last_ns):
+                return False
+            m.stop_ns = stamp
+            if m.recovering or m.phase in ('operator_wait', 'pending', 'receipt'):
+                return  # Only refreshes the evidence.
+            if m.phase == 'cancelling':
+                m.phase = 'cancelled'
+            elif m.phase == 'replacing':
+                m.next_goal()
+                m.goal_seq += 1
+            elif m.phase == 'halting':
+                m.wait_operator(now)
+            elif m.result != 'success':
+                if m.point == 'handover':
+                    m.wait_operator(now, 'goal_' + m.result)
+                else:
+                    m.phase, m.recovering, m.reason = 'failed', True, 'return_failed'
+            elif m.point == 'handover':
+                m.phase, m.since_ns = 'receipt', now
+            else:
+                m.phase = 'unreceived' if m.unreceived else 'completed'
+        elif event == 'receive' and m.phase == 'receipt':
+            # PPE is not checked: the worker may already wear the delivered helmet.
+            frame = self._accept(frame, now, m.target[0])
+            if (not self._stopped(m, now) or ready is not True or follow.check_target(
+                    frame, m.target, now_ns=now).action is not None):
+                return False
+            m.received = True
+            m.next_goal()
+            m.point = 'base'
+        else:
+            return False
