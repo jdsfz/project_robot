@@ -1,0 +1,55 @@
+"""
+지도 + Nav2 자율 주행 (A-NAV-02·03·04). sim.launch.py 를 먼저 띄운 뒤 실행.
+
+실행: ros2 launch raspbot_bringup nav.launch.py
+명령 흐름: Nav2 → /cmd_vel → safety_monitor → /cmd_vel_safe → 로봇
+"""
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+PKG = Path(get_package_share_directory('raspbot_bringup'))
+PARAMS = str(PKG / 'config' / 'nav2.yaml')
+NAV_NODES = ['map_server', 'planner_server', 'controller_server', 'behavior_server',
+             'velocity_smoother', 'bt_navigator']
+
+
+def generate_launch_description():
+    sim = {'use_sim_time': LaunchConfiguration('use_sim_time')}
+
+    def nav2(pkg, exe, remap=()):
+        return Node(package=pkg, executable=exe, name=exe, output='screen',
+                    parameters=[PARAMS, sim], remappings=list(remap))
+
+    return LaunchDescription([
+        DeclareLaunchArgument('use_sim_time', default_value='true'),
+        DeclareLaunchArgument('map', default_value=str(PKG / 'maps' / 'classroom.yaml')),
+        # 로봇 시작 위치 (make_classroom.py 의 ROBOT). odom 원점 = 시작 위치
+        DeclareLaunchArgument('start_x', default_value='0.0'),
+        DeclareLaunchArgument('start_y', default_value='-3.2'),
+        DeclareLaunchArgument('start_yaw', default_value='1.5708'),
+
+        # shortcut: 위치 추정 없이 map→odom 을 시작 위치로 고정. 시뮬 odom 은 거의 정확해서 충분,
+        #           실물은 바퀴가 미끄러져 오차가 쌓이므로 위치 보정 방법이 필요 (실습 09)
+        Node(package='tf2_ros', executable='static_transform_publisher',
+             arguments=['--x', LaunchConfiguration('start_x'),
+                        '--y', LaunchConfiguration('start_y'),
+                        '--yaw', LaunchConfiguration('start_yaw'),
+                        '--frame-id', 'map', '--child-frame-id', 'odom'],
+             parameters=[sim]),
+        Node(package='nav2_map_server', executable='map_server', name='map_server',
+             output='screen', parameters=[{'yaml_filename': LaunchConfiguration('map')}, sim]),
+        nav2('nav2_planner', 'planner_server'),
+        nav2('nav2_controller', 'controller_server', [('cmd_vel', 'cmd_vel_nav')]),
+        nav2('nav2_behaviors', 'behavior_server', [('cmd_vel', 'cmd_vel_nav')]),
+        nav2('nav2_velocity_smoother', 'velocity_smoother',
+             [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel')]),
+        nav2('nav2_bt_navigator', 'bt_navigator'),
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_navigation', output='screen',
+             parameters=[{'autostart': True, 'node_names': NAV_NODES}, sim]),
+    ])

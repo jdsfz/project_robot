@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
             'safety_monitor = raspbot_bringup.safety_monitor:main',
+            'add_zones = raspbot_bringup.add_zones:main',
         ],
     },
 )

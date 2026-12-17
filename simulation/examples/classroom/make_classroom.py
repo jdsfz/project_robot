@@ -80,7 +80,7 @@ ROBOT = dict(x=0.00, y=-3.20, yaw=1.571)
 #    버전(/3, /4)을 고정해 둠. 바꾸면 안전모 자리를 다시 맞춰야 함 (렌더링으로 맞춘 값).
 FUEL = "https://fuel.gazebosim.org/1.0/OpenRobotics/models/"
 PERSON_MODELS = {
-    "Standing person/3": (0.005, -0.05, 1.82),   # 남성, 키 약 1.9 m
+    "Standing person/3": (0.005, -0.10, 1.83),   # 남성, 키 약 1.9 m
     "Casual female/4": (0.0, -0.02, 1.58),       # 여성, 키 약 1.65 m
 }
 #    앞쪽 빈 공간(기계 위험구역과 기둥 위험구역 사이, 폭 약 5 m·깊이 2 m)에 앞뒤로 엇갈려 띄엄띄엄 둠 (서로 약 1.7 m).
