@@ -14,6 +14,7 @@ from launch_ros.actions import Node
 
 PKG = Path(get_package_share_directory('raspbot_bringup'))
 PARAMS = str(PKG / 'config' / 'nav2.yaml')
+BT_XML = str(PKG / 'config' / 'navigate_to_pose.xml')  # 회복 횟수만 줄인 기본 트리
 NAV_NODES = ['map_server', 'planner_server', 'controller_server', 'behavior_server',
              'velocity_smoother', 'bt_navigator']
 
@@ -48,7 +49,8 @@ def generate_launch_description():
         nav2('nav2_behaviors', 'behavior_server', [('cmd_vel', 'cmd_vel_nav')]),
         nav2('nav2_velocity_smoother', 'velocity_smoother',
              [('cmd_vel', 'cmd_vel_nav'), ('cmd_vel_smoothed', 'cmd_vel')]),
-        nav2('nav2_bt_navigator', 'bt_navigator'),
+        Node(package='nav2_bt_navigator', executable='bt_navigator', name='bt_navigator',
+             output='screen', parameters=[PARAMS, sim, {'default_nav_to_pose_bt_xml': BT_XML}]),
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager_navigation', output='screen',
              parameters=[{'autostart': True, 'node_names': NAV_NODES}, sim]),

@@ -69,9 +69,9 @@ B가 C와의 검토용으로 메시지 정의 초안(v0.1)을 `src/project_robot
 - `nav_state`: 0 대기, 1 이동 중, 2 성공, 3 실패, 4 취소.
 - `stop_reason`: 0 없음, 1 명령 만료, 2 비상 정지, 3 전방 장애물, 4 센서 끊김 (`/safety/stop_reason`과 같은 값).
 - `pose_valid=false`이면 위치를 표시·판단에 쓰지 않는다. 상태가 2초 넘게 안 오면 A 연결 끊김으로 본다.
-- 위험구역 안은 경로가 없어 실패(3)가 된다. 출동 목표는 위험구역 밖 가장자리로 잡는다. 길이 완전히 막히면 실패까지 약 159 s 걸린다(시뮬 측정).
+- 위험구역 안은 경로가 없어 실패(3)가 된다. 출동 목표는 위험구역 밖 가장자리로 잡는다. 길이 완전히 막히면 실패까지 막힌 곳 앞에서 약 23 s, 멀리서 출발하면 이동 시간이 더해짐(시뮬 측정, 12-18 조정 뒤).
 - 배터리: `battery_percent` 0~100(모르면 NaN), `charging`. 원본은 `/battery_state` (`sensor_msgs/BatteryState`, 1 Hz, percentage 0~1). **시뮬은 모의 배터리**이며 실물 잔량 측정은 미확보.
-- 충전: "언제 충전하러 갈지"는 C가 정한다. 충전 위치는 map (−2.0, −3.455), 방향 −y(yaw −1.5708) (`raspbot_bringup/config/battery.yaml`). 이 위치 반경 0.15 m 안에 멈춰 있어야 `charging=true`.
+- 충전: "언제 충전하러 갈지"는 C가 정한다. 충전 위치는 map (−2.0, −3.455), 방향 −y(yaw −1.5708) (`raspbot_bringup/config/battery.yaml`). 이 위치 반경 0.20 m 안에 멈춰 있어야 `charging=true`.
 
 ### 임무 상태
 
