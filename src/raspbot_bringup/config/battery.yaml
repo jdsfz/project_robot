@@ -7,4 +7,4 @@ battery_sim:
     charge_per_min: 20.0
     dock_x: -2.0
     dock_y: -3.455
-    dock_radius: 0.15     # m, nav2.yaml 의 도착 허용 오차보다 크게
+    dock_radius: 0.20     # m, 도착 허용 오차(0.10)보다 크게. 12-18 시험 도착 오차 9.5 cm → 여유 10 cm
