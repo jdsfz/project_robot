@@ -1,5 +1,6 @@
 from raspbot_bringup.safety_monitor import (
-    decide, REASON_CMD_TIMEOUT, REASON_ESTOP, REASON_NONE, REASON_OBSTACLE, REASON_SENSOR_LOST)
+    decide, REASON_CMD_TIMEOUT, REASON_ESTOP, REASON_NONE, REASON_OBSTACLE, REASON_SENSOR_LOST,
+    still_held)
 
 P = {'cmd_timeout': 0.5, 'sensor_timeout': 1.0, 'max_linear': 0.2, 'max_angular': 1.0,
      'stop_distance': 0.15}
@@ -43,3 +44,14 @@ def test_sensor_lost_stops_auto_only():  # A-SAF-05
     stale = (8.0, 2.0)
     assert decide(10.0, None, (10.0, FWD), False, stale, P) == ((0, 0, 0), REASON_SENSOR_LOST)
     assert decide(10.0, (10.0, FWD), None, False, stale, P) == (FWD, REASON_NONE)
+
+
+def test_estop_release_does_not_resume():  # 설계 7장: 자동 재개 금지
+    both = {'teleop': None, 'nav': (10.0, FWD)}
+    held = still_held(10.0, set(), True, both, 0.5)
+    assert held == {'teleop', 'nav'}
+    held = still_held(10.1, held, False, both, 0.5)  # 해제됐지만 Nav2가 계속 보냄
+    assert held == {'nav'}
+    zero = {'teleop': None, 'nav': (10.2, (0, 0, 0))}  # 목표 취소 → 0 명령
+    assert still_held(10.2, held, False, zero, 0.5) == set()
+    assert still_held(10.7, held, False, both, 0.5) == set()  # 명령이 끊겨도 풀림
