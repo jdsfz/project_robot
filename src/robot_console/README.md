@@ -71,7 +71,7 @@ ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴�
 | 로봇 | 위치·속도 | `{접두어}/odom` (`nav_msgs/Odometry`, 속도는 twist 값) | 1.0 |
 | 로봇 | 카메라 | `{접두어}/camera/image_raw` (`sensor_msgs/Image`) | 2.0 |
 | 로봇 | 정지 사유 | `{접두어}/safety/stop_reason` (`std_msgs/UInt8`) | 1.0 |
-| 로봇 | 로봇 상태, 배터리 | A가 아직 제공하지 않음 | 항상 "수신 전" |
+| 로봇 | 로봇 상태, 배터리 | A `/robot/status` (RobotStatus v0.1) 한 메시지로 둘 다 기록, 기한 2초 | 안 오면 "수신 전", 2초 넘으면 "단절" |
 | 공통 | B 관측 | `/perception/observations` (`TargetObservationArray`) | 2.0 |
 | 공통 | 임무 | 모의 C 연결 | 2.0 |
 | 공통 | 지도, CCTV, 오류 | 아직 제공되지 않음 | 항상 "수신 전" |
