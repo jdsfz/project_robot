@@ -6,7 +6,8 @@ std_msgs/Header header
 
 # 영상 입력원 식별자
 string camera_id
-# 입력 재연결·트래커 초기화마다 바뀌는 세션 식별자. track_id는 이 세션 안에서만 유효
+# 입력 재연결·트래커 초기화·B 노드 재시작마다 바뀌는 세션 식별자. track_id는 이 세션 안에서만 유효
+# 형식(B 구현): <camera_id>-<시작마다 정하는 꼬리표>-s<번호>. 값은 통째로 비교하고 쪼개서 쓰지 않는다
 string session_id
 
 uint8 SOURCE_UNKNOWN=0

@@ -4,6 +4,7 @@
 perception_node:
   ros__parameters:
     camera_id: raspbot_cam_0
+    session_tag: ""                        # 비우면 시작마다 무작위 6자리. session_id = 카메라ID-꼬리표-s번호 (C-1.6 #6)
     input_type: image                      # image | compressed | file
     image_topic: /camera/image_raw         # compressed면 /camera/image_raw/compressed
     camera_frame_id: camera_optical_frame   # A-1 #2 합의. 메시지 frame_id가 비었을 때만 사용
