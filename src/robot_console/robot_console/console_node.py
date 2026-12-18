@@ -10,7 +10,8 @@ D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3
   {접두어}/camera/image_raw         sensor_msgs/Image       탑재 카메라 (로봇별)
   {접두어}/odom                     nav_msgs/Odometry       위치·속도 (로봇별)
   {접두어}/safety/stop_reason       std_msgs/UInt8          A 안전 계층 정지 사유 (로봇별)
-아직 제공되지 않아 '수신 전'으로만 표시하는 항목: 로봇 상태, 배터리, 지도, CCTV, 오류
+  {접두어}/robot/status             RobotStatus             A 로봇 상태·배터리·충전·map 위치 (로봇별)
+아직 제공되지 않아 '수신 전'으로만 표시하는 항목: 지도, CCTV, 오류
 
 웹 (표준 라이브러리 http.server, 기본 127.0.0.1:8080)
   GET  /                화면
@@ -29,8 +30,8 @@ import time
 from ament_index_python.packages import get_package_share_directory
 import cv2
 from nav_msgs.msg import Odometry
-from project_robot_interfaces.msg import PpeState, TargetObservation, TargetObservationArray
-from raspbot_bringup import safety_monitor as sm
+from project_robot_interfaces.msg import (
+    PpeState, RobotStatus, TargetObservation, TargetObservationArray)
 import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -39,6 +40,7 @@ from robot_console.console_state import (
     build_state, check_request_target, FLEET_KINDS, InputMonitor, KIND_LABELS, odom_value,
     parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
 from robot_console.mission_link import MockMissionLink
+from robot_console.robot_status import SessionWatch, status_value, stop_reason_value
 from robot_console.web_api import make_handler, render_page
 from robot_perception.video_input import image_msg_to_array, stamp_to_sec
 from sensor_msgs.msg import Image
@@ -47,13 +49,6 @@ from std_msgs.msg import UInt8
 OBSERVATION_QOS = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=10)
 
-STOP_REASONS = {
-    sm.REASON_NONE: '없음',
-    sm.REASON_CMD_TIMEOUT: '명령 만료',
-    sm.REASON_ESTOP: '비상 정지',
-    sm.REASON_OBSTACLE: '전방 장애물',
-    sm.REASON_SENSOR_LOST: '센서 끊김',
-}
 PPE_NAMES = {PpeState.UNKNOWN: 'UNKNOWN', PpeState.WORN: 'WORN', PpeState.NOT_WORN: 'NOT_WORN'}
 TRACK_NAMES = {
     TargetObservation.TRACK_TRACKED: 'TRACKED',
@@ -119,7 +114,7 @@ class ConsoleNode(Node):
         # TODO(미확정: OPEN-08) 단절 기한은 잠정값. 로봇 입력은 모든 로봇에 같은 값을 쓴다.
         t = {name: p(f'timeouts.{name}', default).value for name, default in (
             ('observations', 2.0), ('camera', 2.0), ('odom', 1.0), ('stop_reason', 1.0),
-            ('robot_status', 2.0), ('map', 10.0), ('battery', 10.0), ('mission', 2.0),
+            ('robot_status', 2.0), ('map', 10.0), ('battery', 2.0), ('mission', 2.0),
             ('cctv', 2.0), ('errors', 10.0))}
         self.shared = InputMonitor({n: (label, t[n]) for n, label in SHARED_INPUTS.items()})
         self.robot_monitors = {
@@ -137,6 +132,7 @@ class ConsoleNode(Node):
 
         self.lock = threading.Lock()
         self.last_image = {r.robot_id: None for r in self.robots}
+        self.session_watch = {r.robot_id: SessionWatch() for r in self.robots}
         web = Path(get_package_share_directory('robot_console')) / 'web' / 'index.html'
         self.page = render_page(web.read_text(encoding='utf-8'), ui_config)
 
@@ -149,6 +145,9 @@ class ConsoleNode(Node):
                                      qos_profile_sensor_data)
             self.create_subscription(Odometry, r.topic('/odom'),
                                      lambda m, rid=rid: self.on_odom(rid, m), 10)
+            self.create_subscription(RobotStatus, r.topic('/robot/status'),
+                                     lambda m, rid=rid: self.on_robot_status(rid, m),
+                                     OBSERVATION_QOS)
             self.create_subscription(UInt8, r.topic('/safety/stop_reason'),
                                      lambda m, rid=rid: self.on_stop_reason(rid, m), 10)
         self.create_timer(0.2, self.tick)
@@ -184,8 +183,19 @@ class ConsoleNode(Node):
             msg.header.frame_id, stamp_to_sec(msg.header.stamp)))
 
     def on_stop_reason(self, robot_id, msg):
-        self._received(robot_id, 'stop_reason', {
-            'code': msg.data, 'label': STOP_REASONS.get(msg.data, f'알 수 없음 {msg.data}')})
+        self._received(robot_id, 'stop_reason', stop_reason_value(msg.data))
+
+    def on_robot_status(self, robot_id, msg):
+        """로봇 상태 한 건으로 robot_status와 battery 두 입력을 함께 기록한다."""
+        value = status_value(msg)
+        wall = time.time()
+        # session 비교와 수신 기록을 한 잠금 안에서 해 웹 스레드가 반쯤 바뀐 값을 읽지 않게 한다.
+        with self.lock:
+            value['restart_wall'] = self.session_watch[robot_id].observe(msg.session, wall)
+            monitor = self.robot_monitors[robot_id]
+            now = time.monotonic()
+            monitor.received('robot_status', now, wall, value)
+            monitor.received('battery', now, wall, value['battery'])
 
     def tick(self):
         now, wall = time.monotonic(), time.time()
