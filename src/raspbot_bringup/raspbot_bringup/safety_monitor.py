@@ -27,6 +27,21 @@ def clamp(v, limit):
     return max(-limit, min(limit, v))
 
 
+def still_held(now, held, estop, sources, timeout):
+    """
+    비상 정지를 풀어도 바로 움직이지 않게 붙잡아 둘 입력 이름들 (설계 7장: 자동 재개 금지).
+
+    비상 정지 중에는 모든 입력을 붙잡는다. 풀린 뒤에는 입력이 0 명령을 보내거나
+    끊길 때까지(= 사람이 키를 떼거나 Nav2 목표를 취소할 때까지) 계속 붙잡는다.
+    sources: {이름: (보낸 시각, (vx, vy, wz)) 또는 None}
+    """
+    if estop:
+        return set(sources)
+    return {name for name in held
+            if sources[name] is not None and now - sources[name][0] <= timeout
+            and any(abs(v) > 1e-6 for v in sources[name][1])}
+
+
 def decide(now, teleop, nav, estop, front, p):
     """
     ROS 없이 시험할 수 있는 판단 함수.
@@ -76,6 +91,7 @@ class SafetyMonitor(Node):
         }
         self.teleop = self.nav = self.front = None
         self.estop = False
+        self.held = set()  # 비상 정지 해제 뒤에도 붙잡아 둔 입력
         self.last_reason = None
 
         self.create_subscription(Twist, 'cmd_vel_teleop', lambda m: self.on_cmd(m, 'teleop'), 10)
@@ -94,15 +110,19 @@ class SafetyMonitor(Node):
 
     def on_estop(self, m):
         self.estop = m.data
-        self.get_logger().warn(f'비상 정지 {"켜짐" if m.data else "해제"}')
+        msg = '켜짐' if m.data else '해제 (이동 중이던 입력은 0 명령·취소 뒤에 다시 받음)'
+        self.get_logger().warn(f'비상 정지 {msg}')
 
     def on_scan(self, m):
         ranges = [r for r in m.ranges if math.isfinite(r) and m.range_min <= r <= m.range_max]
         self.front = (self.now(), min(ranges, default=math.inf))
 
     def tick(self):
+        now = self.now()
+        self.held = still_held(now, self.held, self.estop,
+                               {'teleop': self.teleop, 'nav': self.nav}, self.p['cmd_timeout'])
         (vx, vy, wz), reason = decide(
-            self.now(), self.teleop, self.nav, self.estop, self.front, self.p)
+            now, self.teleop, self.nav, self.estop or bool(self.held), self.front, self.p)
         t = Twist()
         t.linear.x, t.linear.y, t.angular.z = vx, vy, wz
         self.out.publish(t)
