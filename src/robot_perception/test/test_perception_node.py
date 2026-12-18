@@ -25,6 +25,7 @@ def ros():
 def test_disconnect_and_recover(ros):
     params = [
         Parameter('camera_id', value='test_cam'),
+        Parameter('session_tag', value='boot1'),
         Parameter('image_topic', value=TOPIC),
         Parameter('output_topic', value=OUT),
         Parameter('publish_rate_hz', value=20.0),
@@ -69,7 +70,7 @@ def test_disconnect_and_recover(ros):
     try:
         # 시작: 영상이 들어오면 CAMERA_OK, 첫 세션
         assert run(3.0, True, status_is(Obs.SOURCE_CAMERA_OK))
-        assert got[-1].session_id == 'test_cam-s1'
+        assert got[-1].session_id == 'test_cam-boot1-s1'
         run(0.5, True)
 
         # 끊김: STALE을 거쳐 DISCONNECTED
@@ -82,7 +83,7 @@ def test_disconnect_and_recover(ros):
 
         # 복구: CAMERA_OK와 새 세션
         assert run(3.0, True, status_is(Obs.SOURCE_CAMERA_OK))
-        assert got[-1].session_id == 'test_cam-s2'
+        assert got[-1].session_id == 'test_cam-boot1-s2'
 
         assert all(m.observations == [] for m in got)
         assert all(m.camera_id == 'test_cam' for m in got)
@@ -307,3 +308,20 @@ def test_position_from_camera_info_and_tf(ros):
         ex.shutdown()
         node.destroy_node()
         helper.destroy_node()
+
+
+def test_session_id_differs_after_restart(ros):
+    """C-1.6 #6: 같은 설정으로 노드를 다시 띄우면 session_id가 달라야 한다."""
+    def make():
+        node = PerceptionNode(parameter_overrides=[
+            Parameter('camera_id', value='test_cam'),
+            Parameter('image_topic', value=TOPIC + '_restart'),
+            Parameter('output_topic', value=OUT + '_restart')])
+        try:
+            return node.session_id(1)
+        finally:
+            node.destroy_node()
+
+    first, second = make(), make()
+    assert first != second
+    assert first.startswith('test_cam-') and first.endswith('-s1')

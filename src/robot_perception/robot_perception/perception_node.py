@@ -25,6 +25,8 @@ recognition.enabled가 false이면 인식 없이 입력 상태만 발행한다 (
 파라미터는 config/perception.yaml 참고. 시뮬레이션에서는 use_sim_time:=true.
 """
 
+import secrets
+
 from builtin_interfaces.msg import Time
 import cv2
 import numpy as np
@@ -86,6 +88,9 @@ class PerceptionNode(Node):
         super().__init__('perception_node', **kwargs)
         p = self.declare_parameter
         self.camera_id = p('camera_id', 'raspbot_cam_0').value
+        # C-1.6 #6: 노드를 다시 띄워도 session_id가 겹치지 않도록 시작마다 다른 꼬리표를 붙인다.
+        # 비워 두면 무작위로 정하고, 시험에서는 고정값을 줄 수 있다.
+        self.session_tag = p('session_tag', '').value or secrets.token_hex(3)
         input_type = p('input_type', 'image').value
         topic = p('image_topic', '/camera/image_raw').value
         # A-1 #2 합의 (12-13 A 동의): 영상 메시지는 광학 좌표계
@@ -234,7 +239,7 @@ class PerceptionNode(Node):
                 + (f' src={frame.source}' if frame.source else ''))
 
     def session_id(self, index):
-        return f'{self.camera_id}-s{index}'
+        return f'{self.camera_id}-{self.session_tag}-s{index}'
 
     def _on_timer(self):
         now = self._now()
