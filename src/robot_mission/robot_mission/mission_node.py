@@ -1,53 +1,247 @@
 """
-C mission node for the isolated mock rehearsal (simulation only, no Nav2, no motion).
+C mission node. env selects who plays part A.
 
-Subscribes /perception/observations and /mission_demo/status, publishes
-/mission_demo/command for mock_a, and serves /mission_demo/approve and
-/mission_demo/cancel. All decisions are in mission_bridge and the Controller.
-The default single-threaded executor serializes every callback.
+env=mock (default): isolated rehearsal, simulation only, no Nav2, no motion. Publishes
+/mission_demo/command for mock_a and reads /mission_demo/status.
+
+env=gazebo or env=real: the same code talks to the real A through a_link:
+Nav2 action nav_action (NavigateToPose) goals and cancels, subscriptions to
+robot_status_topic (RobotStatus) and odom_topic (Odometry). It never publishes any
+velocity, e-stop or motor command. Gazebo and the robot differ only in parameters.
+
+Both serve, for the operator console, the Trigger services /mission_demo/approve,
+cancel, recover, receive, return_unreceived and resume, the SetBool service
+/mission_demo/close_on_site, and publish /mission_demo/mission_state (std_msgs/String,
+JSON) on change and every STATE_PERIOD_NS. Names, types, JSON fields and answer texts are
+C's demo choices, C provisional, not agreed with D (C-D1). No auto mode on/off and no
+manual handover service: the bridge has no auto dispatch path and the Controller no
+handover logic (12/19 plan items).
+All decisions are in mission_bridge and the Controller. The default single-threaded
+executor serializes every callback.
+
+Provisional items. Outside mock the node logs them once at start (PROVISIONAL_NOTE).
+They are C's own test values and readings, NOT agreed with A, B or D, and are replaced
+when the named collaboration request is answered (docs/parts/C_임무_운영_통합/협업요청.md):
+- The stop judgement from /odom and its parameters stop_speed_mps, stop_turn_radps,
+  stop_hold_sec (C-A1 #4); see a_link for the full list.
+- point_handover and point_base: config-file values (C-A2, C-A4 #5).
+- battery and sensors_ok read from RobotStatus (C-A6, C-A4 #3, C-A1 #8).
+- status_timeout_sec 2.0 (C-A1 #6); sim_response_timeout_ns and sim_stop_timeout_ns as
+  the deadlines for A's answer, result and stop (C-A1 #4).
+- cancel_all_on_unknown_goal false (C-A1 #9); a cancel-all is dropped after 10 s.
+- Goal header stamp 0 (C-A1 #2).
+- sim_min_battery (team decision pending, no request), sim_frame_timeout_ns (B's
+  observation timeout, not agreed with B, C-B1 #4), sim_loaded (no load sensor).
+- Subscription QoS: RobotStatus depth 10, /odom sensor_data (C-A1 #14).
+- A clock jump back of more than 1 s is treated as a reset (C-A1 #13); a late
+  accepted goal is canceled again every 1 s (C-A1 #12); a refused cancel is only
+  logged (C-A1 #11).
+- Operator services and mission_state (names, types, fields, texts), the placeholder
+  operator console_no_identity, the 1 s state period (C-D1).
+- Mission ID demo-<uuid> and goal ID <mission ID>/handover|base: C provisional format,
+  D reads it from the DB, not agreed (C-D1).
+- Shutdown: own goals are canceled, then 0.5 s wait (no request).
+Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07):
+/navigate_to_pose, /robot/status (RobotStatus.msg A v0.1), the map frame and /odom (A
+bridge.yaml); docs/interfaces/ros_interfaces.md 4장 is still unagreed.
 """
 
-from dataclasses import asdict
+from collections import deque
+from dataclasses import asdict, replace
 import json
+import os
+import signal
 import time
 
 from project_robot_interfaces.msg import TargetObservationArray
+from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
+from robot_mission import a_link
 from robot_mission.mission_bridge import MissionBridge, SimConfig
 from robot_mission.observation_reader import OBSERVATION_QOS
 from std_msgs.msg import String
-from std_srvs.srv import Trigger
+from std_srvs.srv import SetBool, Trigger
+
+NS_PER_SEC = 1_000_000_000
+# SIM_ONLY values that must never reach Gazebo or the robot.
+GUARDED = ('handover_point', 'map_version', 'config_version')
+# Settings that may keep their mock value outside mock but must be set on purpose.
+EXPLICIT = ('loaded', 'min_battery', 'frame_timeout_ns', 'response_timeout_ns',
+            'stop_timeout_ns')
+# Replaced by RobotStatus values outside mock; never logged as if they were real.
+FROM_A = ('battery', 'sensors_ok')
+# A cancel-all still unsent after this is dropped. C provisional, not agreed with A (C-A1 #9).
+CANCEL_ALL_EXPIRY_NS = 10 * NS_PER_SEC
+# mission_state is published on change and at least this often, so the console can
+# tell a silent C from a quiet one. C provisional, not agreed with D (C-D1).
+STATE_PERIOD_NS = NS_PER_SEC
+STATE_TOPIC = '/mission_demo/mission_state'
+# Logged once at start outside mock, so nobody takes C's test values for agreed ones.
+PROVISIONAL_NOTE = (
+    'C provisional, not agreed with A: stopped is C judgement from {odom} '
+    '(speed {stop_speed_mps} m/s, turn {stop_turn_radps} rad/s, hold {stop_hold_sec} s; '
+    'C-A1 #4); points are config-file values (C-A2); battery and sensors_ok are C '
+    'readings of RobotStatus (C-A6, C-A1 #8); status timeout {status_timeout_sec} s '
+    '(C-A1 #6); goal answer and stop deadlines from sim_* (C-A1 #4); '
+    'cancel_all_on_unknown_goal={cancel_all} (C-A1 #9); see the C collaboration-request '
+    'document for the full list and the B, D and team items')
+
+
+def given_parameters(node):
+    """
+    Names set by launch, YAML or --ros-args.
+
+    rclpy keeps them in a private attribute. If a later rclpy drops it, nothing
+    counts as set: mock still starts and the other envs refuse to start.
+    """
+    return set(getattr(node, '_parameter_overrides', None) or ())
+
+
+class StartRefused(Exception):
+    """The parameters are not safe to start with; the reasons are already logged."""
 
 
 class MissionNode(Node):
-    """Thin ROS wrapper around MissionBridge."""
+    """Thin ROS wrapper around MissionBridge and, outside mock, ALink."""
 
     def __init__(self):
         super().__init__('mission_node')
-        db_path = self.declare_parameter('db_path', ':memory:').value
-        once = self.declare_parameter('demo_approve_once', False).value
-        config = SimConfig(**{
-            name: self.declare_parameter('sim_' + name, default).value
-            for name, default in asdict(SimConfig()).items()})
-        self.get_logger().info(
-            f'SIMULATION ONLY, mock A, no motion. db_path={db_path} '
-            f'demo_approve_once={once} settings={asdict(config)}')
+        free = ParameterDescriptor(dynamic_typing=True)
+        type_problems = []
 
-        self.pub = self.create_publisher(String, '/mission_demo/command', 10)
-        self.bridge = MissionBridge(
-            db_path, publish=self.publish_command, log=self.log,
-            command_ready=lambda: self.pub.get_subscription_count() > 0,
-            config=config, demo_approve_once=once)
+        def declare(name, default):
+            # Numbers accept int or float from YAML (2 for 2.0): no type exception.
+            value = a_link.coerce(default, self.declare_parameter(name, default, free).value)
+            if isinstance(default, bool) and not isinstance(value, bool):
+                # 'false' as a string would read as true: refuse instead of guessing.
+                type_problems.append(f'{name} must be true or false, got {value!r}')
+            return value
+
+        env = declare('env', 'mock')
+        db_path = declare('db_path', ':memory:')
+        once = declare('demo_approve_once', False)
+        defaults = asdict(SimConfig())
+        given = given_parameters(self)
+        config = SimConfig(**{name: declare('sim_' + name, default)
+                              for name, default in defaults.items()})
+        a = {
+            # Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07).
+            'nav_action': declare('nav_action', '/navigate_to_pose'),
+            'robot_status_topic': declare('robot_status_topic', '/robot/status'),
+            'odom_topic': declare('odom_topic', '/odom'),  # A bridge.yaml; namespace C-A5
+            'map_frame': declare('map_frame', 'map'),
+            # C provisional, not agreed with A (C-A1 #6).
+            'status_timeout_sec': declare('status_timeout_sec', 2.0),
+            # C provisional stop judgement, not agreed with A (C-A1 #4).
+            'stop_speed_mps': declare('stop_speed_mps', 0.02),
+            'stop_turn_radps': declare('stop_turn_radps', 0.05),
+            'stop_hold_sec': declare('stop_hold_sec', 0.5),
+            # Off until A agrees that only C sends goals (C-A1 #9).
+            'cancel_all_on_unknown_goal': declare('cancel_all_on_unknown_goal', False),
+        }
+        # Config-file values, provisional until A confirms them (C-A2, C-A4 #5).
+        points = {name: declare('point_' + name, None) for name in a_link.POINTS}
+
+        problems = a_link.startup_problems(
+            env, sim_defaults=[n for n in GUARDED if getattr(config, n) == defaults[n]],
+            sim_unset=[n for n in EXPLICIT if 'sim_' + n not in given],
+            points=points, map_frame=a['map_frame'], nav_action=a['nav_action'],
+            status_timeout_sec=a['status_timeout_sec'],
+            stop_speed_mps=a['stop_speed_mps'], stop_hold_sec=a['stop_hold_sec'],
+            stop_turn_radps=a['stop_turn_radps'],
+            use_sim_time=self.get_parameter('use_sim_time').value,
+            demo_approve_once=once)
+        problems = type_problems + problems
+        if problems:
+            for reason in problems:
+                self.get_logger().error(f'start refused: {reason}')
+            raise StartRefused('; '.join(problems))
+
+        self.env, self.link, self.events = env, None, deque()
+        self._draining, self.closing = False, False
+        if env == 'mock':
+            self.get_logger().info(
+                f'SIMULATION ONLY, mock A, no motion. env=mock db_path={db_path} '
+                f'demo_approve_once={once} settings={asdict(config)} '
+                'signals: publish /mission_demo/command, subscribe /mission_demo/status')
+            self.pub = self.create_publisher(String, '/mission_demo/command', 10)
+            self.bridge = MissionBridge(
+                db_path, publish=self.publish_command, log=self.log,
+                command_ready=lambda: self.pub.get_subscription_count() > 0,
+                config=config, demo_approve_once=once)
+            self.create_subscription(String, '/mission_demo/status', self.on_status, 50)
+        else:
+            # A reports at 5 Hz; its status is alive for status_timeout_sec.
+            config = replace(config, heartbeat_freshness_ns=int(
+                a['status_timeout_sec'] * NS_PER_SEC))
+            self._start_a(a, points, config)
+            self.get_logger().warning(PROVISIONAL_NOTE.format(
+                odom=a['odom_topic'], cancel_all=a['cancel_all_on_unknown_goal'], **{
+                    k: a[k] for k in ('stop_speed_mps', 'stop_turn_radps', 'stop_hold_sec',
+                                      'status_timeout_sec')}))
+            shown = {k: v for k, v in asdict(config).items() if k not in FROM_A}
+            self.get_logger().info(
+                f'env={env} db_path={db_path} settings={shown} '
+                f'battery and sensors_ok from {a["robot_status_topic"]} (RobotStatus), '
+                f'not sim_*. points={points} stop: speed {a["stop_speed_mps"]} m/s, '
+                f'turn {a["stop_turn_radps"]} rad/s, hold {a["stop_hold_sec"]} s; '
+                f'cancel_all_on_unknown_goal={a["cancel_all_on_unknown_goal"]} '
+                f'signals: action {a["nav_action"]} (nav2_msgs/action/NavigateToPose, '
+                f'frame {a["map_frame"]}), subscribe {a["robot_status_topic"]} '
+                f'(RobotStatus) and {a["odom_topic"]} (Odometry). '
+                'No velocity or e-stop output.')
+            self.bridge = MissionBridge(
+                db_path, publish=self.publish_command, log=self.log,
+                command_ready=self.nav.server_is_ready, config=config,
+                robot_inputs=self.link.readiness, on_close=self._closed_on_site)
         self.create_subscription(
             TargetObservationArray, '/perception/observations', self.on_frame,
             OBSERVATION_QOS)
-        self.create_subscription(String, '/mission_demo/status', self.on_status, 50)
+        # Operator console endpoints: C provisional, not agreed with D (C-D1).
         self.create_service(Trigger, '/mission_demo/approve', self.on_approve)
         self.create_service(Trigger, '/mission_demo/cancel', self.on_cancel)
+        self.create_service(Trigger, '/mission_demo/recover', self.on_recover)
+        self.create_service(Trigger, '/mission_demo/receive', self.on_receive)
+        self.create_service(Trigger, '/mission_demo/return_unreceived',
+                            self.on_return_unreceived)
+        self.create_service(Trigger, '/mission_demo/resume', self.on_resume)
+        # SetBool: data=true is the operator's on-site stop confirmation (C-D1).
+        self.create_service(SetBool, '/mission_demo/close_on_site', self.on_close_on_site)
+        self.state_pub = self.create_publisher(String, STATE_TOPIC, 10)
+        self._state_text, self._state_mono = None, 0
         self.create_timer(0.1, self.on_timer, clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def _start_a(self, a, points, config):
+        # Imported here so the mock run needs neither Nav2 nor the new interfaces.
+        from action_msgs.srv import CancelGoal
+        from nav2_msgs.action import NavigateToPose
+        from nav_msgs.msg import Odometry
+        from project_robot_interfaces.msg import RobotStatus
+        from rclpy.action import ActionClient
+        from rclpy.qos import qos_profile_sensor_data
+
+        self.NavigateToPose = NavigateToPose
+        self.link = a_link.ALink(
+            points, map_frame=a['map_frame'], log=self.log,
+            status_timeout_ns=int(a['status_timeout_sec'] * NS_PER_SEC),
+            stop_speed_mps=a['stop_speed_mps'], stop_turn_radps=a['stop_turn_radps'],
+            stop_hold_ns=int(a['stop_hold_sec'] * NS_PER_SEC),
+            send_timeout_ns=config.response_timeout_ns,
+            cancel_all_on_unknown_goal=a['cancel_all_on_unknown_goal'] is True)
+        self.cancel_all_pending, self.cancel_all_waiting = [], False
+        self.nav = ActionClient(self, NavigateToPose, a['nav_action'])
+        self.cancel_all = self.create_client(
+            CancelGoal, a['nav_action'].rstrip('/') + '/_action/cancel_goal')
+        self.handles = {}
+        # QoS: C provisional, not agreed with A (C-A1 #14, OPEN-07).
+        self.create_subscription(RobotStatus, a['robot_status_topic'], self.on_robot, 10)
+        # Best effort also matches a reliable publisher (Gazebo bridge or the robot).
+        self.create_subscription(Odometry, a['odom_topic'], self.on_odom,
+                                 qos_profile_sensor_data)
 
     def now(self):
         return self.get_clock().now().nanoseconds
@@ -62,51 +256,334 @@ class MissionNode(Node):
         else:
             logger.info(text)
 
+    # ------------------------------------------------------------ to A
     def publish_command(self, data):
-        self.pub.publish(String(data=json.dumps(data)))
+        if self.link is None:
+            self.pub.publish(String(data=json.dumps(data)))
+            return
+        if self.closing and data.get('kind') == 'move':
+            self.log('warn', f'A link: shutting down, move not sent goal={data.get("goal")}')
+            return
+        requests, events = self.link.command(
+            data, self.now(), time.monotonic_ns(), server_ready=self.nav.server_is_ready())
+        self._run(requests)
+        self.events.extend(events)
 
+    def _run(self, requests):
+        for request in requests:
+            if isinstance(request, a_link.Send):
+                self._send_goal(request)
+            elif isinstance(request, a_link.Cancel):
+                handle = self.handles.get(request.goal)
+                if handle is not None:
+                    self._cancel_handle(request.goal, handle)
+                else:
+                    self.log('error', f'A link: no handle to cancel goal={request.goal}')
+            elif isinstance(request, a_link.CancelAll):
+                self.cancel_all_pending.append((request.reason, time.monotonic_ns()))
+        self._send_cancel_all()
+
+    def _send_cancel_all(self):
+        """Send pending cancel-all requests; keep them until the service is ready."""
+        mono = time.monotonic_ns()
+        for reason, since in self.cancel_all_pending:
+            if mono - since > CANCEL_ALL_EXPIRY_NS:
+                self.log('error', f'A link: cancel-all dropped after {CANCEL_ALL_EXPIRY_NS} '
+                                  f'ns without the service ({reason}). Stop the robot on site.')
+        self.cancel_all_pending = [(r, t) for r, t in self.cancel_all_pending
+                                   if mono - t <= CANCEL_ALL_EXPIRY_NS]
+        if not self.cancel_all_pending:
+            self.cancel_all_waiting = False
+            return
+        if not self.cancel_all.service_is_ready():
+            if not self.cancel_all_waiting:  # log once per wait, retried every tick
+                self.cancel_all_waiting = True
+                self.log('warn', 'A link: cancel-all service not ready, will retry '
+                                 f'({self.cancel_all_pending[-1][0]})')
+            return
+        reason = '; '.join(r for r, _ in self.cancel_all_pending)
+        self.cancel_all_pending, self.cancel_all_waiting = [], False
+        # Zero goal ID and zero stamp: the action server cancels every goal.
+        self.cancel_all.call_async(self.cancel_all.srv_type.Request()).add_done_callback(
+            lambda f: self._on_cancel_all_answer(reason, f))
+
+    def _on_cancel_all_answer(self, reason, future):
+        try:
+            answer = future.result()
+            code = a_link.CANCEL_CODES.get(answer.return_code, answer.return_code)
+            self.log('info' if answer.return_code in (0, 3) else 'error',
+                     f'A link: cancel-all answer return_code={code} '
+                     f'goals_canceling={len(answer.goals_canceling)} ({reason})')
+        except Exception as error:  # noqa: B902
+            self.log('error', f'A link: cancel-all failed ({reason}): {error!r}')
+
+    def _send_goal(self, request):
+        p = request.pose
+        msg = self.NavigateToPose.Goal()
+        # stamp stays 0: A runs on another clock. C provisional, not agreed (C-A1 #2).
+        msg.pose.header.frame_id = p.frame_id
+        msg.pose.pose.position.x, msg.pose.pose.position.y = p.x, p.y
+        msg.pose.pose.orientation.z, msg.pose.pose.orientation.w = p.qz, p.qw
+        msg.behavior_tree = ''
+        try:
+            future = self.nav.send_goal_async(msg)
+        except Exception as error:  # noqa: B902 - any failure means not sent
+            self._feed(self.link.send_failed(
+                request.goal, self.now(), time.monotonic_ns(), repr(error)))
+            return
+        future.add_done_callback(lambda f, g=request.goal: self._on_goal_answer(g, f))
+
+    # ---------------------------------------------------------- from A
+    def _on_goal_answer(self, goal, future):
+        now, mono = self.now(), time.monotonic_ns()
+        try:
+            handle = future.result()
+        except Exception as error:  # noqa: B902
+            self._feed(self.link.send_failed(goal, now, mono, repr(error)))
+            return
+        uuid_hex = bytes(handle.goal_id.uuid).hex() if handle.accepted else ''
+        if handle.accepted:
+            self.handles[goal] = handle
+            handle.get_result_async().add_done_callback(
+                lambda f, g=goal: self._on_result(g, f))
+        requests, events = self.link.goal_response(goal, handle.accepted, uuid_hex, now, mono)
+        self._run(requests)
+        self._feed(events)
+
+    def _on_result(self, goal, future):
+        handle = self.handles.pop(goal, None)
+        try:
+            status = future.result().status
+        except Exception as error:  # noqa: B902
+            self.log('error', f'A link: result unreadable goal={goal}: {error!r}; '
+                              'treated as aborted and canceled')
+            status = a_link.STATUS_ABORTED
+            if handle is not None:
+                self._cancel_handle(goal, handle)
+        self._feed(self.link.result(goal, status, self.now(), time.monotonic_ns()))
+
+    def _cancel_handle(self, goal, handle):
+        try:
+            handle.cancel_goal_async().add_done_callback(
+                lambda f: self._on_cancel_answer(goal, f))
+        except Exception as error:  # noqa: B902
+            self.log('error', f'A link: cancel not sent goal={goal}: {error!r}')
+
+    def cancel_own_goals(self, wait_sec=0.5):  # 0.5 s: C provisional, no request
+        """
+        On shutdown, cancel every goal this node still holds a handle for.
+
+        No move goes out from here on. After the wait, the handles still held (a
+        goal accepted meanwhile, or a lost first cancel) are canceled once more.
+        """
+        self.closing = True
+        if self.link is None:
+            return
+        for goal, handle in list(self.handles.items()):
+            self.log('warn', f'A link: shutting down, canceling own goal={goal}')
+            self._cancel_handle(goal, handle)
+        end = time.monotonic() + wait_sec
+        while time.monotonic() < end and rclpy.ok():
+            rclpy.spin_once(self, timeout_sec=0.05)
+        for goal, handle in list(self.handles.items()):
+            self._cancel_handle(goal, handle)
+
+    def _on_cancel_answer(self, goal, future):
+        try:
+            self.link.cancel_response(goal, future.result().return_code)
+        except Exception as error:  # noqa: B902
+            self.log('warn', f'A link: cancel answer unreadable goal={goal}: {error!r}')
+
+    def on_robot(self, msg):
+        requests, events = self.link.on_status(msg, self.now(), time.monotonic_ns())
+        self._run(requests)
+        self._feed(events)
+
+    def on_odom(self, msg):
+        t = msg.twist.twist
+        self.link.on_odom(t.linear.x, t.linear.y, t.angular.z, time.monotonic_ns())
+
+    def _feed(self, events):
+        self.events.extend(events)
+        self._drain()
+
+    def _drain(self):
+        """Hand queued A events to the bridge, never from inside a bridge call."""
+        if self._draining:
+            return
+        self._draining = True
+        try:
+            while self.events:
+                self.bridge.on_status(self.events.popleft(), self.now(), time.monotonic_ns())
+        finally:
+            self._draining = False
+
+    # ------------------------------------------------------- B, timer, operator
     def on_frame(self, msg):
         self.bridge.on_frame(msg, self.now(), time.monotonic_ns())
+        self._drain()
 
     def on_status(self, msg):
         self.bridge.on_status(msg.data, self.now(), time.monotonic_ns())
 
     def on_timer(self):
+        if self.link is not None:
+            requests, events = self.link.tick(self.now(), time.monotonic_ns())
+            self._run(requests)
+            self.events.extend(events)
+            self._send_cancel_all()
         self.bridge.tick(self.now(), time.monotonic_ns())
+        self._drain()
+        self.publish_state()
+
+    def publish_state(self):
+        """Publish mission_state when it changed, or every STATE_PERIOD_NS."""
+        mono = time.monotonic_ns()
+        data = self.bridge.mission_state(self.now(), mono)
+        data['env'] = self.env
+        # Where stop_ns comes from: C's own /odom judgement outside mock (C-A1 #4).
+        data['stop_source'] = 'mock_a' if self.link is None else 'c_odom_judgement'
+        text = json.dumps({k: v for k, v in data.items() if k != 'stamp_ns'},
+                          sort_keys=True)
+        if text == self._state_text and mono - self._state_mono < STATE_PERIOD_NS:
+            return
+        self._state_text, self._state_mono = text, mono
+        self.state_pub.publish(String(data=json.dumps(data, sort_keys=True)))
 
     def on_approve(self, request, response):
         response.success, response.message = self.bridge.approve(
             self.now(), time.monotonic_ns())
+        self._drain()
+        return response
+
+    def on_recover(self, request, response):
+        response.success, response.message = self.bridge.recover(
+            self.now(), time.monotonic_ns())
+        self._drain()
         return response
 
     def on_cancel(self, request, response):
         response.success, response.message = self.bridge.cancel(
             self.now(), time.monotonic_ns())
+        self._drain()
         return response
+
+    def _closed_on_site(self, mid):
+        """Stop supervising a mission closed on site; its cancel was already sent."""
+        self.link.close_mission(mid, time.monotonic_ns())
+
+    def _operator(self, call, response, *args):
+        response.success, response.message = call(*args, self.now(), time.monotonic_ns())
+        self._drain()
+        return response
+
+    def on_receive(self, request, response):
+        return self._operator(self.bridge.receive, response)
+
+    def on_return_unreceived(self, request, response):
+        return self._operator(self.bridge.return_unreceived, response)
+
+    def on_resume(self, request, response):
+        return self._operator(self.bridge.resume, response)
+
+    def on_close_on_site(self, request, response):
+        return self._operator(self.bridge.close_on_site, response, request.data is True)
+
+
+class Stopper:
+    """
+    SIGINT and SIGTERM handling of the node process.
+
+    The handler never raises: an exception raised while rclpy converts a message in
+    C++ comes out as a TypeError or RuntimeError instead (seen in Gazebo). The first
+    signal only sets requested; main's spin loop checks it every SPIN_SEC and starts
+    the cleanup (cancel own goals, wait, cancel again, close the DB) on the normal
+    path. Later signals are counted and do not cut the cleanup: ros2 launch sends
+    SIGINT to the process group and again to the process. If the cleanup itself
+    hangs, a signal that comes GIVE_UP_SEC after the cleanup began, or the
+    GIVE_UP_EXTRA-th extra signal, ends the process at once with that signal's
+    default action.
+    """
+
+    GIVE_UP_SEC = 3.0
+    GIVE_UP_EXTRA = 3
+
+    def __init__(self, clock=time.monotonic, kill=None):
+        self.clock, self.kill = clock, kill or self._default_kill
+        self.requested = False   # the first signal asked for the shutdown
+        self.cleaning_since = None
+        self.extra = 0           # signals after the shutdown began
+
+    def install(self):
+        signal.signal(signal.SIGINT, self)
+        signal.signal(signal.SIGTERM, self)
+
+    def cleanup(self):
+        """Mark the start of the cleanup: from here every signal is an extra one."""
+        if self.cleaning_since is None:
+            self.cleaning_since = self.clock()
+
+    def __call__(self, signum, frame):
+        if not self.requested and self.cleaning_since is None:
+            self.requested = True
+            return
+        self.extra += 1
+        since = self.cleaning_since
+        if self.extra >= self.GIVE_UP_EXTRA or (
+                since is not None and self.clock() - since >= self.GIVE_UP_SEC):
+            self.kill(signum)
+
+    @staticmethod
+    def _default_kill(signum):
+        signal.signal(signum, signal.SIG_DFL)
+        os.kill(os.getpid(), signum)
+
+    @staticmethod
+    def restore():
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+
+
+# The spin loop wakes at least this often to see a stop request. Python runs a signal
+# handler only between bytecodes, so this bounds the reaction time; callbacks and
+# timers run exactly as with rclpy.spin.
+SPIN_SEC = 0.1
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = None
+    # Handle Ctrl+C ourselves so the context is still valid to cancel our goals.
+    rclpy.init(args=args, signal_handler_options=SignalHandlerOptions.NO)
+    stopper = Stopper()
+    stopper.install()
+    node, refused = None, False
+    executor = rclpy.get_global_executor()
     try:
         node = MissionNode()
-        rclpy.spin(node)
+        executor.add_node(node)
+        while not stopper.requested and executor.context.ok():
+            executor.spin_once(timeout_sec=SPIN_SEC)
+    except StartRefused:
+        refused = True
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
-    except RuntimeError as error:
-        # A SIGINT shuts the context down while a message is being taken, and rclpy
-        # then fails to convert the call argument. Any other error is real.
-        if rclpy.ok() or not str(error).startswith(
-                "Unable to convert call argument '0' to Python object"):
-            raise
     finally:
-        try:
-            if node is not None:
-                node.bridge.close()
-                node.destroy_node()
-            rclpy.try_shutdown()
-        except KeyboardInterrupt:  # ros2 launch can deliver a second SIGINT here
-            pass
+        stopper.cleanup()
+        if node is not None:
+            try:
+                node.cancel_own_goals()
+            except Exception as error:  # noqa: B902 - never block shutdown
+                node.get_logger().error(f'shutdown cancel failed: {error!r}')
+            if stopper.extra:
+                node.get_logger().info(
+                    f'{stopper.extra} more stop signal(s) during the shutdown cleanup; '
+                    'the cleanup was finished first')
+            node.bridge.close()
+            executor.remove_node(node)
+            node.destroy_node()
+        rclpy.try_shutdown()
+        stopper.restore()
+    if refused:
+        raise SystemExit(2)
 
 
 if __name__ == '__main__':

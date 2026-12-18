@@ -1,0 +1,207 @@
+"""
+C mission node in one of three environments with the same code: mock, gazebo, real.
+
+[주의] config/mission.<env>.yaml 의 [C 임의] 값(인계점·대기점 좌표, /odom 정지 판정 기준, 시한 등)은
+C 가 시험을 위해 정한 합의 전 잠정 값이다. A·B·D 는 확정된 계약으로 쓰지 말 것.
+확정 요청: docs/parts/C_임무_운영_통합/협업요청.md
+
+  ros2 launch robot_mission mission.launch.py env:=mock      # mock A + fake B, nothing moves
+  ros2 launch robot_mission mission.launch.py env:=gazebo    # after A sim + nav launch
+  ros2 launch robot_mission mission.launch.py env:=real      # refused until real yaml filled
+
+C talks to A only through the Nav2 action /navigate_to_pose (goal, cancel) and /robot/status.
+This launch never starts an A node and never remaps a /cmd_vel topic.
+
+mock   : same node set and defaults as mission_demo.launch.py (fake B optional, mock_a,
+         mission_node, /clock -> /mission_demo/clock, one auto approval with fake B).
+         use_sim_time follows demo_clock unless given.
+gazebo : mission_node only, use_sim_time true by default (Gazebo /clock), no /clock remap.
+         use_fake_b, demo_clock and demo_approve_once:=true are refused (mock only; the
+         node itself refuses to start with demo_approve_once outside mock).
+real   : mission_node only, use_sim_time false. use_fake_b, demo_approve_once, demo_clock
+         and use_sim_time:=true are refused.
+
+params_file defaults to the installed config/mission.<env>.yaml. The env argument is always
+passed after the file, so it wins over an 'env' key inside a custom file.
+namespace (empty by default) is applied to the nodes and prefixed to the absolute
+nav_action, robot_status_topic and odom_topic values. ROS_DOMAIN_ID is not set here.
+
+If mission_node exits with a non-zero code while the launch is not shutting down (for
+example it refuses to start with env:=real and an unfilled config), the launch stops with
+exit code 1 instead of 0. A normal stop (Ctrl+C) is not affected.
+"""
+
+import os
+
+import yaml
+
+# launch / launch_ros are imported inside the functions that need them, so plan() can be
+# checked by plain pytest without a sourced ROS environment.
+
+ENVS = ('mock', 'gazebo', 'real')
+BOOL = ('true', 'false')
+AUTO_BOOL = ('auto', 'true', 'false')
+CLOCK_REMAP = [('/clock', '/mission_demo/clock')]
+TOPIC_PARAMS = {
+    'nav_action': '/navigate_to_pose',
+    'robot_status_topic': '/robot/status',
+    'odom_topic': '/odom',
+}
+
+
+def default_params_file(env):
+    """Installed config/mission.<env>.yaml."""
+    from ament_index_python.packages import get_package_share_directory
+    share = get_package_share_directory('robot_mission')
+    return os.path.join(share, 'config', f'mission.{env}.yaml')
+
+
+def _flag(name, value):
+    if value not in BOOL:
+        raise ValueError(f'{name} must be true or false, got {value!r}')
+    return value == 'true'
+
+
+def _auto(name, value, auto):
+    if value not in AUTO_BOOL:
+        raise ValueError(f'{name} must be auto, true or false, got {value!r}')
+    return auto if value == 'auto' else value == 'true'
+
+
+def _file_params(params_file):
+    """ros__parameters for mission_node from a params file ('/**' or 'mission_node')."""
+    with open(params_file, encoding='utf-8') as f:
+        data = yaml.safe_load(f) or {}
+    merged = {}
+    for key in ('/**', 'mission_node', '/mission_node'):
+        merged.update((data.get(key) or {}).get('ros__parameters') or {})
+    return merged
+
+
+def _prefixed(namespace, name):
+    ns = '/' + namespace.strip('/')
+    return ns + name if name.startswith('/') else name
+
+
+def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='auto',
+         use_fake_b='auto', demo_approve_once='auto', demo_clock='false', travel_sec='1.0'):
+    """
+    Decide which nodes to start. Plain dicts so tests can check them without ROS.
+
+    Each item: package, executable, namespace, parameters (list: file path and/or dict),
+    remappings (list of pairs). Raises ValueError for a refused combination.
+    """
+    if env not in ENVS:
+        raise ValueError(f'env must be one of {ENVS}, got {env!r}')
+    clock = _flag('demo_clock', demo_clock)
+    approve = _auto('demo_approve_once', demo_approve_once, env == 'mock')
+    float(travel_sec)
+    namespace = namespace.strip()
+
+    if env == 'mock':
+        fake_b = _auto('use_fake_b', use_fake_b, True)
+        sim_time = _auto('use_sim_time', use_sim_time, clock)
+    else:
+        if _auto('use_fake_b', use_fake_b, False):
+            raise ValueError(f'env={env}: use_fake_b is mock only')
+        if clock:
+            raise ValueError(f'env={env}: demo_clock is mock only')
+        if approve:
+            raise ValueError(f'env={env}: demo_approve_once is mock only')
+        fake_b = False
+        sim_time = _auto('use_sim_time', use_sim_time, env == 'gazebo')
+        if env == 'real':
+            if sim_time:
+                raise ValueError('env=real: use_sim_time must be false')
+
+    mission_params = {
+        'env': env,
+        'use_sim_time': sim_time,
+        'db_path': db_path,
+        # same rule as mission_demo.launch.py: auto approval needs the fake B (mock only)
+        'demo_approve_once': approve and fake_b,
+    }
+    if namespace:
+        from_file = _file_params(params_file)
+        for key, default in TOPIC_PARAMS.items():
+            mission_params[key] = _prefixed(namespace, str(from_file.get(key, default)))
+
+    remap = list(CLOCK_REMAP) if env == 'mock' else []
+    nodes = []
+    if fake_b:
+        nodes.append({'package': 'robot_perception', 'executable': 'fake_observation_publisher',
+                      'namespace': namespace, 'remappings': remap,
+                      'parameters': [{'scenario': 'static', 'use_sim_time': sim_time}]})
+    if env == 'mock':
+        nodes.append({'package': 'robot_mission', 'executable': 'mock_a',
+                      'namespace': namespace, 'remappings': remap,
+                      'parameters': [{'travel_sec': float(travel_sec),
+                                      'publish_clock': clock, 'use_sim_time': sim_time}]})
+    nodes.append({'package': 'robot_mission', 'executable': 'mission_node',
+                  'namespace': namespace, 'remappings': remap,
+                  'parameters': [params_file, mission_params]})
+    return nodes
+
+
+class MissionNodeFailed(RuntimeError):
+    """mission_node ended with an error; makes `ros2 launch` exit non-zero."""
+
+
+def mission_exit_error(returncode, shutting_down):
+    """Message when mission_node's exit should fail the launch, else None."""
+    if shutting_down or returncode in (0, None):
+        return None  # normal end, or stopped by the launch itself (Ctrl+C, shutdown)
+    return f'mission_node exited with code {returncode}'
+
+
+def _on_mission_exit(event, context):
+    message = mission_exit_error(event.returncode, context.is_shutdown)
+    if message:
+        raise MissionNodeFailed(message)  # launch logs it, shuts down and returns 1
+    return None
+
+
+def _launch(context):
+    from launch.actions import RegisterEventHandler
+    from launch.event_handlers import OnProcessExit
+    from launch_ros.actions import Node
+    arg = {name: context.launch_configurations[name] for name in (
+        'env', 'params_file', 'namespace', 'db_path', 'use_sim_time', 'use_fake_b',
+        'demo_approve_once', 'demo_clock', 'travel_sec')}
+    env = arg.pop('env')
+    params_file = arg.pop('params_file') or default_params_file(env)
+    specs = plan(env, params_file=params_file, **arg)
+    print(f'[mission.launch] env={env} params_file={params_file} '
+          f'nodes={[s["executable"] for s in specs]}', flush=True)
+    actions = [Node(output='screen', **spec) for spec in specs]
+    mission = actions[-1]  # plan() always puts mission_node last
+    actions.append(RegisterEventHandler(
+        OnProcessExit(target_action=mission, on_exit=_on_mission_exit)))
+    return actions
+
+
+def generate_launch_description():
+    """Declare the arguments; the nodes are decided in plan() at launch time."""
+    from launch import LaunchDescription
+    from launch.actions import DeclareLaunchArgument, OpaqueFunction
+    return LaunchDescription([
+        DeclareLaunchArgument('env', default_value='mock', choices=list(ENVS),
+                              description='mock | gazebo | real'),
+        DeclareLaunchArgument('params_file', default_value='',
+                              description='empty = installed config/mission.<env>.yaml'),
+        DeclareLaunchArgument('namespace', default_value='',
+                              description='robot namespace (team rule undecided)'),
+        DeclareLaunchArgument('db_path', default_value=':memory:',
+                              description='mission SQLite path'),
+        DeclareLaunchArgument('use_sim_time', default_value='auto', choices=list(AUTO_BOOL),
+                              description='auto: mock=demo_clock, gazebo=true, real=false'),
+        DeclareLaunchArgument('use_fake_b', default_value='auto', choices=list(AUTO_BOOL),
+                              description='auto: true for mock; refused outside mock'),
+        DeclareLaunchArgument('demo_approve_once', default_value='auto', choices=list(AUTO_BOOL),
+                              description='auto: true for mock (with fake B); mock only'),
+        DeclareLaunchArgument('demo_clock', default_value='false', choices=list(BOOL),
+                              description='mock only: private clock on /mission_demo/clock'),
+        DeclareLaunchArgument('travel_sec', default_value='1.0',
+                              description='mock A travel time in seconds'),
+        OpaqueFunction(function=_launch),
+    ])

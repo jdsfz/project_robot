@@ -7,6 +7,16 @@ C 2일차 범위: 관측 한 프레임을 받아 관측별 기계 판독용 결�
 
 classify_frame()은 ROS 메시지와 같은 속성 모양(duck typing)의 객체를 받는다.
 
+잠정 항목 (C provisional, not agreed with B — C-B1 #4)
+  C가 시험을 위해 임의로 정한 값·해석이며 B와 합의된 것이 아니다.
+  - max_future_ns 기본 0.2 s (DEFAULT_MAX_FUTURE_NS)
+  - 관측 시각(header.stamp·last_seen·valid_until)을 C의 ROS 시계와 같은 기준으로
+    비교하는 해석, valid_until 이 지나면 만료 (C-B1 #1·#2)
+  - track_state TEMPORARILY_LOST 를 거부(temporarily_lost)로 보는 해석
+  메시지 형식(TargetObservationArray 필드·상수)은 B의 현재 구현(B 초안 v0.1)을
+  따른 것이며 아직 합의되지 않았다 (follows B's current implementation, not yet
+  agreed).
+
 반환 규칙
   - 영상 입력원 상태가 CAMERA_OK가 아니거나, CAMERA_OK인데 관측이 비었거나,
     프레임 머리(header·ID·좌표계·시각)가 잘못되면 결정 1개짜리 튜플
@@ -53,7 +63,7 @@ PPE_NAMES = {PPE_UNKNOWN: 'UNKNOWN', PPE_WORN: 'WORN',
 PPE_ITEMS = ('helmet', 'vest', 'gloves')
 
 MAP_FRAME = 'map'
-DEFAULT_MAX_FUTURE_NS = NS_PER_SEC // 5
+DEFAULT_MAX_FUTURE_NS = NS_PER_SEC // 5  # C provisional, not agreed with B (C-B1 #4)
 
 # 결정 문자열 ---------------------------------------------------------------
 # 관측 단위

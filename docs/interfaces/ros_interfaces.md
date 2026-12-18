@@ -25,6 +25,40 @@
 
 `NavigateToPose`를 채택하면 C는 임무 ID와 Nav2 액션 goal UUID의 대응을 기록합니다. Nav2 사용 여부가 결정되기 전에는 이를 제안으로만 둡니다. `/cmd_vel`은 유효시간 필드가 없는 메시지이므로, 명령 갱신 두절 시 정지하는 감시 기능을 안전 제어/베이스 쪽에 둡니다. 정지 시간 기준과 하드웨어 독립 정지 방법은 별도 안전 합의와 시험이 필요합니다.
 
+### 2.1 C → A 이동 신호의 실제 구성 (12-18)
+
+> **안내: 이 절의 "C가 쓰는 방법"과 판정·시한은 C가 시험을 위해 임의로 정한 잠정 동작입니다. A와 합의되지 않았습니다.** 이름(`/navigate_to_pose`, `/robot/status`, `/odom`)은 A 구현을 따른 것이고, 정식 합의(OPEN-07) 전입니다. 표시 "잠정(C 임의, … 미합의)"가 붙은 항목은 확정된 계약으로 쓰지 마세요. 목록: [C 임의 항목 표](../parts/C_임무_운영_통합/협업요청.md#c가-시험을-위해-임의로-정해-쓰고-있는-것-합의-전).
+
+C는 Gazebo와 실물에 **같은 계약 하나**로 신호를 보냅니다. 환경 차이는 `robot_mission`의 설정 파일(`config/mission.<env>.yaml`)과 launch 인자(`env`, `use_sim_time`, `namespace`)에만 둡니다 (`src/robot_mission/launch/mission.launch.py`).
+
+| 방향 | 이름 | 형식 | C가 쓰는 방법 |
+|---|---|---|---|
+| C → A | 액션 `/navigate_to_pose` 목표 | `nav2_msgs/action/NavigateToPose`, `pose.header.frame_id=map` | 인계점·대기점 목표. 이전 목표의 최종 결과 전에는 새 목표를 보내지 않음. `stamp=0`, 인계점·대기점 좌표는 **잠정(C 임의, A 미합의) — 협업요청 C-A1 #2, C-A2** |
+| C → A | 같은 액션의 취소 | `action_msgs/srv/CancelGoal` | 임무 취소, 상태 두절, 운영자 정지, C 종료(첫 SIGINT·SIGTERM: 가진 handle 전부 취소, 최대 0.5 s 응답 대기 뒤 남은 목표 재취소. 정리 시작 3 s 뒤 신호나 3번째 추가 신호는 즉시 종료). 재취소는 매번 다시 보냄. 서버 전체 취소는 꺼 둠(켜도 취소 서비스가 준비되지 않아 보내지 못한 채 10 s가 지나면 버리고 오류 로그). 늦게 수락된 목표는 1 s 간격으로 취소 재전송, 취소 거부 응답은 오류 로그만 — **잠정(C 임의, A 미합의) — 협업요청 C-A1 #9·#11·#12** |
+| A → C | 액션 결과 | 성공·취소·중단 상태 (`error_code`는 기록 예정, 미구현) | 목표 종료 판정. `GoalStatus` 4·5·6 외는 중단으로 읽음 — **잠정(C 임의, A 미합의) — 협업요청 C-A1 #5** |
+| A → C | `/robot/status` | `project_robot_interfaces/msg/RobotStatus` (A v0.1, 5 Hz) | 준비·위치 유효성·정지 사유·배터리, A 재시작(`session`) 확인. 2.0 s 만료로 두절 판정, `stop_reason≠0`이면 미준비, 배터리 NaN이면 출동 불가. 메시지 `stamp` 대신 C가 받은 시각으로 신선도 판정, 구독 깊이 10 — **잠정(C 임의, A 미합의) — 협업요청 C-A1 #6·#8·#14, C-A4 #3·#6** |
+| A → C | `/odom` | `nav_msgs/msg/Odometry` | 목표 종료 뒤 정지 확인. 선속도 0.02 m/s·회전 0.05 rad/s 이하 0.5 s 유지, 0.5 s 안에 받은 `/odom`만 유효, `sensor_data` QoS로 구독 — **잠정(C 임의, A 미합의, A의 정지 보고 아님) — 협업요청 C-A1 #14와 [C-A1](../parts/C_임무_운영_통합/협업요청.md#c-a1-이동-목표취소와-결과정지-확인-계약) #4**. 로그에 `provisional`로 표시 |
+
+C가 하지 않는 것:
+- `/cmd_vel` 계열 토픽을 발행하거나 리매핑하지 않습니다.
+- Pi 모터나 제조사 라이브러리를 호출하지 않습니다.
+- A 노드를 띄우지 않습니다.
+
+`/navigate_to_pose` 뒤의 구동 계층(Nav2 → 안전 계층 → Gazebo 브리지 또는 실물 드라이버)은 A가 정하고 문서화합니다. [A 상세설계서](../parts/A_로봇기반_주행/상세설계서.md)를 참조합니다.
+
+`env:=real` 조건 (C 쪽):
+- `use_sim_time=false`로 실행합니다. 데모 시계·자동 승인·가짜 B는 launch가 거부합니다.
+- 실물 인계점·대기점·지도 버전을 채우기 전에는 노드가 시작을 거부합니다.
+- Gazebo 좌표를 옮겨 쓰지 않습니다.
+- (아래 출동·복귀 조건은 **잠정(C 임의, A 미합의) — 협업요청 C-A1 #10**)
+- 첫 출동 목표는 `/robot/status`가 만료 전이고 `pose_valid=true`일 때만 보냅니다.
+- 복귀(대기점) 목표는 상태 신선도·액션 서버 준비·`session` 일치만 보고, `pose_valid`·정지 사유는 보지 않습니다.
+  - 이유: 복귀를 막으면 로봇이 현장에 남습니다. 위치가 무효이면 Nav2가 중단(ABORTED)을 내고, C의 복귀 실패 잠금으로 이어집니다.
+  - 위치 무효일 때 복귀를 보류할지는 C 내부 미결 항목입니다.
+- 상태 두절·정지·취소 때 액션을 취소합니다. 재연결 뒤 자동으로 다시 보내지 않습니다.
+
+A·B·D가 정해야 하는 항목은 [C 협업요청](../parts/C_임무_운영_통합/협업요청.md)에 있습니다. C가 연결이 끊겼을 때 로봇이 서는 방법(C-A3)도 그중 하나입니다.
+
 ## 3. 대상 관측 메시지의 필드 제안
 
 `TargetObservationArray`는 한 번의 인식 결과에 포함된 대상 관측 목록으로 구성합니다. 상세 IDL은 파트 간 검토 후 작성합니다.
@@ -128,58 +162,78 @@ B가 C와의 검토용으로 메시지 정의 초안(v0.1)을 `src/project_robot
 
 ## 8. C ↔ D 임무 상태·요청·DB 읽기 제안 (12-17)
 
-> **상태: C 제안 — D와 미합의.** 근거는 [변경사항](../../변경사항.md) 2~4장, 12-17 C 코드, origin/main의 `docs/parts/D_대시보드/협업요청.md`(D-C1)입니다. 이 절의 토픽·서비스·필드 이름은 모두 제안이며 아직 만들지 않았습니다.
+> **안내: 이 장의 서비스 이름(`/mission_demo/approve`·`cancel`·`recover`·`receive`·`return_unreceived`·`resume`·`close_on_site`), 상태 토픽 `/mission_demo/mission_state`의 이름·형식·필드·주기, 응답 문구, 운영자 자리표시 `console_no_identity`, 사유 코드, DB 형식은 C가 시험을 위해 임의로 정한 잠정 값입니다(C 임의, D 미합의 — 협업요청 C-D1).** D는 확정된 계약으로 구현하지 말고 C-D1에 의견을 주세요.
 >
-> 8.2의 시험용 창구를 내는 임무 노드·가짜 A·launch(`src/robot_mission`의 `mission_node.py`, `mission_bridge.py`, `mock_a.py`, `launch/`)는 **모의 전용 구현**입니다. 실제 A, Gazebo, 실물에는 연결하지 않으며 D 연결 계약도 아닙니다. 실행 방법은 [모의 리허설 안내](../../test/C/README.md)에 있습니다. 임무 로직과 DB 코드는 `fixed_mission.py`, `dispatch.py`, `follow.py`에 있습니다.
+> **12-18 정정:** 이 장의 시험용 창구는 D가 이미 구현한 관제 화면(origin/main `src/robot_console`)을 보지 않고 C가 만든 것입니다. 대조해 보니 요청 종류 이름(`pickup`↔`receive`), 요청 ID·운영자 전달, A 확인 단계의 뜻, 상태 이름·필드, 승인 대기 목록, 시각 기준이 D 구현과 다릅니다(대조표 [C-D1](../parts/C_임무_운영_통합/협업요청.md#c-d1-운영자-승인취소-창구-이름) C-D1.4). 이 창구는 결정에 따라 바뀌거나 없어지며, **결정 전에는 C가 D 연결부를 구현하지 않습니다.** 결정할 항목은 C-D1.2, D-C1 답변 초안은 C-D1.5입니다.
+>
+> **결정됨(사용자, 2026-12-18): D↔C 통신은 TCP입니다.** 그래서 8.3의 `/mission/state` 토픽과 8.5의 `/mission/request` 서비스(ROS) 제안은 D↔C 구간에서 쓰지 않습니다. TCP 전문은 [C-D1](../parts/C_임무_운영_통합/협업요청.md#c-d1-운영자-승인취소-창구-이름) C-D1.6(C 제안, D 미합의)이며, 결정 뒤 C가 TCP 서버를 구현합니다. C↔A(로봇) 구간은 이 장과 무관하게 ROS 2(2.1절) 유지가 C 제안입니다(C-A4 #7). 아래 8.3·8.5의 필드·종류 표는 TCP 전문 필드의 참고로만 남깁니다.
 
-구현 표시는 셋으로 나눕니다. **시험용 있음**: 모의 전용 임무 노드에서 ROS로 호출할 수 있음. **로직만**: C 내부 함수와 모의 시험만 있고 ROS 창구가 없음. **미구현**: 로직도 없음.
+> **상태: C 제안 — D와 미합의.** 근거는 [변경사항](../../변경사항.md) 2~4장, 12-17 C 코드, origin/main의 `docs/parts/D_대시보드/협업요청.md`(D-C1)입니다. 8.3·8.5의 토픽·서비스·필드 이름(`/mission/state`, `/mission/request` 등)은 모두 제안이며 아직 만들지 않았습니다. 12-18에 시험용 상태 토픽과 운영자 서비스(8.2)를 `/mission_demo/…` 이름으로 먼저 만들었습니다(C 임의, D 미합의 — C-D1).
+>
+> 8.2의 시험용 창구를 내는 임무 노드·가짜 A·launch(`src/robot_mission`의 `mission_node.py`, `mission_bridge.py`, `mock_a.py`, `launch/`)는 12-17까지 모의 전용이었고, 12-18부터 `env:=gazebo`·`real`에서 A의 Nav2에 연결합니다(`mission.launch.py`). D 연결 계약은 아닙니다. 실행 방법은 [모의 리허설 안내](../../test/C/README.md)에 있습니다. 임무 로직과 DB 코드는 `fixed_mission.py`, `dispatch.py`, `follow.py`에 있습니다.
+
+구현 표시는 셋으로 나눕니다. **시험용 있음**: 임무 노드(12-18부터 gazebo·real 포함)에서 ROS로 호출할 수 있음. **로직만**: C 내부 함수와 모의 시험만 있고 ROS 창구가 없음. **미구현**: 로직도 없음.
 
 ### 8.1 경계
 
-- D의 버튼은 요청입니다. 허용 여부는 C가 판단하고, 이동과 정지는 A의 보고로만 확인합니다.
+- D의 버튼은 요청입니다. 허용 여부는 C가 판단합니다. 이동 결과는 A의 액션 결과로 확인합니다. 정지는 A의 정지 신호가 정해지기 전까지 C가 `/odom`으로 추정합니다(C 임의, A 미합의 — 협업요청 C-A1 #4).
 - D는 A에 자동 이동 목표나 취소를 직접 보내지 않습니다. 수동 조작 입력은 A가 수동 제어권 전환을 확인한 뒤 A가 제공하는 수동 입력 경로로만 보냅니다.
 - 임무 DB에는 C만 씁니다. D는 읽기만 합니다.
 - 화면의 취소는 비상 정지가 아닙니다.
 
-### 8.2 시험용 창구와 한계 (모의 전용)
+### 8.2 시험용 창구와 한계 (시험용, 잠정)
 
 | 이름 | 형식 | 실제 의미 |
 |---|---|---|
-| `/mission_demo/approve` | `std_srvs/srv/Trigger` | 최신 관측에서 조건을 만족하는 대상이 정확히 1명일 때 임무를 엽니다. 성공이면 `message`는 임무 ID, 실패면 사유 코드(여러 개면 쉼표로 연결) |
+| `/mission_demo/approve` | `std_srvs/srv/Trigger` | 최신 관측에서 조건을 만족하는 대상이 정확히 1명일 때 임무를 엽니다. 성공이면 `message`는 임무 ID, 실패면 사유 코드(여러 개면 쉼표로 연결). 이미 임무에 쓴 관측으로 다시 승인하면 `observation_already_used`(12-18). 다음 출동에는 B의 새 관측이 필요합니다 |
 | `/mission_demo/cancel` | `std_srvs/srv/Trigger` | 현재 열린 임무를 취소합니다. `message`는 `requested`, `recorded`, `repeated` 등의 처리 결과 |
+| `/mission_demo/recover` | `std_srvs/srv/Trigger` | 복구 잠금(A 상태 두절·A 재시작 뒤)에 걸린 임무를 운영자가 풉니다(12-18 추가, `env` 공통). 조건: 잠금 중, 현재 목표의 최종 결과가 기록됨, 정지 근거가 신선함, A 상태가 신선하고 명령 창구가 준비됨. 임무를 cancelled로 닫기만 하고 이동·재개는 하지 않습니다. 성공이면 `message`는 `recovered: mission <id> closed as cancelled`, 거부면 `refused: <사유>`. 운영자 ID·사유는 기록하지 않습니다 |
+| `/mission_demo/receive` | `std_srvs/srv/Trigger` | 수령 대기(`receipt`)에서 수령을 기록하고 대기점 복귀 목표 1건을 냅니다(12-18). 조건: 정지 근거, A 준비, 최신 관측에서 대상 확인. 성공 `received: mission <id>, return to base next`. 거부 `refused: <사유>`이고 사유는 `no_open_mission`, `not_receipt phase=<phase> recovering=<true/false>`, `stop_evidence`, `robot_not_ready`, `no_frame`, `target_not_confirmed`, `clock_unset`, `storage_failure` 중 하나 이상 |
+| `/mission_demo/return_unreceived` | `std_srvs/srv/Trigger` | 운영자 판단 대기(`operator_wait`)에서 미수령 복귀를 승인하고 대기점 복귀 목표를 냅니다(12-18). 성공 `returning: mission <id> goes back without receipt`, 거부 `refused: <사유>` |
+| `/mission_demo/resume` | `std_srvs/srv/Trigger` | `operator_wait`에서 새 관측으로 인계를 재개합니다(12-18). 새 인계 목표는 출동 검사를 다시 거칩니다. 성공 `resumed: mission <id>, new handover goal next`, 거부 `refused: <사유>`(관측이 없으면 `no_frame`) |
+| `/mission_demo/close_on_site` | `std_srvs/srv/SetBool` | 복구 잠금 임무를 운영자의 현장 정지 확인으로 cancelled로 닫습니다(12-18). 이동 명령은 보내지 않습니다. 결과가 없던 목표면 닫을 때 그 목표에 취소를 1회 더 보내고(이동 명령 0건), gazebo·real에서는 그 목표를 A 링크 감독에서 빼 이후 결과를 무시하므로 다음 임무의 정지 판정을 막지 않습니다. 늦게 수락된 목표는 결과가 올 때까지 다시 취소합니다(C-A1 #12). 살아 있는 목표는 응답 시한 전에는 `result_pending`으로 거부하고, 시한이 지나면 닫으며 `result_lost=response_timeout`을 기록합니다. `data=true`가 "운영자가 현장에서 정지를 확인함"이고, `false`면 `stop_evidence`로 거부합니다. A 결과가 없을 때는 A 두절·재시작 또는 마지막 취소 뒤 응답 시한 경과가 있어야 합니다. 성공은 결과가 없던 목표면 `closed on site: mission <id> closed as cancelled on the operator's stop confirmation, not A's; cancel sent again, no move sent`, 결과가 이미 있던 목표면 `closed on site: mission <id> closed as cancelled on the operator's stop confirmation, not A's; no move sent`, 거부 `refused: <사유>`(`not_locked`, `cancel_required`, `result_pending`, `stop_evidence`, `clock_reversed` 등) |
+| `/mission_demo/mission_state` | `std_msgs/msg/String` (JSON), 깊이 10 | C 임무 상태(12-18). 바뀔 때와 1 s마다 발행합니다. 필드는 8.3 |
 | `/mission_demo/command` · `/mission_demo/status` | `std_msgs/msg/String` (JSON) | C와 **가짜 A** 사이의 시험 통신입니다. `status`는 C의 임무 상태가 아닙니다 |
 
-이 창구는 모의 리허설용이며 D 연결 계약으로 쓰지 않습니다.
+이 창구는 시험용이며 D 연결 계약으로 쓰지 않습니다. D 구현과 대조하지 않고 만들었고, D 화면의 요청 종류(`approve`·`cancel`·`auto_on`·`auto_off`·`pickup`)·요청 필드(`request_id`, `operator`, `mission_id`, `robot_id`)·응답(`c`·`a` 두 단계)과 맞지 않습니다(C-D1.4). `env`(mock·gazebo·real) 공통으로 같은 이름으로 열리지만, 이름·형식·필드·주기·응답 문구·운영자 자리표시는 **잠정(C 임의, D 미합의) — 협업요청 C-D1**입니다.
 
-- `Trigger`에는 요청 필드가 없어 요청 ID, 운영자, 임무 ID, 대상을 보낼 수 없습니다. 화면에서 보던 임무와 실제로 취소되는 임무가 같은지 확인할 수 없습니다.
-- 재전송을 구분하지 못합니다. 응답을 못 받아 승인을 다시 보냈을 때 앞 임무가 이미 끝났다면 새 관측으로 새 임무가 열릴 수 있습니다.
+- `Trigger`·`SetBool`에는 요청 필드가 없어 요청 ID, 운영자, 임무 ID, 대상, 사유를 보낼 수 없습니다. 화면에서 보던 임무와 실제로 처리되는 임무가 같은지 확인할 수 없습니다. 운영자를 기록하는 동작(미수령 복귀·재개·현장 종료)은 운영자를 자리표시 `console_no_identity`로 남깁니다(C 임의, D 미합의 — C-D1). 현장 종료의 근거 문구도 C가 정한 고정 문장입니다. 이를 고치려면 전용 서비스 타입(`request_id`, `operator`, `mission_id`, `reason`)이 필요하며 아직 만들지 않았습니다.
+- 재전송을 구분하지 못합니다. C가 요청마다 새 요청 ID를 만들기 때문입니다. 응답을 못 받아 승인을 다시 보냈을 때 앞 임무가 이미 끝났다면 새 관측으로 새 임무가 열릴 수 있습니다.
 - 승인의 `success=true`는 임무가 열렸다는 뜻입니다. A의 수락이나 출발이 아닙니다.
 - 취소의 `success=true`는 C가 처리했다는 뜻입니다. 정지 확인이 아닙니다. 수령 대기에서 취소하면 임무가 끝나지 않고 운영자 판단 대기(`operator_wait`)로 가며, 한 번 더 취소해야 끝납니다.
-- C 임무 상태를 내는 토픽이 없습니다. 지금은 노드 로그(`trace ...`)와 DB에만 남습니다.
-- 수령 확인 창구가 없어 리허설 흐름은 수령 대기(`receipt`)에서 멈춥니다.
-- 적재·센서·배터리·전달점·지도 버전은 모의 고정값(`SIM_ONLY_*`)입니다. 승인 성공이 실제 출동 조건 충족을 뜻하지 않습니다.
+- C 임무 상태는 시험용 `/mission_demo/mission_state`로 냅니다(12-18). 제안 `/mission/state`(8.3)와 이름·형식이 다르고, 8.4 공개 상태 ID가 아니라 C의 `phase`를 그대로 냅니다. 일부 필드는 아직 없습니다(8.3).
+- 수령 확인(`receive`)·미수령 복귀·재개·현장 종료 창구는 12-18에 생겼습니다. 자동 모드 켜기·끄기, 수동 인계, 도킹 재시도, 승인 대기 목록, 잠금 상태에서 복귀를 재개하는 창구는 없습니다(8.5).
+- C 재시작 예외 없음(12-18 확인): 수령을 기록한 뒤 복귀 목표를 내기 전에 C가 재시작하면 임무는 복구 잠금으로 열리고 복귀 목표는 나가지 않습니다. 이때 `receive`·`return_unreceived`·`resume`은 거부되며, 운영자 조작은 `recover`(cancelled로 닫음)나 `close_on_site`뿐입니다. 잠금 상태에서 복귀를 재개하는 창구는 없습니다(미구현). 로봇은 인계점에 남으므로 복귀는 새 임무나 현장 조치로 합니다. 출동 규칙: 복귀 목표만 A 준비(`robot_ready`)로 내보내고, 인계점 출동은 전체 출동 검사를 통과해야만 나갑니다(옛 DB의 미출동 임무가 재시작 뒤 출동하지 않음) (C 임의, D 미합의 — C-D1).
+- 복구 잠금 해제는 두 가지입니다. A 결과와 정지 근거가 있으면 `recover`, A·Nav2 전체 재시작 등으로 결과가 끝내 오지 않거나 C를 같은 DB로 재시작해 `recover`가 `stop_evidence`로 거부하면 운영자 현장 확인으로 `close_on_site`(12-18 Gazebo에서 두 경우 모두 확인). 새 DB는 필요 없습니다. 둘 다 임무를 닫기만 하고 로봇을 움직이지 않습니다.
+- `close_on_site`(`data=true`)는 C의 `/odom` 판정이 "이동 중"이어도 받아들입니다. 운영자가 로봇이 실제로 멈춘 것을 눈으로 확인한 뒤에만 써야 합니다(12-18 Gazebo에서 닫은 뒤 4.9 s 더 움직인 사례, C-D1 #11, C 임의, D 미합의).
+- mock에서는 적재·센서·배터리·전달점·지도 버전이 모두 모의 고정값(`SIM_ONLY_*`)입니다. gazebo·real에서는 배터리·센서를 A 상태에서 읽고(C 해석, C-A1 #8·C-A6), 전달점·지도 버전은 설정 파일 값(C 임의, C-A2)이며, 적재·배터리 하한은 여전히 모의 값(팀 결정 필요)입니다. 승인 성공이 실제 출동 조건 충족을 뜻하지 않습니다.
 
 ### 8.3 C → D 임무 상태 (제안)
 
-토픽 `/mission/state`(가칭)를 제안합니다. 상태가 바뀔 때와 일정 주기로 발행해 D가 단절을 판정할 수 있게 합니다. 메시지 형식, 주기, QoS는 미정입니다.
+> **12-18 정정:** 아래 표는 D 구현을 보기 전에 쓴 C 제안입니다. D 화면이 이미 기대하는 스냅샷 필드(`mission_id`, `state`, `auto_mode`, `target_key`, `ppe`, `delivery_mode`, `hold_reason`, `assigned_robot`, `candidates`, 지도용 `goal` 좌표)와 이름·형식이 다릅니다. 필드는 C-D1.2 #7에서 D와 결정하며, 대조는 C-D1.4에 있습니다(C 임의, D 미합의).
 
-| 항목 | 내용 | 현재 C 코드의 근거 | 구현 |
+토픽 `/mission/state`(가칭)를 제안합니다. 상태가 바뀔 때와 일정 주기로 발행해 D가 단절을 판정할 수 있게 합니다. 메시지 형식, 주기, QoS는 D와 미합의입니다.
+
+> **12-18 시험용 구현: `/mission_demo/mission_state`** — `std_msgs/msg/String`(JSON), 발행 깊이 10, 바뀔 때와 1 s마다. 이름·형식·필드·주기는 **잠정(C 임의, D 미합의) — 협업요청 C-D1**이며 제안 `/mission/state`를 대신하지 않습니다. 필드: `stamp_ns`, `env`, `mission_id`, `phase`(임무가 없으면 `idle`), `open`, `point`, `recovering`, `reason`, `goal`, `goal_seq`, `mode`, `delivery`, `target`, `observation_id`, `a_result`, `a_result_ns`, `stop_ns`, `stop_source`(`mock_a` 또는 `c_odom_judgement` — gazebo·real의 정지는 C의 `/odom` 추정, C-A1 #4), `cancel_sent`, `received`, `unreceived`, `closed_on_site`, `auto_on`, `auto_off_reasons`, `a_ready`, `a_session`, `storage_alarm`. 상태는 8.4 공개 ID가 아니라 C 내부 `phase`를 그대로 냅니다.
+
+| 항목 | 내용 | 시험용 토픽 필드 | 구현 |
 |---|---|---|---|
-| `stamp` | C가 상태를 만든 ROS 시각 | 없음 | 미구현 |
-| `mission_id` | 임무 ID. 없으면 빈 값 | `mid`. **승인 또는 자동 출동이 받아들여질 때** 생김 | 로직만 |
-| `state` | 임무 상태 ID (8.4) | `phase`와 `point` | 로직만 |
-| `recovering` | 복구 잠금 여부. 상태와 따로 표시 | `recovering` 또는 `phase=failed` | 로직만 |
-| `reason` | 교체·중단·잠금 사유 코드 | `reason` | 로직만 |
-| `target_key` | `(camera_id, session_id, track_id)` | `target` | 로직만 |
-| `ppe` | 장구 종류. 1차는 안전모 고정 | 별도 필드 없음 | 미구현 |
-| `observation_id`, 촬영 시각 | 출동 근거 관측 | `basis.observation_id`만 저장. 촬영 시각은 저장하지 않음 | ID만 로직, 시각은 미구현 |
-| `dispatch_mode` | 이 임무의 출동 방식 | `mode`: `operator`, `auto` | 로직만 |
-| `delivery_mode`, `goal_seq` | 고정·추종, 목표 교체 순번 | `delivery`, `goal_seq` | 로직만 |
-| `goal_id` | 현재 이동 목표 | `goal`(임무 ID와 구간으로 계산) | 로직만 |
-| `a_result`, `a_result_stamp` | A의 최종 결과와 시각 | `result`, `result_ns` | 로직만 |
-| `stop_stamp` | A 정지 근거의 시각. 0이면 근거 없음 | `stop_ns` | 로직만 |
-| `received` | 수령 기록 여부 | `received`, `unreceived` | 로직만 |
-| `auto_on`, `auto_off_reasons` | **현재** 자동 모드와 마지막으로 꺼진 사유 | `Controller.auto` | 로직만 |
+| `stamp` | C가 상태를 만든 ROS 시각 | `stamp_ns` | 시험용 있음 |
+| `mission_id` | 임무 ID. 없으면 빈 값 | `mission_id`. **승인 또는 자동 출동이 받아들여질 때** 생김 | 시험용 있음 |
+| `state` | 임무 상태 ID (8.4) | `phase`·`point`·`open` (C 내부 이름 그대로) | 시험용은 C `phase`. 공개 ID는 미구현 |
+| `recovering` | 복구 잠금 여부. 상태와 따로 표시 | `recovering` (`phase=failed`도 잠금) | 시험용 있음 |
+| `reason` | 교체·중단·잠금 사유 코드 | `reason` | 시험용 있음 |
+| `target_key` | `(camera_id, session_id, track_id)` | `target` | 시험용 있음 |
+| `ppe` | 장구 종류. 1차는 안전모 고정 | 없음 | 미구현 |
+| `observation_id`, 촬영 시각 | 출동 근거 관측 | `observation_id`만. 촬영 시각은 저장하지 않음 | ID만 시험용 있음, 시각은 미구현 |
+| `dispatch_mode` | 이 임무의 출동 방식 | `mode`: `operator`, `auto` | 시험용 있음 |
+| `delivery_mode`, `goal_seq` | 고정·추종, 목표 교체 순번 | `delivery`, `goal_seq` | 시험용 있음 |
+| `goal_id` | 현재 이동 목표 | `goal` | 시험용 있음 |
+| `a_result`, `a_result_stamp` | A의 최종 결과와 시각 | `a_result`, `a_result_ns` | 시험용 있음 |
+| `stop_stamp` | 정지 근거의 시각. 0이면 근거 없음 | `stop_ns`, 출처 `stop_source` | 시험용 있음 (gazebo·real은 C 추정) |
+| `received` | 수령 기록 여부 | `received`, `unreceived`, `closed_on_site`, `cancel_sent` | 시험용 있음 |
+| `auto_on`, `auto_off_reasons` | **현재** 자동 모드와 마지막으로 꺼진 사유 | `auto_on`, `auto_off_reasons` | 값만 시험용 있음. 켜고 끄는 창구·자동 출동 경로는 없음 |
+| A 연결·기록 상태 | C가 본 A 준비·세션, DB 경보 | `a_ready`, `a_session`, `storage_alarm` | 시험용 있음 (D-C1에 없던 C 추가) |
 | `robot_id`, `candidates` | 배정 로봇과 후보 | 없음. C는 로봇 1대만 다루고 A 실행 세션 ID만 가짐 | 미구현 |
 | `holds` | 승인 대기·보류 목록 (8.6) | 없음 | 미구현 |
 | 수동 인계·도킹·충전 상태 | A의 제어권·도킹·충전 근거를 반영 | 없음 | 미구현 |
@@ -206,11 +260,13 @@ C 코드의 상태, 4장의 후보 ID, D 모의 연결부의 값이 서로 다�
 | `rejected` | `FAILED` | A가 첫 목표를 거부 |
 | `failed` | `FAILED` + `recovering=true` | 복귀 실패. 잠금이 풀리기 전에는 종료된 임무가 아님 |
 
-4장의 `PENDING`은 승인 대기용으로 남기고(미구현), `STOPPED_FOR_SAFETY`에 해당하는 C 상태는 지금 없습니다.
+4장의 `PENDING`은 승인 대기용으로 남기고(미구현), `STOPPED_FOR_SAFETY`에 해당하는 C 상태는 지금 없습니다. 12-18 시험용 상태 토픽은 이 공개 ID로 바꾸지 않고 왼쪽 열의 `phase`(임무가 없으면 `idle`)를 그대로 냅니다(C 임의, D 미합의 — C-D1).
 
 ### 8.5 D → C 요청 (제안)
 
-요청 하나에 서비스 하나(`/mission/request`, 가칭)를 쓰는 안입니다. 시험용 `Trigger`를 대신합니다.
+> **12-18 정정:** 이 절은 D 구현을 보기 전에 쓴 C 제안이며 결정 전입니다. 형식·전달 경로·A 확인의 뜻·연결부 담당은 C-D1.2 #2·#3·#12·#13에서 정합니다.
+
+요청 하나에 서비스 하나(`/mission/request`, 가칭)를 쓰는 안입니다. 시험용 `Trigger`·`SetBool`(8.2)을 대신합니다. 아래 표의 "시험용 있음"은 8.2의 `/mission_demo/…` 서비스를 뜻합니다(C 임의, D 미합의 — C-D1).
 
 - 요청 필드: `request_id`, `kind`, `mission_id`, `operator`(역할 ID, 실명 금지), `reason`, `robot_id`(1차는 빈 값).
 - 응답 필드: `request_id`, `accepted`, `reason_codes`(목록), `mission_id`, `stamp`.
@@ -222,20 +278,22 @@ C 코드의 상태, 4장의 후보 ID, D 모의 연결부의 값이 서로 다�
 |---|---|---|---|
 | `approve` | 열린 임무와 복구 잠금이 없고 출동 조건 충족 | A 수락(출발), 이후 A 최종 결과와 정지 | 시험용 있음. 요청 ID·대상 지정은 미구현 |
 | `cancel` | 열린 임무가 있으면 항상 | 이동 중이었다면 A 최종 결과와 그 뒤의 정지 근거. 출발 전이면 A 확인 불필요 | 시험용 있음. 요청 ID·임무 지정은 로직만 |
-| `auto_on` | 복구 잠금·입력 단절이 없고 입력원·지도·설정·A 세션이 확인됨 | A 확인 없음. C의 `auto_on`으로 확인 | 로직만 |
-| `auto_off` | 항상. 진행 중인 임무는 취소하지 않음 | 위와 같음 | 로직만. 요청 ID 없음 |
-| `pickup` | 수령 대기, 최신 정지 근거, 대상 관측 유효 | A 확인 없음. `received`로 확인. 복귀는 따로 확인 | 로직만. 요청 ID·운영자 기록 없음 |
-| `unreceived` (미수령 복귀) | 지금 코드는 **`operator_wait`에서만**. 수령 대기에서는 먼저 취소하거나 수령 기한이 지나야 함 | 복귀 목표의 A 결과와 정지 | 로직만. 수령 대기에서 바로 받을지 합의 필요 |
-| `resume` | `operator_wait`, 새 유효 관측, 정지 근거 | 새 목표의 A 결과 | 로직만 |
-| `recover`, `close_on_site` | 복구 잠금 중. 정지 근거 또는 현장 확인 필요 | 정지 근거 또는 현장 확인 기록 | 로직만 |
-| `manual_handover` | 열린 자동 임무가 있으면 먼저 취소 | A의 정지 근거와 수동 제어권 전환 확인 | **미구현**. A의 제어권 상태도 없음 |
+| `auto_on` | 복구 잠금·입력 단절이 없고 입력원·지도·설정·A 세션이 확인됨 | A 확인 없음. C의 `auto_on`으로 확인 | 로직만. 임무 노드에 자동 출동 경로가 없어 창구를 열지 않음(열면 D를 오도함, 12-19) |
+| `auto_off` | 항상. 진행 중인 임무는 취소하지 않음 | 위와 같음 | 로직만. 창구 없음(12-19) |
+| `pickup` | 수령 대기, 최신 정지 근거, 대상 관측 유효 | A 확인 없음. `received`로 확인. 복귀는 따로 확인 | 시험용 있음(`/mission_demo/receive`). 요청 ID·운영자 기록 없음 |
+| `unreceived` (미수령 복귀) | 지금 코드는 **`operator_wait`에서만**. 수령 대기에서는 먼저 취소하거나 수령 기한이 지나야 함 | 복귀 목표의 A 결과와 정지 | 시험용 있음(`/mission_demo/return_unreceived`, 운영자 `console_no_identity`). 수령 대기에서 바로 받을지 합의 필요 |
+| `resume` | `operator_wait`, 새 유효 관측, 정지 근거 | 새 목표의 A 결과 | 시험용 있음(`/mission_demo/resume`, 운영자 `console_no_identity`) |
+| `recover`, `close_on_site` | 복구 잠금 중. 정지 근거 또는 현장 확인 필요 | 정지 근거 또는 현장 확인 기록 | 시험용 있음(`/mission_demo/recover`, `/mission_demo/close_on_site`). 현장 종료의 운영자는 `console_no_identity`, 근거는 고정 문장 |
+| `manual_handover` | 열린 자동 임무가 있으면 먼저 취소 | A의 정지 근거와 수동 제어권 전환 확인 | **미구현**. A의 제어권 상태도 없음(A 합의 선행). C의 몫인 "자기 목표 취소 후 자동 재개 없음"은 `/mission_demo/cancel`로 가능 |
 | `dock_retry` | 도킹 실패 뒤 | A의 도킹·충전 근거 | **미구현** |
 
-D 문서의 `kind` 중 `approve`, `cancel`, `auto_on`, `auto_off`, `pickup`은 그대로 맞췄고 나머지는 C가 붙인 가칭입니다.
+이 표의 `kind`는 D 문서의 `approve`, `cancel`, `auto_on`, `auto_off`, `pickup`을 따른 제안이고 나머지는 C가 붙인 가칭입니다. 실제 C 창구는 아직 이 이름과 맞지 않습니다(예: 수령은 `/mission_demo/receive`, C-D1.2 #6).
 
 ### 8.6 D-C1 항목별 C 의견 (제안)
 
 D 협업요청 원문의 의견 칸은 D 문서라 채우지 않았습니다.
+
+> **12-18 정정:** 이 표는 D 구현을 보기 전의 의견입니다. D 코드와 C 코드 사실에 맞춘 답변 초안은 [C-D1](../parts/C_임무_운영_통합/협업요청.md#c-d1-운영자-승인취소-창구-이름) C-D1.5이며, 그쪽이 최신입니다. 특히 #6 전달 경로는 C가 정할 일이 아니며 C-D1.2 #3에서 사용자·D와 결정합니다.
 
 | D-C1 | D 제안 | C 의견 | 지금 상태 |
 |---|---|---|---|
@@ -244,9 +302,11 @@ D 협업요청 원문의 의견 칸은 D 문서라 채우지 않았습니다.
 | 3 배정·후보 | 1대일 때도 같은 형태 | 형태에는 동의. 1차는 로봇 1대 고정 | **미구현** |
 | 4 로봇 지정(U9) | 1차는 지정 안 함 | 동의 | 코드와 일치 |
 | 5 자동 모드 범위(U8) | 1차는 전체 | 동의. C의 자동 모드는 전체에 하나 | 로직만 |
-| 6 전달 경로(U1) | 함께 결정 | C의 임무 상태와 요청만 C가 ROS로 제공하고, A·B 값은 D가 직접 구독하는 안. 변경사항 4장의 제공 주체와 같음 | **미정** |
+| 6 전달 경로(U1) | 함께 결정 | C 제안: C의 임무 상태와 요청만 C가 ROS로 제공하고, A·B 값은 D가 직접 구독(D는 이미 직접 구독 중). 결정은 사용자·D(C-D1.2 #3) | **미정** |
 
 ### 8.7 사유 코드 (12-17 코드 기준, 고정 계약 아님)
+
+> 사유 코드 이름은 **잠정(C 임의, D 미합의) — 협업요청 C-D1**입니다.
 
 | 분류 | 코드 |
 |---|---|
@@ -260,9 +320,11 @@ D 협업요청 원문의 의견 칸은 D 문서라 채우지 않았습니다.
 | 이동 중단 | `target_changed`, `target_lost`, `target_expired`, `input_lost`, `input_invalid`, `position_invalid`, `goal_rejected`, `goal_aborted`, `goal_canceled`, `return_failed`, `receipt_timeout`, `operator_cancel` |
 | 잠금·기록·시각 | `active_mission`, `recovery_lock`, `clock_reversed`, `clock_unset`, `storage_failure` |
 
-주요 코드를 모은 표이며 `no_heartbeat`, `no_frame`, `no_valid_candidate`, `ambiguous_target`은 모의 전용 임무 노드에서만 나옵니다. 이 표의 전체 목록은 계약을 고정할 때 코드와 다시 대조합니다. D-C1의 "위험구역"은 추종 목표 계산에서만 나옵니다. 고정 전달점의 구역 검사는 C에 없습니다. "지도 불일치"는 지금 지도 버전이 없거나 출동 뒤 바뀐 경우만 구분하며, B·A의 지도 버전과 대조하지 않습니다.
+주요 코드를 모은 표이며 `no_heartbeat`, `no_frame`, `no_valid_candidate`, `ambiguous_target`은 임무 노드(12-18부터 gazebo·real 포함)의 승인 응답에서만 나옵니다. 이 표의 전체 목록은 계약을 고정할 때 코드와 다시 대조합니다. D-C1의 "위험구역"은 추종 목표 계산에서만 나옵니다. 고정 전달점의 구역 검사는 C에 없습니다. "지도 불일치"는 지금 지도 버전이 없거나 출동 뒤 바뀐 경우만 구분하며, B·A의 지도 버전과 대조하지 않습니다.
 
 ### 8.8 임무 DB 읽기
+
+> 표·열 구성과 기록 방식, 임무 ID 형식(`demo-<uuid32>`)과 목표 ID 형식(`<임무 ID>/handover[/n]`, `<임무 ID>/base`)은 **잠정(C 임의, D 미합의) — 협업요청 C-D1 (C-D1.3 #5)**입니다.
 
 SQLite 파일 하나이며 표는 세 개입니다. C 상세설계서 7절의 `missions`·`goals` 표는 설계안이고 만들지 않았습니다.
 
@@ -291,18 +353,21 @@ FROM events GROUP BY mid;
 
 **지금의 한계**
 
-- 모의 전용 launch의 기본값은 `db_path:=:memory:`라서 다른 프로세스가 읽을 수 없습니다. 이력을 보려면 파일 경로를 주어야 합니다. 공용 경로는 미정입니다.
+- launch(`mission_demo.launch.py`, `mission.launch.py`)의 기본값은 `db_path:=:memory:`라서 다른 프로세스가 읽을 수 없습니다. 이력을 보려면 파일 경로를 주어야 합니다. 공용 경로는 미정입니다.
 - 시각은 모두 C 노드의 ROS 시각(ns)이며 벽시계가 아닙니다. `demo_clock:=true`면 100초에서 시작하는 시험 시계입니다. 실행이 다르면 시각을 서로 비교할 수 없습니다.
 - `robot_id`, 환경 구분(모의·Gazebo·실물), 실행 회차, 스키마 버전 열이 없습니다. 이것이 없으면 D의 회차별·환경별 통계를 DB만으로 만들 수 없습니다.
-- 운영자는 자동 모드, 재개, 미수령 복귀, 현장 종료 기록에만 남습니다. 승인·취소·수령에는 남지 않습니다.
+- 운영자는 자동 모드, 재개, 미수령 복귀, 현장 종료 기록에만 남습니다. 승인·취소·수령에는 남지 않습니다. 12-18 시험용 서비스로 들어온 재개·미수령 복귀·현장 종료는 운영자가 자리표시 `console_no_identity`로 기록됩니다(실제 운영자 아님, C 임의 — C-D1).
+- 잠금(`recovering`) 중 정지 근거 갱신은 `events`의 마지막 `stopped` 행을 제자리에서 갱신하며 `seq`가 늘지 않습니다(12-18). `seq` 증가로만 새 기록을 읽으면 이 갱신을 놓치므로, 잠금 중 상태는 마지막 행의 `snapshot`을 다시 읽어야 합니다([C-D1](../parts/C_임무_운영_통합/협업요청.md#c-d1-운영자-승인취소-창구-이름) C-D1.3 #5).
 - 승인 시도 이전의 단순 거부(`no_heartbeat`, `no_frame`, `ambiguous_target`, `active_mission` 등)는 DB에 남지 않고 서비스 응답과 로그에만 있습니다. `hold`의 `mid`는 열리지 않은 임무의 번호일 수 있으므로 임무 수로 세지 않습니다.
 - `snapshot`은 C 내부 구조라 바뀔 수 있습니다. WAL 전환, 읽기용 뷰, 위 열 추가는 C 코드 변경이 필요한 제안이며 미구현입니다.
 
 ### 8.9 D와 정할 것
 
+> 12-18부터 D와 정할 항목의 기준은 [C-D1](../parts/C_임무_운영_통합/협업요청.md#c-d1-운영자-승인취소-창구-이름) C-D1.2(17개 항목, 선택지·C 제안 포함)와 C-D1.6(TCP 전문 제안의 남은 결정)입니다. 전달 경로는 TCP로 결정됐습니다(C-D1.2 #3). 아래 표는 그 이전 요약이며, #1의 "`project_robot_interfaces`에 정의"는 TCP 결정으로 D↔C 구간에 해당하지 않습니다.
+
 | # | 항목 | C 제안 |
 |---|---|---|
-| 1 | 상태 토픽·요청 서비스의 이름과 메시지 패키지 | 8.3·8.5, `project_robot_interfaces`에 정의 |
+| 1 | 상태 토픽·요청 서비스의 이름과 메시지 패키지 | 8.3·8.5, `project_robot_interfaces`에 정의. 그때까지는 시험용 `/mission_demo/mission_state`·`/mission_demo/…` 서비스(8.2, C 임의) |
 | 2 | 승인 대기 항목의 ID와 승인 요청에 넣을 값 | `hold_id` |
 | 3 | 공개 상태 ID 추가와 사유 코드 고정 | 8.4·8.7 |
 | 4 | 수령 대기에서 미수령을 바로 받을지 | 미정 |

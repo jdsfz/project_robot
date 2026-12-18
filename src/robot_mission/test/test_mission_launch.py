@@ -1,0 +1,242 @@
+"""Static checks of mission.launch.py and config/mission.<env>.yaml. No ROS graph is started."""
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+import yaml
+
+# Needs a sourced ROS. PYTHONPATH=src/robot_mission alone hides it (src/robot_mission/launch/).
+try:
+    from launch import LaunchContext, LaunchDescription
+    from launch.actions import DeclareLaunchArgument, OpaqueFunction
+    from launch_ros.actions import Node
+    HAVE_LAUNCH = True
+except ImportError:
+    HAVE_LAUNCH = False
+needs_launch = pytest.mark.skipif(not HAVE_LAUNCH, reason='ROS launch not importable')
+
+PKG = Path(__file__).resolve().parents[1]
+CONFIG = PKG / 'config'
+SIM_DEFAULTS = {'sim_handover_1', 'sim_map_v0', 'sim_config_v0'}
+SIM_KEYS = ('sim_handover_point', 'sim_map_version', 'sim_config_version')
+# env != mock: the node starts only when these are written in the config (builder guard)
+REQUIRED_SIM = SIM_KEYS + ('sim_loaded', 'sim_min_battery', 'sim_frame_timeout_ns',
+                           'sim_response_timeout_ns', 'sim_stop_timeout_ns')
+
+
+def _load_launch():
+    spec = importlib.util.spec_from_file_location(
+        'mission_launch', PKG / 'launch' / 'mission.launch.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+ML = _load_launch()
+
+
+def params(env):
+    data = yaml.safe_load((CONFIG / f'mission.{env}.yaml').read_text(encoding='utf-8'))
+    return data['/**']['ros__parameters']
+
+
+def plan(env, **kw):
+    return ML.plan(env, params_file=str(CONFIG / f'mission.{env}.yaml'), **kw)
+
+
+def by_exe(specs):
+    return {s['executable']: s for s in specs}
+
+
+def mission_dict(specs):
+    p = by_exe(specs)['mission_node']['parameters']
+    assert isinstance(p[0], str) and p[0].endswith('.yaml')  # file first, launch values win
+    return p[1]
+
+
+# ---- yaml ----
+
+@pytest.mark.parametrize('env', ML.ENVS)
+def test_yaml_parses_and_names_its_env(env):
+    assert params(env)['env'] == env
+
+
+def test_gazebo_yaml_has_required_values():
+    p = params('gazebo')
+    for key in ('point_base', 'point_handover'):
+        assert len(p[key]) == 3 and all(isinstance(v, float) for v in p[key]), key
+    assert p['point_base'] == [0.0, -3.2, 1.5708]
+    assert p['point_handover'][:2] == [0.0, 2.8]
+    for key in SIM_KEYS:
+        assert p[key] and p[key] not in SIM_DEFAULTS, key
+    for key in REQUIRED_SIM:
+        assert key in p, key
+    for key in ('sim_response_timeout_ns', 'sim_stop_timeout_ns'):
+        assert isinstance(p[key], int) and p[key] >= 4_000_000_000, key  # NAV-03: 2 s + hold
+    assert isinstance(p['sim_frame_timeout_ns'], int)
+    assert p['sim_loaded'] is True and 0.0 < p['sim_min_battery'] < 1.0
+    assert p['stop_speed_mps'] == 0.02 and p['stop_turn_radps'] == 0.05
+    assert p['cancel_all_on_unknown_goal'] is False  # off until A agrees (C-A1 #9)
+    assert p['nav_action'] == '/navigate_to_pose'
+    assert p['robot_status_topic'] == '/robot/status'
+    assert p['map_frame'] == 'map'
+
+
+def test_real_yaml_holds_no_mock_or_gazebo_values():
+    p = params('real')
+    gz = params('gazebo')
+    for key in ('point_base', 'point_handover', *REQUIRED_SIM):
+        assert key not in p, f'{key} must stay unset until measured'
+    text = yaml.safe_dump(p)
+    for leaked in (*SIM_DEFAULTS, *(gz[k] for k in SIM_KEYS), 'demo_approve_once', 'use_sim_time'):
+        assert leaked not in text
+
+
+def test_no_cmd_vel_anywhere_in_configs():
+    for env in ML.ENVS:
+        assert 'cmd_vel' not in (CONFIG / f'mission.{env}.yaml').read_text(encoding='utf-8')
+
+
+# ---- plan ----
+
+def test_mock_matches_mission_demo_defaults():
+    specs = plan('mock')
+    assert [s['executable'] for s in specs] == [
+        'fake_observation_publisher', 'mock_a', 'mission_node']
+    for s in specs:
+        assert s['remappings'] == [('/clock', '/mission_demo/clock')]
+    fake_b = by_exe(specs)['fake_observation_publisher']['parameters'][0]
+    assert fake_b == {'scenario': 'static', 'use_sim_time': False}
+    mock_a = by_exe(specs)['mock_a']['parameters'][0]
+    assert mock_a == {'travel_sec': 1.0, 'publish_clock': False, 'use_sim_time': False}
+    m = mission_dict(specs)
+    assert m == {'env': 'mock', 'use_sim_time': False, 'db_path': ':memory:',
+                 'demo_approve_once': True}
+
+
+def test_mock_demo_clock_and_external_b():
+    specs = plan('mock', demo_clock='true', use_fake_b='false', travel_sec='8.0')
+    assert [s['executable'] for s in specs] == ['mock_a', 'mission_node']
+    assert by_exe(specs)['mock_a']['parameters'][0] == {
+        'travel_sec': 8.0, 'publish_clock': True, 'use_sim_time': True}
+    m = mission_dict(specs)
+    assert m['use_sim_time'] is True
+    assert m['demo_approve_once'] is False  # without fake B, as mission_demo
+
+
+@pytest.mark.parametrize('env, sim_time', [('gazebo', True), ('real', False)])
+def test_gazebo_and_real_start_mission_node_only(env, sim_time):
+    specs = plan(env, db_path='/tmp/x.db')
+    assert [s['executable'] for s in specs] == ['mission_node']
+    s = specs[0]
+    assert s['remappings'] == []
+    assert s['namespace'] == ''
+    assert s['parameters'][0].endswith(f'mission.{env}.yaml')
+    m = mission_dict(specs)
+    assert m == {'env': env, 'use_sim_time': sim_time, 'db_path': '/tmp/x.db',
+                 'demo_approve_once': False}
+
+
+def test_no_a_node_and_no_cmd_vel_remap_in_any_env():
+    for env in ML.ENVS:
+        for s in plan(env):
+            assert s['package'] in ('robot_mission', 'robot_perception')
+            assert not any('cmd_vel' in a or 'cmd_vel' in b for a, b in s['remappings'])
+
+
+@pytest.mark.parametrize('kw', [
+    {'demo_approve_once': 'true'},
+    {'demo_clock': 'true'},
+    {'use_fake_b': 'true'},
+    {'use_sim_time': 'true'},
+])
+def test_real_refuses_demo_inputs(kw):
+    with pytest.raises(ValueError):
+        plan('real', **kw)
+
+
+@pytest.mark.parametrize('kw', [
+    {'demo_clock': 'true'}, {'use_fake_b': 'true'}, {'demo_approve_once': 'true'}])
+def test_gazebo_refuses_mock_only_inputs(kw):
+    with pytest.raises(ValueError):
+        plan('gazebo', **kw)
+
+
+def test_unknown_env_and_bad_flag_refused():
+    with pytest.raises(ValueError):
+        ML.plan('sim', params_file='x')
+    with pytest.raises(ValueError):
+        plan('mock', demo_clock='yes')
+
+
+def test_namespace_prefixes_absolute_topics():
+    specs = plan('gazebo', namespace='r1')
+    assert specs[0]['namespace'] == 'r1'
+    m = mission_dict(specs)
+    assert m['nav_action'] == '/r1/navigate_to_pose'
+    assert m['robot_status_topic'] == '/r1/robot/status'
+    assert m['odom_topic'] == '/r1/odom'
+
+
+def test_launch_sets_no_environment():
+    code = (PKG / 'launch' / 'mission.launch.py').read_text(encoding='utf-8')
+    for banned in ('SetEnvironmentVariable', 'os.environ', 'putenv'):
+        assert banned not in code  # ROS_DOMAIN_ID and friends stay the caller's choice
+
+
+# ---- launch description ----
+
+def _run(**args):
+    ld = ML.generate_launch_description()
+    assert isinstance(ld, LaunchDescription)
+    ctx = LaunchContext()
+    for entity in ld.entities:
+        if isinstance(entity, DeclareLaunchArgument):
+            ctx.launch_configurations[entity.name] = entity.default_value[0].text
+    ctx.launch_configurations.update(args)
+    opaque = [e for e in ld.entities if isinstance(e, OpaqueFunction)]
+    assert len(opaque) == 1
+    return opaque[0].execute(ctx)
+
+
+@needs_launch
+def test_launch_description_builds_nodes():
+    from launch.actions import RegisterEventHandler
+    actions = _run(env='gazebo', params_file=str(CONFIG / 'mission.gazebo.yaml'))
+    assert [type(a) for a in actions] == [Node, RegisterEventHandler]
+    actions = _run(env='mock', params_file=str(CONFIG / 'mission.mock.yaml'))
+    assert [type(a) for a in actions] == [Node, Node, Node, RegisterEventHandler]
+
+
+@pytest.mark.parametrize('code, shutting_down, fails', [
+    (2, False, True),      # start refused (env:=real, unfilled config)
+    (1, False, True),
+    (-11, False, True),    # crashed by a signal the launch did not send
+    (0, False, False),
+    (None, False, False),
+    (-2, True, False),     # Ctrl+C: launch is shutting down
+    (1, True, False),
+])
+def test_mission_exit_fails_launch_only_when_unexpected(code, shutting_down, fails):
+    assert (ML.mission_exit_error(code, shutting_down) is not None) is fails
+
+
+def test_on_mission_exit_raises_for_unexpected_exit():
+    class Event:
+        returncode = 2
+
+    class Ctx:
+        is_shutdown = False
+
+    with pytest.raises(ML.MissionNodeFailed):
+        ML._on_mission_exit(Event(), Ctx())
+    Ctx.is_shutdown = True
+    assert ML._on_mission_exit(Event(), Ctx()) is None
+
+
+@needs_launch
+def test_launch_description_refuses_real_demo():
+    with pytest.raises(ValueError):
+        _run(env='real', params_file=str(CONFIG / 'mission.real.yaml'), demo_clock='true')

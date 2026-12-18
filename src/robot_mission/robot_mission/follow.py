@@ -7,6 +7,10 @@
 안전 대기 거리·갱신 임계·최소 간격은 팀 미결정 값이라 기본값을 두지 않는다.
 일시 상실 허용 시간은 합의 전이므로 0이다(수신 즉시 중단).
 PPE 상태는 여기서 판단하지 않는다.
+
+잠정 항목 (C provisional, not agreed with B — C-B1 #4): 일시 상실 허용 0(상실 즉시
+중단), 프레임·대상 결정을 중단 사유로 옮기는 표(_FRAME_STOP, _TARGET_STOP)는 C의
+해석이며 B와 합의된 것이 아니다.
 """
 
 from dataclasses import dataclass
@@ -45,6 +49,7 @@ _OVERLAP_M = 1e-6
 _EDGE_M = 1e-9
 
 # 프레임 전체에 대한 결정. NO_TARGET은 세션을 먼저 봐야 해서 따로 처리한다.
+# C provisional, not agreed with B (C-B1 #4).
 _FRAME_STOP = {
     intake.STALE: INPUT_LOST,
     intake.DISCONNECTED: INPUT_LOST,
@@ -58,6 +63,7 @@ _FRAME_STOP = {
     intake.MALFORMED_FRAME: INPUT_INVALID,
 }
 # 대상 관측에 대한 결정. 여기 없는 거부 결정은 INPUT_INVALID다.
+# Temporary loss stops at once (no grace time): C provisional, not agreed with B (C-B1 #4).
 _TARGET_STOP = {
     intake.TEMPORARILY_LOST: TARGET_LOST,
     intake.EXPIRED: TARGET_EXPIRED,
