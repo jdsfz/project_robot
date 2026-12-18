@@ -11,6 +11,11 @@ B 관측 읽기 전용 수신 노드 (C 2일차, OPEN-07 합의 전 잠정).
   log_every_frame     true면 매 프레임 로그, false면 결정이 바뀔 때만 (기본 false)
 
 QoS: reliable, keep_last depth 10 (B 협업요청 10번 후보와 동일)
+
+잠정 항목 (C provisional, not agreed with B — C-B1 #4): QoS, silence_timeout_sec,
+max_future_sec 기본값은 C가 시험을 위해 임의로 정한 값이며 B와 합의된 것이 아니다.
+토픽 이름 /perception/observations 와 메시지 형식은 B의 현재 구현을 따른 것이며
+아직 합의되지 않았다 (follows B's current implementation, not yet agreed).
 """
 
 import time
@@ -26,6 +31,7 @@ from robot_mission import observation_intake as oi
 
 RECEIVER_CLOCK_UNSET = 'receiver_clock_unset'
 
+# C provisional, not agreed with B (C-B1 #4); B request 10 candidate, not decided.
 OBSERVATION_QOS = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE,
     history=HistoryPolicy.KEEP_LAST,

@@ -22,6 +22,7 @@ def _number(value):
 
 def helmet_confirmed(ob):
     """안전모 미착용을 이번 관측과 B의 연속 확정이 함께 말하는지. 필드가 없으면 False."""
+    # Requiring both state and confirmed_state: C provisional, not agreed with B (C-B1 #4).
     helmet = getattr(ob, 'helmet', None)
     return all(type(value) is int and value == PPE_NOT_WORN
                for value in (getattr(helmet, 'state', None),

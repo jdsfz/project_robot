@@ -89,6 +89,8 @@ class Mission:
 
     @property
     def goal(self):
+        # <mission ID>/handover[/n] or /base: C provisional format, D reads it from the
+        # DB, not agreed (C-D1).
         if self.point == 'handover' and self.goal_seq:
             return f'{self.mid}/handover/{self.goal_seq}'
         return f'{self.mid}/{self.point}'
@@ -121,6 +123,7 @@ def locked(m):
 
 def candidate(frame, target, now):
     """Require exactly one matching track, with a usable helmet observation."""
+    # Exactly one matching track and a NOT_WORN helmet: C provisional, not agreed with B (C-B1 #4).
     decisions = classify_frame(frame, now_ns=now)
     if VALID not in decisions:
         return None
@@ -210,6 +213,29 @@ class Controller:
     def _record(self, event, m):
         self.db.execute('INSERT INTO events(event,snapshot) VALUES (?,?)',
                         (event, json.dumps(asdict(m))))
+
+    def _refresh_stop(self, m):
+        """
+        Record a stopped event that only refreshed the evidence.
+
+        A run of such events keeps two rows: the first one and the latest one, which is
+        rewritten in place. The evidence itself (stop_ns) is unchanged in meaning.
+        """
+        rows = self.db.execute('SELECT seq,event,snapshot FROM events '
+                               'ORDER BY seq DESC LIMIT 2').fetchall()
+        if (len(rows) == 2 and all(event == 'stopped' for _, event, _ in rows)
+                and all(self._same_stop(json.loads(snap), m) for _, _, snap in rows)):
+            self.db.execute('UPDATE events SET snapshot=? WHERE seq=?',
+                            (json.dumps(asdict(m)), rows[0][0]))
+        else:
+            self._record('stopped', m)
+
+    @staticmethod
+    def _same_stop(data, m):
+        """Whether a recorded snapshot differs from m only in its stop evidence times."""
+        mine = asdict(m)
+        return all(data.get(k) == (list(v) if isinstance(v, tuple) else v)
+                   for k, v in mine.items() if k not in ('stop_ns', 'last_ns'))
 
     # Dispatch log: on/off are the auto mode, hold/refused only explain a decision.
     def _log(self, kind, now, data, request=None):
@@ -836,12 +862,16 @@ class Controller:
                     pose, _ = dispatch.plan_follow(
                         candidate(frame, m.target, now), inputs, self.settings)
                     m.pose, m.reference = asdict(pose), inputs.robot_xy
+        before = (m.phase, m.recovering)
         command = self._advance(m, event, now, stamp, ready, frame)
         if command is False:
             self._late(m, event, goal, session, now, stamp)
             return
         m.last_ns = now
-        self._record(event, m)
+        if event == 'stopped' and (m.phase, m.recovering) == before:
+            self._refresh_stop(m)
+        else:
+            self._record(event, m)
         if locked(m):
             self._auto_off(['recovery_lock'], now)
         return command

@@ -17,6 +17,13 @@ C 임무 노드 모의 ROS 스모크 시험. 로봇, Nav2, Gazebo를 쓰지 않�
             static과 같은 로그 검사 (상태 토픽만 맞고 내부가 복구 잠금인 가짜 통과 방지)
 
 종료 코드: 0 전부 통과, 1 실패, 2 판정 불가(발견 지연 등으로 관찰을 놓침)
+
+관찰 실패와 제품 실패를 나눈다. 통과 조건은 바꾸지 않는다.
+  - 고른 ROS_DOMAIN_ID에 이미 다른 노드(남의 ros2 daemon 등)가 있으면 그 도메인을
+    버리고 다른 도메인을 고른다(DOMAIN_TRIES회까지). 모두 막히면 판정 불가.
+  - 관찰자가 상태 이벤트(accepted 등)를 못 봤어도 launch 로그에 mock_a가 그 이벤트를
+    냈다고 남아 있으면 관찰 누락이므로 판정 불가로 다시 띄운다(ATTEMPTS회까지).
+    로그에도 없으면 기존대로 실패다.
 """
 
 import argparse
@@ -35,6 +42,7 @@ CLOCK_TOPIC = '/mission_demo/clock'
 READY_TIMEOUT = 30.0
 NAME_TIMEOUT = 10.0  # 발행자 노드 이름이 확정될 때까지
 ATTEMPTS = 3  # 판정 불가(관찰 누락)일 때만 다시 띄운다. 실패는 재시도하지 않는다.
+DOMAIN_TRIES = 12  # 다른 노드가 있는 도메인을 건너뛰는 최대 횟수 (시도마다)
 STEP_TIMEOUT = 15.0
 QUIET_SEC = 4.0
 
@@ -74,6 +82,10 @@ class Inconclusive(Exception):
     pass
 
 
+class DomainBusy(Exception):
+    """고른 도메인에 이미 다른 노드가 있다. 시험 대상이 아니라 환경 문제다."""
+
+
 def check(ok, what):
     print(f'    {"PASS" if ok else "FAIL"}  {what}', flush=True)
     if not ok:
@@ -107,7 +119,9 @@ class Run:
         try:
             self.spin(2.0)
             others = [n for n in self.node.get_node_names() if n != 'mission_smoke']
-            check(not others, f'domain {domain}에 다른 노드 없음 {others}')
+            if others:
+                raise DomainBusy(f'domain {domain}에 다른 노드 {others}')
+            check(True, f'domain {domain}에 다른 노드 없음')
             # 첫 명령을 놓치지 않도록 launch 전에 구독한다.
             self.node.create_subscription(
                 Clock, CLOCK_TOPIC, self._on_clock,
@@ -154,6 +168,13 @@ class Run:
             owners = {i.node_name for i in
                       self.node.get_publishers_info_by_topic('/mission_demo/status')}
             check(owners == {'mock_a'}, f'/mission_demo/status 발행자는 mock_a뿐 {owners}')
+            # 준비 단계: 시나리오의 관찰·조작 전에 관찰자가 상대를 모두 발견할 때까지 기다린다.
+            # 임무 노드의 명령 발행자와 (외부 B일 때) 관측 구독자가 보여야 한다.
+            self.wait(lambda: self.node.count_publishers('/mission_demo/command') > 0,
+                      READY_TIMEOUT, '관찰자가 /mission_demo/command 발행자 발견')
+            if launch_args['use_fake_b'] == 'false':
+                self.wait(lambda: self.pub.get_subscription_count() > 0, READY_TIMEOUT,
+                          '임무 노드가 /perception/observations 구독 (발견 완료)')
             for topic in ('/cmd_vel', '/cmd_vel_safe'):
                 check(not self.node.count_publishers(topic), f'{topic} 발행자 없음')
         except BaseException:
@@ -274,10 +295,24 @@ class Run:
         check(not problems, '로그 정상: cancel 수 일치, recovering=true 없음, '
               + final + ('' if not problems else ' / ' + '; '.join(problems)))
 
+    def logged_event(self, name, goal):
+        """mock_a가 launch 로그에 goal의 name 이벤트를 냈다고 남겼는가."""
+        mark = f'goal={goal} phase={name} '
+        return any('[mock_a]' in line and mark in line
+                   for line in self.log_text().splitlines())
+
     def check_order(self, goal, names):
         first = []
         for name in names:
-            self.wait(lambda name=name: self.events(name, goal), STEP_TIMEOUT, f'{name} 수신')
+            end = time.monotonic() + STEP_TIMEOUT
+            while not self.events(name, goal) and time.monotonic() < end:
+                if self.proc and self.proc.poll() is not None:
+                    break
+                self.executor.spin_once(timeout_sec=0.05)
+            if not self.events(name, goal) and self.logged_event(name, goal):
+                # 제품은 이벤트를 냈고 관찰자만 놓쳤다 (발견 지연). 실패가 아니라 판정 불가.
+                raise Inconclusive(f'mock_a는 {name}을 냈지만 관찰자가 놓침 (로그: {self.log_path})')
+            self.wait(lambda name=name: self.events(name, goal), 0, f'{name} 수신')
             first.append(self.events(name, goal)[0])
         order = [self.statuses.index(e) for e in first]
         check(order == sorted(order), ' → '.join(names) + ' 수신 순서')
@@ -422,14 +457,27 @@ def main():
 
     out = args.evidence_dir or Path(tempfile.mkdtemp(prefix='mission_smoke_'))
     out.mkdir(parents=True, exist_ok=True)
-    results = {}
-    domains = iter(random.sample(range(20, 102), len(names) * ATTEMPTS))
-    for name in names:
-        for attempt in range(1, ATTEMPTS + 1):
-            domain = next(domains)
+    results, skipped = {}, []
+    pool = random.sample(range(20, 102), 82)  # 한 번 쓴(또는 막힌) 도메인은 다시 고르지 않는다
+
+    def run_free_domain(name, attempt):
+        """다른 노드가 없는 도메인을 찾을 때까지 다시 고른다. 다 막히면 판정 불가."""
+        for _ in range(DOMAIN_TRIES):
+            if not pool:
+                break
+            domain = pool.pop()
             print(f'[모의] {name} 시도 {attempt} (ROS_DOMAIN_ID={domain})', flush=True)
             try:
-                SCENARIOS[name](domain, out)
+                return SCENARIOS[name](domain, out)
+            except DomainBusy as e:
+                skipped.append(domain)
+                print(f'  .. 도메인 건너뜀: {e}', flush=True)
+        raise Inconclusive(f'다른 노드가 없는 도메인을 찾지 못함 (건너뜀 {len(skipped)}개)')
+
+    for name in names:
+        for attempt in range(1, ATTEMPTS + 1):
+            try:
+                run_free_domain(name, attempt)
                 results[name] = '통과' if attempt == 1 else f'통과 (관찰 누락 {attempt - 1}회 뒤)'
             except Failed as e:
                 results[name] = f'실패: {e}'
@@ -443,7 +491,7 @@ def main():
         print(f'  => {results[name]}', flush=True)
 
     summary = {'environment': '모의', 'time': datetime.now().astimezone().isoformat(),
-               'results': results}
+               'results': results, 'skipped_busy_domains': skipped}
     (out / 'summary.json').write_text(
         json.dumps(summary, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
     print(f'evidence: {out}')

@@ -21,6 +21,9 @@ from . import dispatch
 from .fixed_mission import candidate, CLOSED, Command, Controller, RESULTS
 from .observation_intake import DEFAULT_MAX_FUTURE_NS, SOURCE_CAMERA_OK
 
+WARN_EVERY_NS = 10_000_000_000  # a repeated warning is logged at most this often
+# SIM_ONLY_*: C provisional values for the mock test, not agreed with A, B or D (see the
+# table in docs/parts/C_임무_운영_통합/협업요청.md).
 SIM_ONLY_HANDOVER_POINT = 'sim_handover_1'
 SIM_ONLY_MAP_VERSION = 'sim_map_v0'
 SIM_ONLY_CONFIG_VERSION = 'sim_config_v0'
@@ -37,7 +40,18 @@ SIM_ONLY_STOP_TIMEOUT_NS = 2_000_000_000
 DEMO_CAMERA_ID = 'fake_cctv_0'
 
 MAX_ID_CHARS = 256
-EVENTS = {'heartbeat', 'accepted', 'success', 'canceled', 'rejected', 'stopped'}
+# Operator requests come over std_srvs services, which carry no request ID, operator or
+# mission ID: each call gets a fresh request ID and this placeholder operator.
+# C provisional, not agreed with D (C-D1).
+CONSOLE_OPERATOR = 'console_no_identity'
+# What close_on_site records as the operator's on-site evidence, by the SetBool value.
+# C provisional (C-D1).
+CLOSE_EVIDENCE = ('operator confirmed on site through /mission_demo/close_on_site '
+                  '(SetBool data=true); the request carries no evidence text or identity')
+CLOSE_NOT_CONFIRMED = ('operator did not confirm the stop on site: /mission_demo/'
+                       'close_on_site called with SetBool data=false; the request carries '
+                       'no evidence text or identity')
+EVENTS = {'heartbeat', 'accepted', 'success', 'aborted', 'canceled', 'rejected', 'stopped'}
 
 
 @dataclass(frozen=True)
@@ -85,10 +99,19 @@ class MissionBridge:
     """Keeps a Controller, the newest B frame and the newest mock A heartbeat."""
 
     def __init__(self, db_path, *, publish, log, command_ready, config=SimConfig(),
-                 demo_approve_once=False):
-        """Take publish(command_dict) and log(level, text) callables."""
+                 demo_approve_once=False, robot_inputs=None, on_close=None):
+        """
+        Take publish(command_dict) and log(level, text) callables.
+
+        robot_inputs(mono), if given, returns A's battery, sensors_ok and robot_xy and
+        replaces the SIM_ONLY battery and sensors values (None means unknown).
+        on_close(mission_id), if given, is called after a mission was closed on site, so
+        the A link can stop supervising its goals.
+        """
         self.config = config
         self.publish, self.log, self.command_ready = publish, log, command_ready
+        self.robot_inputs = robot_inputs
+        self.on_close = on_close
         self.controller = Controller(
             db_path, freshness_ns=config.heartbeat_freshness_ns,
             settings=dispatch.Settings(
@@ -106,6 +129,7 @@ class MissionBridge:
         self._last_trace = None
         self._last_note = None
         self._raw_result = {}  # goal -> the stamp A put on its final result
+        self._warned = {}      # repeated warning -> (last mono, suppressed count)
         self._log_seq = self.controller.db.execute(
             'SELECT coalesce(max(seq), 0) FROM dispatch_log').fetchone()[0]
         self._report()
@@ -117,16 +141,19 @@ class MissionBridge:
         c, f = self.config, self.frame
         alive = (self.heartbeat_mono is not None
                  and 0 <= mono - self.heartbeat_mono < c.heartbeat_freshness_ns)
+        robot = self.robot_inputs(mono) if self.robot_inputs else {
+            'battery': c.battery, 'sensors_ok': c.sensors_ok, 'robot_xy': None}
         return dispatch.Inputs(
             source=(f.camera_id, f.session_id) if f is not None else None,
             source_ok=(f is not None and f.source_status == SOURCE_CAMERA_OK
                        and 0 <= mono - self.frame_mono < c.frame_timeout_ns),
             handover_point=c.handover_point, map_version=c.map_version,
-            config_version=c.config_version, loaded=c.loaded, sensors_ok=c.sensors_ok,
-            battery=c.battery,
+            config_version=c.config_version, loaded=c.loaded,
+            sensors_ok=robot['sensors_ok'], battery=robot['battery'],
             robot_ready=alive and self.session is not None and bool(self.command_ready()),
             robot_session=self.session,
-            robot_stamp_ns=self.heartbeat_ns if alive else None)
+            robot_stamp_ns=self.heartbeat_ns if alive else None,
+            robot_xy=robot['robot_xy'])
 
     def _note(self, text):
         """Log a waiting or refusal reason once per change."""
@@ -204,9 +231,14 @@ class MissionBridge:
             m = self.controller.state
             if not m or m.phase != 'pending' or m.recovering or self.frame is None:
                 return
+            inputs = self.inputs(mono)
+            # Only the return goal to base (after a receipt or an unreceived return)
+            # takes A's readiness here; the Controller still checks robot_unmet and the
+            # stop evidence. A handover claim sets its own readiness after its full
+            # checks, so a mission opened without inputs (old DB) never starts on it.
             self._send(self.controller.handle(
-                'claim', m.goal, m.session, now=now, frame=self.frame,
-                inputs=self.inputs(mono)))
+                'claim', m.goal, m.session, now=now, frame=self.frame, inputs=inputs,
+                ready=inputs.robot_ready if m.point == 'base' else False))
         except sqlite3.Error as error:
             self.log('error', f'storage_failure during claim: {error}')
 
@@ -251,12 +283,24 @@ class MissionBridge:
                     last is not None and stamp <= last):
                 return
             if session != self.session:
-                self.log('info', f'mock A session={session}')
+                self.log('info', f'{"A" if self.robot_inputs else "mock A"} '
+                                 f'session={session}')
             self.session, self.heartbeat_ns, self.heartbeat_mono = session, stamp, mono
             self._step(now, mono)
             return
-        if session != self.session:
-            self.log('warn', f'status ignored: wrong session event={event} goal={goal}')
+        try:
+            m = self.controller.state
+        except sqlite3.Error:
+            m = self.controller._known
+        # Events of the open mission's goals keep that mission's session after A
+        # restarts: they report the goal C sent (its result, its stop), and the
+        # Controller still refuses any session but the mission's own.
+        own = m is not None and m.phase not in CLOSED and session == m.session
+        if session != self.session and not own:
+            if event == 'stopped' and not (m and m.phase not in CLOSED and m.owns(goal)):
+                return  # C's odometry stop of a goal no open mission needs: nothing to do
+            self._warn_every(('session', event, session, goal), mono,
+                             f'status ignored: wrong session event={event} goal={goal}')
             return
         try:
             m = self.controller.state
@@ -273,6 +317,17 @@ class MissionBridge:
         except sqlite3.Error as error:
             self.log('error', f'storage_failure during {event}: {error}')
         self._step(now, mono)
+
+    def _warn_every(self, key, mono, text):
+        """Log a repeated warning the first time, then at most every WARN_EVERY_NS."""
+        last, count = self._warned.get(key, (None, 0))
+        if last is not None and 0 <= mono - last < WARN_EVERY_NS:
+            self._warned[key] = (last, count + 1)
+            return
+        if len(self._warned) > 64:
+            self._warned.clear()
+        self._warned[key] = (mono, 0)
+        self.log('warn', text + (f' (repeated {count} more times)' if count else ''))
 
     @staticmethod
     def _skewed(m, event, goal, stamp, raw_result, now):
@@ -307,6 +362,8 @@ class MissionBridge:
             if found is not None:
                 valid[target] = found
         confirmed = [t for t, ob in valid.items() if dispatch.helmet_confirmed(ob)]
+        # Approve only when exactly one confirmed target.
+        # C provisional, not agreed with B (C-B1 #4).
         if len(confirmed) == 1:
             return confirmed[0], ''
         if len(confirmed) > 1:
@@ -328,6 +385,7 @@ class MissionBridge:
             target, reason = self._select(now)
             if target is None:
                 return False, reason
+            # C provisional format, D reads it from the DB, not agreed (C-D1).
             mid = 'demo-' + uuid.uuid4().hex
             if self.controller.approve(mid, target, self.frame, session=self.session,
                                        now=now, inputs=self.inputs(mono)):
@@ -335,9 +393,21 @@ class MissionBridge:
             row = self.controller.db.execute(
                 "SELECT data FROM dispatch_log WHERE kind='hold' "
                 "AND json_extract(data,'$.mid')=? ORDER BY seq DESC LIMIT 1", (mid,)).fetchone()
-            return False, ','.join(json.loads(row[0])['reasons']) if row else 'refused'
+            if row:
+                return False, ','.join(json.loads(row[0])['reasons'])
+            return False, self._used(target, now) or 'refused'
         except sqlite3.Error as error:
             return False, f'storage_failure: {error}'
+
+    def _used(self, target, now):
+        """Name why a refused approval had no hold reason, if it is a reused observation."""
+        ob = candidate(self.frame, target, now)
+        if ob is None:
+            return ''
+        key = json.dumps([self.frame.camera_id, self.frame.session_id, ob.observation_id])
+        used = self.controller.db.execute('SELECT 1 FROM approvals WHERE obs=?',
+                                          (key,)).fetchone()
+        return 'observation_already_used' if used else ''
 
     def _demo_approve(self, now, mono):
         if self.frame is None or self.frame.camera_id != DEMO_CAMERA_ID:
@@ -363,6 +433,209 @@ class MissionBridge:
             self.log('warn', f'approve refused reasons={detail}')
         self._report()
         return ok, detail
+
+    def recover(self, now, mono):
+        """
+        Operator release of the recovery lock. Return (success, message).
+
+        It follows the Controller's recover rule and only closes the mission as
+        cancelled: nothing is sent and the interrupted trip never resumes. Refused
+        unless the mission is locked, its goal has a final result, the stop evidence is
+        fresh, and A is reachable again. A new trip needs a new approval.
+        """
+        if now <= 0:
+            return False, 'refused: clock_unset'
+        try:
+            inputs = self.inputs(mono)
+            self._send(self.controller.watch(inputs, now=now))
+            m = self.controller.state
+            if not m or m.phase in CLOSED:
+                return False, 'refused: no_open_mission'
+            if not m.recovering:
+                return False, f'refused: not_locked phase={m.phase}'
+            reasons = []
+            if m.live:
+                reasons.append('result_pending')
+            if not self.controller._stopped(m, now):
+                reasons.append('stop_evidence')
+            if not inputs.robot_ready:
+                reasons.append('robot_not_ready')
+            if not reasons:
+                self._send(self.controller.handle(
+                    'recover', m.goal, m.session, now=now, ready=True, inputs=inputs))
+                m = self.controller.state
+                if m and not m.recovering and m.phase == 'cancelled':
+                    self.log('warn', f'recovery lock released by the operator '
+                                     f'mission_id={m.mid}; a new trip needs a new approval')
+                    self._report()
+                    return True, f'recovered: mission {m.mid} closed as cancelled'
+                reasons.append('refused_by_controller')
+        except sqlite3.Error as error:
+            return False, f'refused: storage_failure {error}'
+        self.log('warn', f'recover refused reasons={",".join(reasons)}')
+        self._report()
+        return False, 'refused: ' + ','.join(reasons)
+
+    def _start(self, now, mono):
+        """Start an operator request: return (inputs, mission) after a watch."""
+        inputs = self.inputs(mono)
+        self._send(self.controller.watch(inputs, now=now))
+        return inputs, self.controller.state
+
+    def _refused(self, name, reasons):
+        self.log('warn', f'{name} refused reasons={",".join(reasons)}')
+        self._report()
+        return False, 'refused: ' + ','.join(reasons)
+
+    def receive(self, now, mono):
+        """
+        Operator receipt in the receipt phase. Return (success, message).
+
+        It feeds the Controller's receive event, which checks the stop evidence and the
+        target in the newest frame. The return goal to base is then claimed as after any
+        receipt; nothing else moves.
+        """
+        if now <= 0:
+            return False, 'refused: clock_unset'
+        try:
+            inputs, m = self._start(now, mono)
+            if not m or m.phase in CLOSED:
+                return self._refused('receive', ['no_open_mission'])
+            if m.phase != 'receipt' or m.recovering:
+                return self._refused('receive', [f'not_receipt phase={m.phase} '
+                                                 f'recovering={str(m.recovering).lower()}'])
+            reasons = []
+            if not self.controller._stopped(m, now):
+                reasons.append('stop_evidence')
+            if not inputs.robot_ready:
+                reasons.append('robot_not_ready')
+            if self.frame is None:
+                reasons.append('no_frame')
+            if reasons:
+                return self._refused('receive', reasons)
+            self._send(self.controller.handle(
+                'receive', m.goal, m.session, now=now, ready=True, frame=self.frame,
+                inputs=inputs))
+            m = self.controller.state
+            if not (m and m.received):
+                return self._refused('receive', ['target_not_confirmed'])
+            self.log('info', f'receipt recorded by the operator mission_id={m.mid}; '
+                             'return goal to base next')
+            self._report()
+            self._claim(now, mono)
+            self._report()
+            return True, f'received: mission {m.mid}, return to base next'
+        except sqlite3.Error as error:
+            return False, f'refused: storage_failure {error}'
+
+    def return_unreceived(self, now, mono):
+        """Operator approval in operator_wait to go back without receipt."""
+        if now <= 0:
+            return False, 'refused: clock_unset'
+        try:
+            inputs, m = self._start(now, mono)
+            reasons = self.controller.return_unreceived(
+                uuid.uuid4().hex, CONSOLE_OPERATOR, inputs, now=now)
+            if reasons:
+                return self._refused('return_unreceived', reasons)
+            m = self.controller.state
+            self.log('info', f'return without receipt approved by the operator '
+                             f'mission_id={m.mid}')
+            self._report()
+            self._claim(now, mono)
+            self._report()
+            return True, f'returning: mission {m.mid} goes back without receipt'
+        except sqlite3.Error as error:
+            return False, f'refused: storage_failure {error}'
+
+    def resume(self, now, mono):
+        """Operator resume in operator_wait: a new handover goal on a new observation."""
+        if now <= 0:
+            return False, 'refused: clock_unset'
+        try:
+            inputs, m = self._start(now, mono)
+            if self.frame is None:
+                return self._refused('resume', ['no_frame'])
+            reasons = self.controller.resume(
+                uuid.uuid4().hex, CONSOLE_OPERATOR, self.frame, inputs, now=now)
+            if reasons:
+                return self._refused('resume', reasons)
+            m = self.controller.state
+            self.log('info', f'resume approved by the operator mission_id={m.mid}')
+            self._report()
+            self._claim(now, mono)
+            self._report()
+            return True, f'resumed: mission {m.mid}, new handover goal next'
+        except sqlite3.Error as error:
+            return False, f'refused: storage_failure {error}'
+
+    def close_on_site(self, confirmed, now, mono):
+        """
+        Operator close of a locked mission after an on-site check. Return (success, message).
+
+        confirmed is the operator's statement that the robot stands still on site; it
+        replaces A's stop evidence, so the Controller records the request as an operator
+        action (dispatch_log close_on_site, basis closed_on_site). It keeps every other
+        Controller condition (locked, cancel sent, result lost or timed out). If the goal
+        had no final result, one more cancel is sent (towards a stop, in case the
+        operator was wrong); no move is ever sent and nothing restarts.
+        """
+        if now <= 0:
+            return False, 'refused: clock_unset'
+        try:
+            inputs, m = self._start(now, mono)
+            live = m if m and m.phase not in CLOSED and m.live else None
+            reasons = self.controller.close_on_site(
+                uuid.uuid4().hex, CONSOLE_OPERATOR,
+                CLOSE_EVIDENCE if confirmed is True else CLOSE_NOT_CONFIRMED,
+                stop_confirmed=confirmed is True, now=now, inputs=inputs)
+            if reasons:
+                return self._refused('close_on_site', reasons)
+            m = self.controller.state
+            if live is not None:
+                self._send(Command('cancel', live.goal, live.session, live.point,
+                                   goal_seq=live.goal_seq))
+            if self.on_close is not None:
+                self.on_close(m.mid)
+            self.log('warn', f'mission closed on site by the operator mission_id={m.mid}: '
+                             'stop taken from the operator, not from A; '
+                             f'{"cancel sent again, " if live else ""}no move sent')
+            self._report()
+            # Answer text: C provisional, not agreed with D (C-D1).
+            return True, (f'closed on site: mission {m.mid} closed as cancelled on the '
+                          "operator's stop confirmation, not A's; "
+                          f'{"cancel sent again, " if live else ""}no move sent')
+        except sqlite3.Error as error:
+            return False, f'refused: storage_failure {error}'
+
+    def mission_state(self, now, mono):
+        """
+        C's mission state for the operator console, as a JSON-ready dict.
+
+        Field names and meanings are C provisional, not agreed with D (C-D1). phase is
+        the Controller phase; 'idle' when no mission was ever opened.
+        """
+        data = {'stamp_ns': now}
+        try:
+            m, auto = self.controller.state, self.controller.auto
+        except sqlite3.Error as error:
+            return data | {'storage_failure': str(error)}
+        inputs = self.inputs(mono)
+        data |= {'storage_alarm': (self.controller.alarm or {}).get('reason', ''),
+                 'a_ready': bool(inputs.robot_ready), 'a_session': self.session or '',
+                 'auto_on': auto['on'], 'auto_off_reasons': auto.get('reasons', []),
+                 'mission_id': '', 'phase': 'idle'}
+        if m is None:
+            return data
+        return data | {
+            'mission_id': m.mid, 'phase': m.phase, 'open': m.phase not in CLOSED,
+            'point': m.point, 'recovering': m.recovering, 'reason': m.reason,
+            'goal': m.goal, 'goal_seq': m.goal_seq, 'mode': m.mode,
+            'delivery': m.delivery, 'target': list(m.target),
+            'observation_id': m.basis.get('observation_id', ''),
+            'a_result': m.result, 'a_result_ns': m.result_ns, 'stop_ns': m.stop_ns,
+            'cancel_sent': m.cancel_sent, 'received': m.received,
+            'unreceived': m.unreceived, 'closed_on_site': 'closed_on_site' in m.basis}
 
     def cancel(self, now, mono):
         """
