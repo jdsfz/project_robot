@@ -1,0 +1,158 @@
+"""
+실물 라즈봇 드라이버 (A-MAN-02·04, A-SAF-01·03, A-NAV-01). Raspberry Pi 에서 실행.
+
+입력  /cmd_vel_safe (Twist)  ← safety_monitor 가 거른 명령만 받는다
+출력  모터(Raspbot_Lib Ctrl_Muto), /odom + TF odom→base_link, /ultrasonic (LaserScan)
+
+Raspbot_Lib 가 없는 PC 에서는 모의 모드로 돈다(모터 값만 로그) → 노트북에서 미리 시험 가능.
+"""
+import math
+
+from geometry_msgs.msg import TransformStamped, Twist
+from nav_msgs.msg import Odometry
+import rclpy
+from rclpy.node import Node
+from rclpy.signals import SignalHandlerOptions
+from sensor_msgs.msg import LaserScan
+from tf2_ros import TransformBroadcaster
+
+WHEELS = ('fl', 'rl', 'fr', 'rr')
+
+
+def wheel_speeds(vx, vy, wz, r, lx, ly):
+    """메카넘 역기구학: 차체 속도(m/s, rad/s) → 바퀴 각속도(rad/s). 상세설계서 6장."""
+    k = lx + ly
+    return {
+        'fl': (vx - vy - k * wz) / r,
+        'fr': (vx + vy + k * wz) / r,
+        'rl': (vx + vy - k * wz) / r,
+        'rr': (vx - vy + k * wz) / r,
+    }
+
+
+def to_power(omega, gain, max_power):
+    """바퀴 각속도 → 모터 파워(정수). gain 은 실측 보정값."""
+    return int(round(max(-max_power, min(max_power, omega * gain))))
+
+
+def integrate(x, y, th, vx, vy, wz, dt):
+    """명령 속도를 적분한 위치 추정 (엔코더가 없을 때)."""
+    c, s = math.cos(th), math.sin(th)
+    return x + (c * vx - s * vy) * dt, y + (s * vx + c * vy) * dt, th + wz * dt
+
+
+class RaspbotDriver(Node):
+    def __init__(self):
+        super().__init__('raspbot_driver')
+        d = self.declare_parameter
+        self.r = d('wheel_radius', 0.030).value
+        self.lx = d('half_wheelbase', 0.0586).value
+        self.ly = d('half_track', 0.0679).value
+        self.gain = d('power_gain', 8.0).value
+        self.max_power = d('max_power', 100).value
+        self.timeout = d('cmd_timeout', 0.5).value
+        self.motor_id = {w: d(f'motor_id.{w}', i).value
+                         for i, w in enumerate(('fl', 'rl', 'fr', 'rr'))}
+        self.direction = {w: d(f'direction.{w}', 1).value for w in WHEELS}
+        self.use_ultrasonic = d('ultrasonic', True).value
+        self.camera_tilt = d('camera_tilt', 70).value
+
+        try:
+            from Raspbot_Lib import Raspbot
+            self.bot = Raspbot()
+            self.bot.Ctrl_Servo(1, 90)  # 카메라 좌우 정면 (manual_jiy.py 와 같은 서보 번호)
+            self.bot.Ctrl_Servo(2, self.camera_tilt)
+            if self.use_ultrasonic:
+                self.bot.Ctrl_Ulatist_Switch(1)
+            self.get_logger().info('Raspbot_Lib 연결됨')
+        except Exception as e:  # noqa: BLE001  PC 에는 Raspbot_Lib 가 없음
+            self.bot = None
+            self.get_logger().warn(f'Raspbot_Lib 없음 ({e}) → 모의 모드')
+
+        self.cmd = (0.0, 0.0, 0.0)
+        self.last_cmd = None
+        self.pose = (0.0, 0.0, 0.0)
+        self.last_tick = self.get_clock().now()
+        self.last_powers = None
+
+        self.create_subscription(Twist, 'cmd_vel_safe', self.on_cmd, 10)
+        self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
+        self.scan_pub = self.create_publisher(LaserScan, 'ultrasonic', 10)
+        self.tfb = TransformBroadcaster(self)
+        self.create_timer(0.05, self.tick)
+        if self.use_ultrasonic:
+            self.create_timer(0.1, self.read_ultrasonic)
+
+    def on_cmd(self, m):
+        self.cmd = (m.linear.x, m.linear.y, m.angular.z)
+        self.last_cmd = self.get_clock().now()
+
+    def drive(self, vx, vy, wz):
+        w = wheel_speeds(vx, vy, wz, self.r, self.lx, self.ly)
+        powers = {k: self.direction[k] * to_power(w[k], self.gain, self.max_power) for k in WHEELS}
+        if powers != self.last_powers:
+            self.get_logger().info(f'모터 {powers}')  # A-NFR-03: 바뀔 때만 기록
+            self.last_powers = powers
+        if self.bot:
+            for k in WHEELS:
+                self.bot.Ctrl_Muto(self.motor_id[k], powers[k])
+
+    def tick(self):
+        now = self.get_clock().now()
+        dt = (now - self.last_tick).nanoseconds * 1e-9
+        self.last_tick = now
+        age = (now - self.last_cmd).nanoseconds * 1e-9 if self.last_cmd else None
+        fresh = age is not None and age <= self.timeout
+        # 드라이버 자체 명령 만료 (마지막 방어선)
+        vx, vy, wz = self.cmd if fresh else (0.0, 0.0, 0.0)
+        self.drive(vx, vy, wz)
+
+        # shortcut: 엔코더가 없어 명령 속도를 적분함. 미끄러짐·속도 오차가 그대로 쌓임 → 실측 보정(T-A-08) 필요
+        self.pose = integrate(*self.pose, vx, vy, wz, dt)
+        x, y, th = self.pose
+        stamp = now.to_msg()
+        t = TransformStamped()
+        t.header.stamp, t.header.frame_id, t.child_frame_id = stamp, 'odom', 'base_link'
+        t.transform.translation.x, t.transform.translation.y = x, y
+        t.transform.rotation.z, t.transform.rotation.w = math.sin(th / 2), math.cos(th / 2)
+        self.tfb.sendTransform(t)
+        o = Odometry()
+        o.header.stamp, o.header.frame_id, o.child_frame_id = stamp, 'odom', 'base_link'
+        o.pose.pose.position.x, o.pose.pose.position.y = x, y
+        o.pose.pose.orientation = t.transform.rotation
+        o.twist.twist.linear.x, o.twist.twist.linear.y, o.twist.twist.angular.z = vx, vy, wz
+        self.odom_pub.publish(o)
+
+    def read_ultrasonic(self):
+        if not self.bot:
+            dist = math.inf  # 모의 모드: 앞이 비어 있음
+        else:
+            # 확인 필요(실습 08): Yahboom 예제의 초음파 읽기 방식. 단위 mm
+            hi = self.bot.read_data_array(0x1b, 1)[0]
+            lo = self.bot.read_data_array(0x1a, 1)[0]
+            dist = ((hi << 8) | lo) / 1000.0
+        m = LaserScan()
+        m.header.stamp = self.get_clock().now().to_msg()
+        m.header.frame_id = 'raspbot/base_link/ultrasonic'  # 시뮬과 같은 이름 → sim/real 설정 공유
+        m.angle_min = m.angle_max = 0.0
+        m.range_min, m.range_max = 0.02, 4.0
+        m.ranges = [dist]
+        self.scan_pub.publish(m)
+
+    def stop(self):
+        self.drive(0.0, 0.0, 0.0)
+        if self.bot and self.use_ultrasonic:
+            self.bot.Ctrl_Ulatist_Switch(0)
+
+
+def main():
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl+C 를 직접 받아 정리한 뒤 끝냄
+    node = RaspbotDriver()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.stop()  # A-SAF-03: 종료·예외 때 모터 정지
+        node.destroy_node()
+        rclpy.shutdown()

@@ -1,0 +1,43 @@
+import math
+
+from raspbot_bringup.raspbot_driver import integrate, to_power, wheel_speeds
+
+R, LX, LY = 0.03, 0.0586, 0.0679
+
+
+def signs(w):
+    return {k: (v > 0) - (v < 0) for k, v in w.items()}
+
+
+def test_forward_all_wheels_same():
+    w = wheel_speeds(0.2, 0, 0, R, LX, LY)
+    assert signs(w) == {'fl': 1, 'fr': 1, 'rl': 1, 'rr': 1}
+    assert math.isclose(w['fl'], 0.2 / R)
+
+
+def test_turn_left_matches_flask_pattern():  # manual_jiy.py LEFT: 왼쪽 −, 오른쪽 +
+    assert signs(wheel_speeds(0, 0, 1.0, R, LX, LY)) == {'fl': -1, 'rl': -1, 'fr': 1, 'rr': 1}
+
+
+def test_strafe_left():
+    assert signs(wheel_speeds(0, 0.2, 0, R, LX, LY)) == {'fl': -1, 'fr': 1, 'rl': 1, 'rr': -1}
+
+
+def test_power_clamped():
+    assert to_power(100.0, 8.0, 100) == 100
+    assert to_power(-5.0, 8.0, 100) == -40
+
+
+def test_integrate_forward_then_turned():
+    x, y, th = integrate(0, 0, 0, 0.2, 0, 0, 1.0)
+    assert (round(x, 3), round(y, 3)) == (0.2, 0.0)
+    x, y, th = integrate(0, 0, math.pi / 2, 0.2, 0, 0, 1.0)
+    assert (round(x, 3), round(y, 3)) == (0.0, 0.2)
+
+
+def test_all_flask_patterns():  # manual_jiy.py MOVES (FL, RL, FR, RR) 와 같은 방향
+    order = ('fl', 'rl', 'fr', 'rr')
+    for (vx, wz), pattern in {(0.1, 0): (1, 1, 1, 1), (-0.1, 0): (-1, -1, -1, -1),
+                              (0, 1.0): (-1, -1, 1, 1), (0, -1.0): (1, 1, -1, -1)}.items():
+        s = signs(wheel_speeds(vx, 0, wz, R, LX, LY))
+        assert tuple(s[k] for k in order) == pattern
