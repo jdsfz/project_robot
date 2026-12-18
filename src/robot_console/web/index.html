@@ -86,7 +86,7 @@
   .rc.lost { background:repeating-linear-gradient(135deg,#fff 0 8px,#f7f7f8 8px 16px); }
   .rc .nm { font-weight:700; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .rc .bat { font:600 12px Consolas,monospace; }
-  .rc .sub { grid-column:1 / 4; color:var(--sub); font-size:11.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rc .sub { grid-column:1 / 4; color:var(--sub); font-size:11.5px; white-space:normal; line-height:1.45; }
   .rc .dots { grid-column:1 / 4; display:flex; gap:9px; white-space:nowrap; overflow:hidden; margin-top:3px; font-size:11px; color:var(--sub); }
   .rc .dots span.ok { color:var(--ok); } .rc .dots span.x { color:var(--bad); } .rc .dots span.n { color:var(--faint); }
   .rc .dots .t { margin-left:auto; font-family:Consolas,monospace; color:var(--sub); }
@@ -358,6 +358,44 @@ function robotName(s, rid) {
   return rid == null ? '전체' : (s.robots[rid] ? s.robots[rid].name : rid);
 }
 
+// ---- A 로봇 상태 (RobotStatus) 표시 도우미: 값은 만들지 않고 받은 그대로 보인다 ----
+function navHtml(st) {
+  const n = st.nav, cls = n.code === 3 ? 'bad-t' : n.code === 4 ? 'unk-t' : '';
+  const mark = n.code === 3 ? '✖ ' : n.code === 4 ? '◌ ' : '';
+  return `<b class="${cls}">${mark}${esc(n.label)}</b>`;
+}
+function goalHtml(st) {
+  return st.goal_id ? ` <span class="mono" title="${esc(st.goal_id)}">목표 ${esc(st.goal_id.slice(0, 8))}</span>` : '';
+}
+// 로봇 상태 줄: 상태 라벨 + 목표 + 재시작 감지. 수신 전이면 수신 전, 단절이면 마지막 값을 흐리게.
+function statusLine(inp) {
+  if (!inp || inp.status === 'never') return '<span class="off-t">상태 수신 전</span>';
+  const v = inp.value;
+  const restart = v.restart_wall ? ` · <b class="unk-t">A 재시작 감지 ${hms(v.restart_wall)}</b>` : '';
+  const stop = v.stop_reason.code ? ` · <b class="bad-t">정지(상태) ${esc(v.stop_reason.label)}</b>` : '';
+  const body = `${navHtml(v)}${goalHtml(v)}${stop}${restart}`;
+  return inp.status === 'ok' ? `상태 ${body}` : `상태 <span class="old">${body}</span> <span class="bad-t">(단절, ${hms(inp.last_received)} 값)</span>`;
+}
+// 위치: pose_valid이면 map(A), 아니면 「위치 무효 (A)」와 odom 값. 상태가 없으면 odom만.
+function positionParts(I) {
+  const st = I.robot_status, o = I.odom;
+  const f = (v) => `${v.x.toFixed(2)}, ${v.y.toFixed(2)} · ${deg(v.yaw)}°`;
+  if (st.status !== 'never' && st.value.pose_valid) {
+    return {main: valueOf(st, (v) => f(v.pose)), note: 'map (A)'};
+  }
+  if (st.status !== 'never') {
+    return {main: o.status === 'never' ? '<b class="na">odom 수신 전</b>' : valueOf(o, f),
+            note: `<b class="bad-t">위치 무효 (A)</b> · ${o.status === 'never' ? 'odom 없음' : esc(o.value.frame_id) + ' (지도 아님)'}${st.status === 'stale' ? ' · 상태 단절' : ''}`};
+  }
+  return {main: o.status === 'never' ? '' : valueOf(o, f), note: o.status === 'never' ? '' : `${esc(o.value.frame_id)} (지도 아님)`};
+}
+// 배터리: NaN은 「A 모름」, 범위 밖은 숫자와 함께 표시. 시뮬 값인지는 알 수 없어 모의라 적지 않는다.
+function batteryText(b) {
+  if (b.unknown) return '<span class="unk-t">A 모름</span>';
+  return `${esc(b.percent)}%` + (b.out_of_range ? ' <span class="bad-t">범위 밖</span>' : '');
+}
+function chargingText(b) { return b.charging ? '충전 중 (A)' : '충전 아님 (A)'; }
+
 // 입력 상태 알약: 글자와 기호를 함께 쓴다 (P5).
 function inputPill(inp) {
   if (inp.status === 'never') return '<span class="pill p-off">— 수신 전</span>';
@@ -473,7 +511,9 @@ function renderFleet(s) {
     const lost = robotLost(s, rid);
     const never = Object.values(I).every((v) => v.status === 'never');
     const head = lost ? '<span class="bad-t">⨯ 단절</span>' : never ? '<span class="off-t">수신 전</span>' : '입력 수신 중';
-    const bat = I.battery.status === 'ok' ? esc(I.battery.value.percent ?? '?') + '%' : '<span class="off-t">— %</span>';
+    const bat = I.battery.status === 'ok' ? batteryText(I.battery.value) : I.battery.status === 'stale' ? `<span class="old">${batteryText(I.battery.value)}</span> <span class="bad-t">단절</span>` : '<span class="off-t">— %</span>';
+    const pp = positionParts(I);
+    const posLine = pp.main ? ` · 위치 ${pp.main} ${pp.note}` : '';
     const stop = I.stop_reason.status === 'never' ? '정지 사유 수신 전' : `정지 사유 ${esc(I.stop_reason.value.label)}${I.stop_reason.status === 'stale' ? ' (단절)' : ''}`;
     const lastSeen = lost ? ` · 마지막 ${hms(Math.max(...Object.values(I).filter((v) => v.last_received).map((v) => v.last_received)))}` : '';
     const dots = CARD_INPUTS.map((n) => {
@@ -483,7 +523,7 @@ function renderFleet(s) {
     const age = I.odom.age_s == null ? '—' : secs(I.odom.age_s);
     return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
       `${badge(s, rid)}<span class="nm">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
-      `<span class="sub">${stop} · 상태 ${I.robot_status.status === 'never' ? '수신 전' : '수신'} · 임무 배정 제공 안 됨${lastSeen}</span>` +
+      `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lastSeen}</span>` +
       `<span class="dots">${dots}<span class="t">위치 ${age}</span></span></button>`;
   }).join('');
 }
@@ -606,7 +646,7 @@ function renderMap(s) {
   Object.entries(s.shared).forEach(([k, v]) => { if (v.status === 'stale') { staleCount += 1; staleWho.push(v.label); } });
   $('kpis').innerHTML =
     `<div class="kpi"><small>위치 수신 중 로봇</small><b>${odomOk}<span>/ ${s.robot_order.length}대</span></b></div>` +
-    `<div class="kpi"><small>이동 중 로봇</small><b class="na">로봇 상태 수신 전</b></div>` +
+    `<div class="kpi"><small>이동 중 로봇</small>${movingKpi(s)}</div>` +
     `<div class="kpi"><small>확인 안 된 요청</small><b class="${unconfirmed ? 'unk-t' : ''}">${unconfirmed}<span>완료 아님</span></b></div>` +
     `<div class="kpi"><small>단절 입력</small><b class="${staleCount ? 'bad-t' : ''}">${staleCount}<span>${esc(staleWho.join(' · ') || '없음')}</span></b></div>`;
 }
@@ -640,9 +680,27 @@ function renderInputs(s) {
   $('inputs').innerHTML = h;
 }
 
+// KPI 「이동 중 로봇」: 수신 전·단절·수신 중을 구분한다. 단절 로봇의 마지막 값은 세지 않는다.
+function movingKpi(s) {
+  const st = (rid) => s.robots[rid].inputs.robot_status;
+  const ok = s.robot_order.filter((rid) => st(rid).status === 'ok');
+  const stale = s.robot_order.filter((rid) => st(rid).status === 'stale');
+  if (!ok.length && !stale.length) return '<b class="na">로봇 상태 수신 전</b>';
+  const lostNote = stale.length ? ` · <em class="bad-t">단절 ${stale.length}대</em>` : '';
+  if (!ok.length) return `<b class="bad-t">상태 단절<span>${stale.length}대 · 이동 중 알 수 없음</span></b>`;
+  const n = ok.filter((rid) => st(rid).value.nav.code === 1).length;
+  return `<b>${n}<span>/ 상태 수신 ${ok.length}대${lostNote}</span></b>`;
+}
+
 // ---- 오른쪽: 선택 로봇 상세 (F13·F14) ----
 function activeRequest(s, rid, kind) {
   return s.requests.find((r) => r.robot_id === rid && (!kind || r.kind === kind) && (r.stage === 'requested' || r.stage === 'c_accepted'));
+}
+// 정지 사유 두 값(/safety/stop_reason, RobotStatus)이 다르면 둘 다 보인다. 합치거나 덮지 않는다.
+function stopDiff(I) {
+  const a = I.stop_reason, b = I.robot_status;
+  if (a.status !== 'ok' || b.status !== 'ok' || a.value.code === b.value.stop_reason.code) return '';
+  return ` · <b class="bad-t">정지 사유 불일치: 안전 계층 ${esc(a.value.label)} (${a.value.code}) / 로봇 상태 ${esc(b.value.stop_reason.label)} (${b.value.stop_reason.code})</b>`;
 }
 function renderDetail(s) {
   const rid = ui.selected;
@@ -650,7 +708,7 @@ function renderDetail(s) {
   const I = r.inputs;
   const act = activeRequest(s, rid);
   $('dt-head').innerHTML = `<div><h2>${badge(s, rid)} ${esc(r.name)} <span class="off-t mono" style="font-size:12px">${esc(rid)}${r.prefix ? ' · ' + esc(r.prefix) : ''}</span></h2>` +
-    `<small>정지 사유 ${valueOf(I.stop_reason, (v) => esc(v.label) + ` (${v.code})`)} · 로봇 상태 ${I.robot_status.status === 'never' ? '수신 전' : '수신'} · 제어권 제공 안 됨</small></div>` +
+    `<small>정지 사유 ${valueOf(I.stop_reason, (v) => esc(v.label) + ` (${v.code})`)} · ${statusLine(I.robot_status)}${stopDiff(I)} · 제어권 제공 안 됨</small></div>` +
     `<div class="x">${act ? `<span class="pill p-wait">◔ ${esc(act.kind_label)} 확인 중</span>` : ''}</div>`;
 
   const cam = I.camera;
@@ -675,9 +733,9 @@ function renderDetail(s) {
 
   const o = I.odom;
   $('tiles').innerHTML =
-    `<div class="tile"><small>배터리</small>${I.battery.status === 'never' ? '<b class="na">수신 전</b><small>A 미제공 · 충전 미확인</small>' : `<b>${valueOf(I.battery, (v) => esc(v.percent) + '%')}</b><small>충전 근거: 제공 안 됨</small>`}</div>` +
+    `<div class="tile"><small>배터리</small>${I.battery.status === 'never' ? '<b class="na">수신 전</b><small>A 미제공 · 충전 미확인</small>' : `<b>${valueOf(I.battery, batteryText)}</b><small>${valueOf(I.battery, chargingText)}</small>`}</div>` +
     `<div class="tile"><small>속도</small>${o.status === 'never' ? '<b class="na">수신 전</b>' : `<b class="mono">${valueOf(o, (v) => v.v.toFixed(2) + ' m/s')}</b><small>회전 ${o.value.w.toFixed(2)} rad/s · odom ${secs(o.age_s)} 전</small>`}</div>` +
-    `<div class="tile"><small>위치</small>${o.status === 'never' ? '<b class="na">수신 전</b>' : `<b class="mono" style="font-size:14px">${valueOf(o, (v) => `${v.x.toFixed(2)}, ${v.y.toFixed(2)} · ${deg(v.yaw)}°`)}</b><small>${esc(o.value.frame_id)} (지도 아님)</small>`}</div>` +
+    (() => { const pp = positionParts(I); return `<div class="tile"><small>위치</small>${pp.main ? `<b class="mono" style="font-size:14px">${pp.main}</b><small>${pp.note}</small>` : '<b class="na">수신 전</b>'}</div>`; })() +
     (() => {
       const all = Object.values(I);
       const ok = all.filter((v) => v.status === 'ok').length, st = all.filter((v) => v.status === 'stale').length;
