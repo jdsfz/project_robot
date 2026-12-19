@@ -29,6 +29,16 @@ nav_action, robot_status_topic and odom_topic values. ROS_DOMAIN_ID is not set h
 If mission_node exits with a non-zero code while the launch is not shutting down (for
 example it refuses to start with env:=real and an unfilled config), the launch stops with
 exit code 1 instead of 0. A normal stop (Ctrl+C) is not affected.
+
+D dashboard TCP server (12-19, [C 제안] D 미합의 — 협업요청 C-D1.6):
+  d_tcp_enable (auto|true|false) and d_tcp_port (empty or 1-65535) override the
+  d_tcp_enable / d_tcp_port keys of the params file (defaults: mock and gazebo on at
+  127.0.0.1:8765, real off). auto / empty keep the file value. d_tcp_host is read from the
+  file only, so opening the server beyond 127.0.0.1 is a deliberate edit of the file.
+  The server has no authentication; keep it on localhost or a closed test network.
+
+  ros2 launch robot_mission mission.launch.py env:=mock d_tcp_port:=18765   # free port
+  ros2 launch robot_mission mission.launch.py env:=gazebo d_tcp_enable:=false
 """
 
 import os
@@ -83,8 +93,22 @@ def _prefixed(namespace, name):
     return ns + name if name.startswith('/') else name
 
 
+def _port(value):
+    """'' keeps the file value; otherwise a TCP port 1-65535."""
+    if value == '':
+        return None
+    try:
+        port = int(value)
+    except ValueError:
+        port = 0
+    if not 1 <= port <= 65535 or str(port) != value:
+        raise ValueError(f'd_tcp_port must be empty or 1-65535, got {value!r}')
+    return port
+
+
 def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='auto',
-         use_fake_b='auto', demo_approve_once='auto', demo_clock='false', travel_sec='1.0'):
+         use_fake_b='auto', demo_approve_once='auto', demo_clock='false', travel_sec='1.0',
+         d_tcp_enable='auto', d_tcp_port=''):
     """
     Decide which nodes to start. Plain dicts so tests can check them without ROS.
 
@@ -96,6 +120,8 @@ def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='au
     clock = _flag('demo_clock', demo_clock)
     approve = _auto('demo_approve_once', demo_approve_once, env == 'mock')
     float(travel_sec)
+    tcp_enable = _auto('d_tcp_enable', d_tcp_enable, None)
+    tcp_port = _port(d_tcp_port)
     namespace = namespace.strip()
 
     if env == 'mock':
@@ -121,6 +147,11 @@ def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='au
         # same rule as mission_demo.launch.py: auto approval needs the fake B (mock only)
         'demo_approve_once': approve and fake_b,
     }
+    # [C 제안](D 미합의, C-D1.6): only set when given, so the file value stays otherwise.
+    if tcp_enable is not None:
+        mission_params['d_tcp_enable'] = tcp_enable
+    if tcp_port is not None:
+        mission_params['d_tcp_port'] = tcp_port
     if namespace:
         from_file = _file_params(params_file)
         for key, default in TOPIC_PARAMS.items():
@@ -167,7 +198,7 @@ def _launch(context):
     from launch_ros.actions import Node
     arg = {name: context.launch_configurations[name] for name in (
         'env', 'params_file', 'namespace', 'db_path', 'use_sim_time', 'use_fake_b',
-        'demo_approve_once', 'demo_clock', 'travel_sec')}
+        'demo_approve_once', 'demo_clock', 'travel_sec', 'd_tcp_enable', 'd_tcp_port')}
     env = arg.pop('env')
     params_file = arg.pop('params_file') or default_params_file(env)
     specs = plan(env, params_file=params_file, **arg)
@@ -203,5 +234,11 @@ def generate_launch_description():
                               description='mock only: private clock on /mission_demo/clock'),
         DeclareLaunchArgument('travel_sec', default_value='1.0',
                               description='mock A travel time in seconds'),
+        DeclareLaunchArgument('d_tcp_enable', default_value='auto', choices=list(AUTO_BOOL),
+                              description='D TCP server; auto = params file '
+                                          '([C 제안] D 미합의, C-D1.6)'),
+        DeclareLaunchArgument('d_tcp_port', default_value='',
+                              description='D TCP server port; empty = params file '
+                                          '([C 제안] D 미합의, C-D1.6)'),
         OpaqueFunction(function=_launch),
     ])

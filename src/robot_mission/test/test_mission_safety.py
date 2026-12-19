@@ -29,7 +29,7 @@ def receipt(r):
 
 def returning(r):
     receipt(r)
-    r.send('receive', frame=r.frame(), ready=True)
+    r.receive()
     r.send('claim', ready=True, inputs=r.inputs())
     r.send('accepted')
     assert r.sentlist[-1] == BASE
@@ -326,7 +326,7 @@ def test_07_close_on_site_when_the_result_is_gone(make):
     assert (r.phase, r.state.recovering) == ('cancelled', False)
     assert r.state.basis['closed_on_site'] == {
         'operator': 'op', 'evidence': '로봇 정지를 눈으로 확인', 'stop_confirmed': True,
-        'result_known': False, 'result_lost': 'robot_session_changed'}
+        'robot_moving': None, 'result_known': False, 'result_lost': 'robot_session_changed'}
     try_everything(r)
     assert len(r.commands) == count
 
@@ -347,6 +347,7 @@ def test_07_close_on_site_needs_a_lock_and_a_cancel(make):
 @pytest.mark.parametrize('state', [intake.PPE_WORN, intake.PPE_UNKNOWN])
 def test_08_receive_ignores_ppe(make, state):
     r = receipt(make())
+    r.now += MS
     frame = r.frame()
     helmet = frame.observations[0].helmet
     helmet.state, helmet.confidence = state, 0.9 if state else 0.0
@@ -359,7 +360,7 @@ def test_08_receive_ignores_ppe(make, state):
     {'ob': {'track_state': intake.TRACK_TEMPORARILY_LOST}}])
 def test_08_receive_still_checks_the_target(make, change):
     r = receipt(make())
-    r.send('receive', frame=r.frame(**change), ready=True)
+    r.receive(**change)
     assert not r.state.received
 
 
@@ -370,7 +371,7 @@ def test_08_receive_still_checks_expiry_and_stop(make):
     r.send('receive', ready=True)
     assert not r.state.received
     r.now += 150 * MS
-    r.send('receive', frame=r.frame(), ready=True)
+    r.receive()
     assert not r.state.received
 
 
@@ -409,7 +410,7 @@ def test_10_failed_return_stays_locked_after_cancel(make, events):
 
 def test_10_rejected_return_can_be_closed_on_site(make):
     r = receipt(make())
-    r.send('receive', frame=r.frame(), ready=True)
+    r.receive()
     r.send('claim', ready=True, inputs=r.inputs())
     r.send('rejected')
     assert (r.phase, r.state.recovering) == ('failed', True)
@@ -469,7 +470,7 @@ def test_12_later_moves_need_fresh_stop_evidence(make, kind):
         assert r.resume() == []
     else:
         r = receipt(make())
-        r.send('receive', frame=r.frame(), ready=True)
+        r.receive()
     count = len(r.commands)
 
     def claim():
@@ -662,7 +663,7 @@ def test_n3_return_claim_needs_current_inputs(make, unreceived_trip):
         r.send('cancel')
         assert unreceived(r) == []
     else:
-        r.send('receive', frame=r.frame(), ready=True)
+        r.receive()
     for inputs, reason in ((None, 'inputs'), (r.inputs(robot_session='a2'), 'robot_session'),
                            (r.inputs(robot_stamp_ns=1), 'robot_state_stale')):
         r.send('claim', ready=True, inputs=inputs)
@@ -715,7 +716,7 @@ def test_n5_stop_evidence_names_the_goal_that_ended(make, kind):
     elif kind == 'resume':
         assert r.resume() == []
     else:
-        r.send('receive', frame=r.frame(), ready=True)
+        r.receive()
     ended, before = 'm1/handover/1', r.state.stop_ns
     assert r.phase == 'pending'
     r.now += 150 * MS
@@ -739,7 +740,7 @@ def test_n5_earlier_goal_is_not_the_one_that_ended(make):
     r.claim(r.frame(5.0))
     for event in ('success', 'stopped'):
         r.send(event)
-    r.send('receive', frame=r.frame(5.0), ready=True)
+    r.receive(5.0)
     before = r.state.stop_ns
     r.send('stopped', goal='m1/handover/1')
     assert r.state.stop_ns == before
@@ -834,3 +835,112 @@ def test_frame_helper_matches_snapshot_format(make):
     r.controller.db.execute('UPDATE events SET snapshot=?', (json.dumps(data),))
     assert r.state.unreceived is False
     assert stamp(SEC).sec == 1
+
+
+# Receipt order, restart reason, A restart in receipt (12-19) ------------------
+
+def refused_receipt(r, frame, ready=True):
+    r.send('receive', frame=frame, ready=ready)
+    assert not r.state.received and r.phase == 'receipt'
+    return r.controller.receive_refusal
+
+
+def test_receipt_needs_an_observation_captured_after_the_stop(make):
+    r = receipt(make())
+    since = r.state.since_ns
+    assert refused_receipt(r, r.frame(at=since - 50 * MS)) == ['old_observation']
+    assert refused_receipt(r, r.frame(at=since)) == ['old_observation']
+    # A new frame that only repeats the earlier capture of the target does not count.
+    held = r.frame(ob={'last_seen': stamp(since)})
+    assert refused_receipt(r, held) == ['old_observation']
+    r.receive()
+    assert r.state.received and r.state.point == 'base'
+
+
+@pytest.mark.parametrize('change,reason', [
+    ({'ob': {'valid_until': stamp(0)}}, 'input_invalid'),
+    ({'ob': {'position_valid': False}}, 'position_invalid'),
+    ({'header': 'odom'}, 'position_invalid'),
+    ({'ob': {'track_id': 8}}, 'target_changed'), ({'session_id': 's2'}, 'target_changed'),
+    ({'ob': {'track_state': intake.TRACK_TEMPORARILY_LOST}}, 'target_lost'),
+    ({'observations': []}, 'target_lost'),
+    ({'source_status': intake.SOURCE_STALE, 'observations': []}, 'input_lost')])
+def test_receipt_refusal_names_the_reason(make, change, reason):
+    r = receipt(make())
+    r.now += MS
+    frame = r.frame(**({} if 'header' in change else change))
+    if 'header' in change:
+        frame.header.frame_id = change['header']
+    assert refused_receipt(r, frame) == [reason]
+
+
+def test_receipt_refusal_on_expiry_stop_and_readiness(make):
+    r = receipt(make())
+    r.now += MS
+    frame = r.frame(ob={'valid_until': stamp(r.now + 20 * MS)})
+    r.now += 30 * MS
+    assert refused_receipt(r, frame) == ['target_expired']
+    r.now += MS
+    assert refused_receipt(r, r.frame(), ready=False) == ['robot_not_ready']
+    r.now += 150 * MS                          # the stop evidence is older than 100 ms
+    assert refused_receipt(r, r.frame()) == ['stop_evidence']
+
+
+def test_receipt_evidence_is_stored_with_the_receipt_and_survives_a_restart(make):
+    r = receipt(make())
+    stop, since, approved = r.state.stop_ns, r.state.since_ns, r.state.basis['observation_id']
+    r.now += MS
+    seen, frame = r.now, r.frame(4.5, 0.5)
+    r.send('receive', frame=frame, ready=True)
+    expected = {
+        'observation_id': frame.observations[0].observation_id, 'captured_ns': seen,
+        'position': [4.5, 0.5, 0.0], 'frame_id': 'map', 'stop_ns': stop,
+        'stop_goal': 'm1/handover/1', 'waiting_since_ns': since, 'received_ns': r.now}
+    (event, text), = r.controller.db.execute(
+        'SELECT event,snapshot FROM events ORDER BY seq DESC LIMIT 1').fetchall()
+    data = json.loads(text)
+    assert event == 'receive' and data['received'] and data['basis']['receipt'] == expected
+    assert data['basis']['observation_id'] == approved != expected['observation_id']
+    r.restart()
+    assert r.state.received and r.state.basis['receipt'] == expected
+
+
+def test_restart_lock_names_its_reason(make):
+    r = make().moving()
+    r.restart()
+    assert r.state.recovering and r.state.reason == 'restart'
+    r = make().waiting()                       # a reason left from before the lock
+    assert r.state.reason == 'target_lost'
+    r.restart()
+    assert r.state.recovering and r.state.reason == 'restart'
+    r = make().moving()                        # an earlier lock keeps its own cause
+    r.see(inputs={'robot_session': 'a2'})
+    assert r.state.reason == 'robot_session_changed'
+    r.restart()
+    assert r.state.recovering and r.state.reason == 'robot_session_changed'
+
+
+def test_a_restart_during_receipt_asks_the_operator(make):
+    r = receipt(make())
+    r.see(inputs={'robot_session': None})      # unknown is not a change
+    r.see(inputs={'robot_stamp_ns': 1})        # an outage alone is not one either
+    assert r.phase == 'receipt'
+    r.see(inputs={'robot_session': 'a2'})
+    assert (r.phase, r.state.reason) == ('operator_wait', 'robot_session_changed')
+    assert not r.state.recovering and r.sentlist == [MOVE1]
+    assert 'robot_session' in r.resume(robot_session='a2')
+    r.send('cancel')
+    assert r.phase == 'cancelled' and r.sentlist == [MOVE1]
+
+
+@pytest.mark.parametrize('moving,refused', [(True, True), (False, False), (None, False)])
+def test_close_on_site_is_refused_only_while_c_sees_motion(make, moving, refused):
+    r = make().moving()
+    r.see(inputs={'robot_session': 'a2'})
+    args = {'stop_confirmed': True, 'now': r.now, 'inputs': r.inputs(robot_session='a2')}
+    out = r.controller.close_on_site('c1', 'op', 'seen', robot_moving=moving, **args)
+    assert out == (['robot_moving'] if refused else [])
+    assert (r.phase == 'cancelled') is not refused
+    if refused:
+        assert r.log('refused')[-1]['robot_moving'] is True
+        assert r.controller.close_on_site('c2', 'op', 'seen', robot_moving=False, **args) == []

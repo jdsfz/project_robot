@@ -52,12 +52,12 @@
     sim_handover_point: gz_classroom_front_sign   # [C 임의](C가 붙인 인계점 이름, C-A2 확정 시 맞춤)
     # 지도: src/raspbot_bringup/maps/classroom.yaml (classroom.pgm git blob 33bc7d7, 커밋 39e9fbd 2026-12-18)
     sim_map_version: classroom_pgm_33bc7d7        # [C 임의](지도 버전 표기 방식은 A 확인 필요, C-A2 #4)
-    sim_config_version: mission.gazebo.yaml_2026-12-18   # [C 내부] 이 설정 파일의 버전 표기
+    sim_config_version: mission.gazebo.yaml_2026-12-19   # [C 내부] 이 설정 파일의 버전 표기
 
     # 모의 설정값 — Gazebo 에서 값을 정할 근거가 없어 모의 기본값을 그대로 명시한다.
     #   env≠mock 에서는 노드가 이 키들이 설정에 명시돼 있어야 시작한다. 실제 의미의 값이 아님에 주의.
     sim_loaded: true                   # [C 임의](팀 결정 필요) 모의: 적재 확인 수단 없음 (적재 센서·확인 절차 미정)
-    sim_min_battery: 0.2               # [C 임의](팀 결정 대기 OPEN-08 후속 5번, A 배터리 C-A4 #3) 출동 배터리 하한(0~1)
+    sim_min_battery: 0.2               # [C 임의](팀 결정 대기 OPEN-08 후속 5번, A 배터리 C-A4 #3) 출동 배터리 하한(0~1), 승인·자동 출동 공통
     sim_frame_timeout_ns: 1000000000   # [C 임의](B 확인 필요, C-B1 #4) B 관측 프레임이 이 시간 넘게 없으면 입력 두절
 
     # A 응답·정지 대기 시간 (ns). 모의 기본 2 s 는 Gazebo 에서 짧다:
@@ -68,3 +68,21 @@
     #   (이후 1 s 간격으로 취소 재전송 — [C 임의](A 확인 필요, C-A1 #12)).
     sim_response_timeout_ns: 4000000000   # [C 임의](A 실측 필요, C-A1 #4) 목표·취소를 보낸 뒤 A 응답·결과를 기다리는 시간
     sim_stop_timeout_ns: 4000000000       # [C 임의](A 실측 필요, C-A1 #4) 목표 결과 뒤 정지 확인을 기다리는 시간
+
+    # 자동 모드에서만 쓰는 제한 (12-19). 임무가 어떻게 끝났든(완료·취소·거부 포함) 끝난 때부터 센다. 운영자 승인에는 적용하지 않는다.
+    #   재출동 제한은 대상 키(카메라·세션·track_id) 기준이라 같은 사람이 새 track_id 를 받으면 걸리지 않는다.
+    sim_redispatch_ns: 300000000000    # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 같은 대상 키 자동 재출동 제한 300 s
+    sim_auto_cooldown_ns: 30000000000  # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 모든 대상 자동 출동 대기 30 s
+
+    # 충전 위치 (12-19). 상태의 dock_arrival 표시와 기록에만 쓴다. 이 값으로 이동하거나 도킹을 요청하지 않는다.
+    #   A 값 복사(battery.yaml), 미합의(C-A6). origin/main 의 A 는 0.20 — 병합 뒤 맞출 것
+    dock_point: [-2.0, -3.455]   # [A 기준](raspbot_bringup battery.yaml dock_x·dock_y, 미합의 C-A6) map 좌표 m
+    dock_radius_m: 0.15          # [A 기준](battery.yaml dock_radius 작업본 값, 미합의 C-A6) 병합 뒤 A 값과 맞출 것
+
+    # D 대시보드 ↔ C TCP 서버 (12-19). 전문은 협업요청 C-D1.6.
+    #   [C 제안](D 미합의, C-D1.6) 키 이름·기본값·전문 모두 D와 합의 전이다.
+    #   주의: 인증·암호화가 없다. 기본은 로컬 전용(127.0.0.1). 다른 PC 의 D 화면에 열 때만
+    #   시험망 주소로 바꾸고, 공용망에는 열지 않는다.
+    d_tcp_enable: true                  # [C 제안](D 미합의, C-D1.6)
+    d_tcp_host: 127.0.0.1               # [C 제안](D 미합의, C-D1.6) 로컬 전용 바인드
+    d_tcp_port: 8765                    # [C 제안](D 미합의, C-D1.6) 임의로 고른 포트

@@ -10,12 +10,12 @@ robot_status_topic (RobotStatus) and odom_topic (Odometry). It never publishes a
 velocity, e-stop or motor command. Gazebo and the robot differ only in parameters.
 
 Both serve, for the operator console, the Trigger services /mission_demo/approve,
-cancel, recover, receive, return_unreceived and resume, the SetBool service
+cancel, recover, receive, return_unreceived, resume, auto_on and auto_off, the SetBool service
 /mission_demo/close_on_site, and publish /mission_demo/mission_state (std_msgs/String,
 JSON) on change and every STATE_PERIOD_NS. Names, types, JSON fields and answer texts are
-C's demo choices, C provisional, not agreed with D (C-D1). No auto mode on/off and no
-manual handover service: the bridge has no auto dispatch path and the Controller no
-handover logic (12/19 plan items).
+C's demo choices, C provisional, not agreed with D (C-D1). Auto mode is off at every
+start; only an operator request switches it on. No manual handover service: the
+Controller has no handover logic.
 All decisions are in mission_bridge and the Controller. The default single-threaded
 executor serializes every callback.
 
@@ -30,7 +30,9 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
   the deadlines for A's answer, result and stop (C-A1 #4).
 - cancel_all_on_unknown_goal false (C-A1 #9); a cancel-all is dropped after 10 s.
 - Goal header stamp 0 (C-A1 #2).
-- sim_min_battery (team decision pending, no request), sim_frame_timeout_ns (B's
+- sim_redispatch_ns and sim_auto_cooldown_ns, auto mode only: no automatic trip to the
+  same target key, or to anyone, for that long after a mission ended (OPEN-08).
+- sim_min_battery (team decision pending, OPEN-08), sim_frame_timeout_ns (B's
   observation timeout, not agreed with B, C-B1 #4), sim_loaded (no load sensor).
 - Subscription QoS: RobotStatus depth 10, /odom sensor_data (C-A1 #14).
 - A clock jump back of more than 1 s is treated as a reset (C-A1 #13); a late
@@ -38,8 +40,13 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
   logged (C-A1 #11).
 - Operator services and mission_state (names, types, fields, texts), the placeholder
   operator console_no_identity, the 1 s state period (C-D1).
+- The D console TCP link (d_link): off unless d_tcp_enable, default 127.0.0.1:8765, its
+  messages, kinds, state names and codes are C proposal, not agreed with D (C-D1.6). No
+  authentication. The /mission_demo endpoints stay (C-D1.6 10, option 1).
 - Mission ID demo-<uuid> and goal ID <mission ID>/handover|base: C provisional format,
   D reads it from the DB, not agreed (C-D1).
+- dock_point, dock_radius_m: A's charging position and radius, for display only; unset
+  by default (C-A6). The dock_* state fields and their values (C-A6, C-D1).
 - Shutdown: own goals are canceled, then 0.5 s wait (no request).
 Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07):
 /navigate_to_pose, /robot/status (RobotStatus.msg A v0.1), the map frame and /odom (A
@@ -49,9 +56,11 @@ bridge.yaml); docs/interfaces/ros_interfaces.md 4장 is still unagreed.
 from collections import deque
 from dataclasses import asdict, replace
 import json
+import math
 import os
 import signal
 import time
+import uuid
 
 from project_robot_interfaces.msg import TargetObservationArray
 from rcl_interfaces.msg import ParameterDescriptor
@@ -60,7 +69,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
-from robot_mission import a_link
+from robot_mission import a_link, d_link, dock_evidence
 from robot_mission.mission_bridge import MissionBridge, SimConfig
 from robot_mission.observation_reader import OBSERVATION_QOS
 from std_msgs.msg import String
@@ -124,10 +133,22 @@ class MissionNode(Node):
         env = declare('env', 'mock')
         db_path = declare('db_path', ':memory:')
         once = declare('demo_approve_once', False)
+        # D console TCP link: C proposal, not agreed with D (C-D1.6).
+        tcp = {'enable': declare('d_tcp_enable', False),
+               'host': declare('d_tcp_host', '127.0.0.1'),
+               'port': declare('d_tcp_port', 8765)}
+        if (not isinstance(tcp['port'], int) or isinstance(tcp['port'], bool)
+                or not 0 <= tcp['port'] <= 65535):
+            type_problems.append(f'd_tcp_port must be 0..65535, got {tcp["port"]!r}')
         defaults = asdict(SimConfig())
         given = given_parameters(self)
         config = SimConfig(**{name: declare('sim_' + name, default)
                               for name, default in defaults.items()})
+        for name in ('redispatch_ns', 'auto_cooldown_ns'):
+            value = getattr(config, name)
+            if (isinstance(value, bool) or not isinstance(value, (int, float))
+                    or not math.isfinite(value) or value < 0):
+                type_problems.append(f'sim_{name} must be a number >= 0, got {value!r}')
         a = {
             # Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07).
             'nav_action': declare('nav_action', '/navigate_to_pose'),
@@ -145,6 +166,12 @@ class MissionNode(Node):
         }
         # Config-file values, provisional until A confirms them (C-A2, C-A4 #5).
         points = {name: declare('point_' + name, None) for name in a_link.POINTS}
+        # A's battery_sim dock values (battery.yaml), copied by whoever configures C: not
+        # agreed with A (C-A6). Unset is fine: the arrival is then shown as unset.
+        self.dock, problem = dock_evidence.dock_of(
+            declare('dock_point', None), declare('dock_radius_m', None))
+        if problem:
+            type_problems.append(problem)
 
         problems = a_link.startup_problems(
             env, sim_defaults=[n for n in GUARDED if getattr(config, n) == defaults[n]],
@@ -163,6 +190,9 @@ class MissionNode(Node):
 
         self.env, self.link, self.events = env, None, deque()
         self._draining, self.closing = False, False
+        self.odom_finite = False  # whether the newest odometry values were usable
+        # True from the moment a stop signal arrives; main() connects the Stopper.
+        self.stop_requested = lambda: False
         if env == 'mock':
             self.get_logger().info(
                 f'SIMULATION ONLY, mock A, no motion. env=mock db_path={db_path} '
@@ -172,7 +202,7 @@ class MissionNode(Node):
             self.bridge = MissionBridge(
                 db_path, publish=self.publish_command, log=self.log,
                 command_ready=lambda: self.pub.get_subscription_count() > 0,
-                config=config, demo_approve_once=once)
+                config=config, demo_approve_once=once, auto_allowed=self._auto_allowed)
             self.create_subscription(String, '/mission_demo/status', self.on_status, 50)
         else:
             # A reports at 5 Hz; its status is alive for status_timeout_sec.
@@ -197,7 +227,9 @@ class MissionNode(Node):
             self.bridge = MissionBridge(
                 db_path, publish=self.publish_command, log=self.log,
                 command_ready=self.nav.server_is_ready, config=config,
-                robot_inputs=self.link.readiness, on_close=self._closed_on_site)
+                robot_inputs=self.link.readiness, on_close=self._closed_on_site,
+                robot_moving=self.robot_moving, auto_allowed=self._auto_allowed,
+                dock=self.dock_state)
         self.create_subscription(
             TargetObservationArray, '/perception/observations', self.on_frame,
             OBSERVATION_QOS)
@@ -209,11 +241,80 @@ class MissionNode(Node):
         self.create_service(Trigger, '/mission_demo/return_unreceived',
                             self.on_return_unreceived)
         self.create_service(Trigger, '/mission_demo/resume', self.on_resume)
+        self.create_service(Trigger, '/mission_demo/auto_on', self.on_auto_on)
+        self.create_service(Trigger, '/mission_demo/auto_off', self.on_auto_off)
         # SetBool: data=true is the operator's on-site stop confirmation (C-D1).
         self.create_service(SetBool, '/mission_demo/close_on_site', self.on_close_on_site)
         self.state_pub = self.create_publisher(String, STATE_TOPIC, 10)
         self._state_text, self._state_mono = None, 0
+        self.d_server, self.console = None, None
+        if tcp['enable']:
+            self._start_d_link(tcp, points, a['map_frame'])
         self.create_timer(0.1, self.on_timer, clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def _start_d_link(self, tcp, points, map_frame):
+        """Open the D console TCP server last, so nothing after it can refuse the start."""
+        protocol = d_link.Protocol(env=self.env, run_id=uuid.uuid4().hex)
+
+        try:
+            # Errors (busy, overload) are built when sent, so sent_ms is the sending time.
+            self.d_server = d_link.Server(tcp['host'], tcp['port'], encode=protocol.encode,
+                                          error=protocol.error)
+        except OSError as error:
+            reason = f'd_tcp {tcp["host"]}:{tcp["port"]} cannot be opened: {error}'
+            self.get_logger().error(f'start refused: {reason}')
+            self.bridge.close()
+            raise StartRefused(reason) from error
+
+        def goal_pose(point):
+            xyz = points.get(point)
+            return (float(xyz[0]), float(xyz[1]), float(xyz[2]), map_frame) if xyz else None
+
+        self.console = d_link.Console(
+            self.bridge, protocol, self.d_server.send, snapshot=self._state_data,
+            goal_pose=goal_pose, log=self.log)
+        host, port = self.d_server.address
+        self.get_logger().warning(
+            f'D console TCP link listening on {host}:{port}: line JSON v'
+            f'{d_link.PROTOCOL_VERSION}, C proposal, not agreed with D (C-D1.6); '
+            'no authentication, no encryption')
+
+    def close_d_link(self):
+        """Refuse further TCP requests, then close the server and its thread."""
+        if self.console is not None:
+            self.console.shutting_down = True
+        if self.d_server is not None:
+            # Answer what is already queued with shutting_down, then send it out
+            # (at most 0.1 s) before the sockets close.
+            self.console.drain(self.d_server.inbox, self.now(), time.monotonic_ns(),
+                               max_lines=d_link.MAX_PENDING_LINES,
+                               live=self.d_server.live)
+            self.d_server.close(flush_sec=0.1)
+            self.d_server = None
+
+    def d_link_status(self):
+        """Return the TCP link health for the state topic; None when the link is off."""
+        if self.console is None:
+            return None
+        server = self.d_server
+        return {'alive': bool(server and server.alive),
+                'connected': bool(server and server.connected),
+                'errors': server.errors if server else 0}
+
+    def _serve_d_link(self):
+        """Handle what the TCP thread received, on this (the executor) thread."""
+        if self.console is None or self.d_server is None:
+            return
+        if self.closing or self.stop_requested():
+            self.console.shutting_down = True
+        if not self.d_server.alive and self.d_server.start():
+            self.log('error', 'D link: server thread had stopped; restarted')
+        now, mono = self.now(), time.monotonic_ns()
+        # At most d_link.REQUESTS_PER_TICK requests per tick: A supervision in this
+        # same timer keeps its 0.1 s pace whatever the console sends.
+        self.console.drain(self.d_server.inbox, now, mono, after_line=self._drain,
+                           live=self.d_server.live)
+        self.console.step(now, mono)
 
     def _start_a(self, a, points, config):
         # Imported here so the mock run needs neither Nav2 nor the new interfaces.
@@ -258,11 +359,11 @@ class MissionNode(Node):
 
     # ------------------------------------------------------------ to A
     def publish_command(self, data):
+        if self.closing and data.get('kind') == 'move':
+            self.log('warn', f'shutting down, move not sent goal={data.get("goal")}')
+            return
         if self.link is None:
             self.pub.publish(String(data=json.dumps(data)))
-            return
-        if self.closing and data.get('kind') == 'move':
-            self.log('warn', f'A link: shutting down, move not sent goal={data.get("goal")}')
             return
         requests, events = self.link.command(
             data, self.now(), time.monotonic_ns(), server_ready=self.nav.server_is_ready())
@@ -378,6 +479,11 @@ class MissionNode(Node):
         """
         self.closing = True
         if self.link is None:
+            # mock: a move that went out just before the stop signal is canceled too.
+            goal = self.bridge.shutdown_cancel()
+            if goal:
+                self.log('warn', f'mock A: shutting down, canceled own goal={goal}')
+                time.sleep(MOCK_CANCEL_WAIT_SEC)   # let the cancel leave before exit
             return
         for goal, handle in list(self.handles.items()):
             self.log('warn', f'A link: shutting down, canceling own goal={goal}')
@@ -401,7 +507,32 @@ class MissionNode(Node):
 
     def on_odom(self, msg):
         t = msg.twist.twist
+        self.odom_finite = all(math.isfinite(v) for v in (
+            t.linear.x, t.linear.y, t.angular.z))
         self.link.on_odom(t.linear.x, t.linear.y, t.angular.z, time.monotonic_ns())
+
+    def robot_moving(self, mono):
+        """
+        Whether C's own odometry judgement says the robot moves; None if it cannot tell.
+
+        False only after the robot stood still for stop_hold_sec, so a speed passing
+        through zero still counts as moving. None without odometry, when the newest one
+        is older than the link's odom timeout, or when its values are not finite.
+        C provisional stop judgement, not agreed with A (C-A1 #4).
+        """
+        link = self.link
+        if (link is None or link.odom_mono is None or not self.odom_finite
+                or not 0 <= mono - link.odom_mono <= link.odom_timeout_ns):
+            return None
+        return link.still_since is None or mono - link.still_since < link.stop_hold_ns
+
+    def dock_state(self, mono):
+        """Return (dock_evidence.judge result, its inputs) from A's status and /odom."""
+        a = self.link.readiness(mono)
+        seen = {'fresh': self.link.fresh(mono), 'charging': a['charging'],
+                'robot_xy': a['robot_xy'], 'moving': self.robot_moving(mono)}
+        found = dock_evidence.judge(**seen, dock=self.dock, simulated=self.env == 'gazebo')
+        return found, seen | {'dock': self.dock, 'battery': a['battery']}
 
     def _feed(self, events):
         self.events.extend(events)
@@ -434,35 +565,49 @@ class MissionNode(Node):
             self._send_cancel_all()
         self.bridge.tick(self.now(), time.monotonic_ns())
         self._drain()
+        self._serve_d_link()
         self.publish_state()
+
+    def _state_data(self, now, mono):
+        data = self.bridge.mission_state(now, mono)
+        data['env'] = self.env
+        # Where stop_ns comes from: C's own /odom judgement outside mock (C-A1 #4).
+        data['stop_source'] = 'mock_a' if self.link is None else 'c_odom_judgement'
+        # D console TCP link health (C provisional, C-D1.6); null when the link is off.
+        data['d_link'] = self.d_link_status()
+        return data
 
     def publish_state(self):
         """Publish mission_state when it changed, or every STATE_PERIOD_NS."""
         mono = time.monotonic_ns()
-        data = self.bridge.mission_state(self.now(), mono)
-        data['env'] = self.env
-        # Where stop_ns comes from: C's own /odom judgement outside mock (C-A1 #4).
-        data['stop_source'] = 'mock_a' if self.link is None else 'c_odom_judgement'
-        text = json.dumps({k: v for k, v in data.items() if k != 'stamp_ns'},
-                          sort_keys=True)
+        data = self._state_data(self.now(), mono)
+        # Time fields count only as present or not (d_link.change_key): a stop evidence
+        # refreshed every 0.1 s is not a change.
+        text = d_link.change_key(data)
         if text == self._state_text and mono - self._state_mono < STATE_PERIOD_NS:
             return
         self._state_text, self._state_mono = text, mono
         self.state_pub.publish(String(data=json.dumps(data, sort_keys=True)))
 
     def on_approve(self, request, response):
+        if self._shutting_down(response):
+            return response
         response.success, response.message = self.bridge.approve(
             self.now(), time.monotonic_ns())
         self._drain()
         return response
 
     def on_recover(self, request, response):
+        if self._shutting_down(response):
+            return response
         response.success, response.message = self.bridge.recover(
             self.now(), time.monotonic_ns())
         self._drain()
         return response
 
     def on_cancel(self, request, response):
+        if self._shutting_down(response):
+            return response
         response.success, response.message = self.bridge.cancel(
             self.now(), time.monotonic_ns())
         self._drain()
@@ -472,7 +617,19 @@ class MissionNode(Node):
         """Stop supervising a mission closed on site; its cancel was already sent."""
         self.link.close_mission(mid, time.monotonic_ns())
 
+    def _auto_allowed(self):
+        return not (self.closing or self.stop_requested())
+
+    def _shutting_down(self, response):
+        """Refuse an operator request during the shutdown cleanup: never a false accept."""
+        stopping = self.closing or self.stop_requested()
+        if stopping:
+            response.success, response.message = False, 'refused: shutting_down'
+        return stopping
+
     def _operator(self, call, response, *args):
+        if self._shutting_down(response):
+            return response
         response.success, response.message = call(*args, self.now(), time.monotonic_ns())
         self._drain()
         return response
@@ -485,6 +642,12 @@ class MissionNode(Node):
 
     def on_resume(self, request, response):
         return self._operator(self.bridge.resume, response)
+
+    def on_auto_on(self, request, response):
+        return self._operator(self.bridge.auto_on, response)
+
+    def on_auto_off(self, request, response):
+        return self._operator(self.bridge.auto_off, response)
 
     def on_close_on_site(self, request, response):
         return self._operator(self.bridge.close_on_site, response, request.data is True)
@@ -548,6 +711,8 @@ class Stopper:
 # handler only between bytecodes, so this bounds the reaction time; callbacks and
 # timers run exactly as with rclpy.spin.
 SPIN_SEC = 0.1
+# mock: wait after the shutdown cancel so the message leaves the process. C provisional.
+MOCK_CANCEL_WAIT_SEC = 0.05
 
 
 def main(args=None):
@@ -559,6 +724,9 @@ def main(args=None):
     executor = rclpy.get_global_executor()
     try:
         node = MissionNode()
+        # Only reads the flag the signal handler sets; the handler itself still only
+        # sets flags.
+        node.stop_requested = lambda: stopper.requested
         executor.add_node(node)
         while not stopper.requested and executor.context.ok():
             executor.spin_once(timeout_sec=SPIN_SEC)
@@ -569,6 +737,10 @@ def main(args=None):
     finally:
         stopper.cleanup()
         if node is not None:
+            try:
+                node.close_d_link()     # first: no TCP request runs during the cleanup
+            except Exception as error:  # noqa: B902 - never block shutdown
+                node.get_logger().error(f'D link close failed: {error!r}')
             try:
                 node.cancel_own_goals()
             except Exception as error:  # noqa: B902 - never block shutdown

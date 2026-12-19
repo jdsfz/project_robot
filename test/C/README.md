@@ -119,7 +119,7 @@ ros2 launch robot_mission mission.launch.py env:=real
   - recover로 풀 수 없는 경우:
     - 한계 1 (12-18 해소): 모의 A나 A 전체(A·Nav2)가 재시작돼 옛 목표의 결과가 끝내 오지 않으면 recover는 `refused: result_pending`을 계속 돌려줍니다. 이때는 현장(Gazebo 화면, `/odom`)에서 로봇 정지를 확인한 뒤 `ros2 service call /mission_demo/close_on_site std_srvs/srv/SetBool "{data: true}"`로 임무를 cancelled로 닫습니다. 이동 명령은 보내지 않고(결과가 없던 목표에는 취소를 1회 더 보냄) 새 DB도 필요 없습니다. 조건과 응답은 4절 "현장 종료"를 봅니다.
     - 한계 2: C를 같은 `db_path`로 재시작했는데 임무에 결과가 이미 기록돼 있으면, 임무는 복구 잠금에 들어가고 recover는 `refused: stop_evidence`로 거부됩니다. 재시작 뒤에는 결과의 원래 시각을 알 수 없어 정지 근거를 받아들이지 않는 의도된 안전 쪽 동작입니다. 이때도 현장에서 로봇 정지를 확인한 뒤 `close_on_site`를 `data: true`로 호출하면 닫힙니다(`…no move sent`). 새 `db_path`가 필요 없습니다(12-18 Gazebo 최종 확인, `await_stop`·`receipt` 두 경우).
-  - **주의: `close_on_site`는 로봇이 실제로 멈췄는지 눈으로(Gazebo 화면, `/odom`) 확인한 뒤에만 `data: true`로 호출합니다.** C는 자기 `/odom` 판정이 "이동 중"이어도 운영자 확인을 받아들입니다. 12-18 Gazebo 최종 확인에서 Nav2 일부가 멈춘 상태로 닫은 뒤 로봇이 4.9 s 더 움직였습니다. 잘못 확인했을 때 C가 하는 것은 취소 재전송뿐입니다.
+  - **주의: `close_on_site`는 로봇이 실제로 멈췄는지 눈으로(Gazebo 화면, `/odom`) 확인한 뒤에만 `data: true`로 호출합니다.** 12-19부터 C의 `/odom`이 신선하고 이동 중이면 `robot_moving`으로 거부하지만(12-19 Gazebo 확인), `/odom`이 끊기거나 비정상이면 운영자 확인을 그대로 받아들입니다. 12-18 Gazebo 최종 확인에서 Nav2 일부가 멈춘 상태로 닫은 뒤 로봇이 4.9 s 더 움직였습니다. 잘못 확인했을 때 C가 하는 것은 취소 재전송뿐입니다.
   - `Trigger`·`SetBool`이라 누가 왜 풀었는지는 기록되지 않습니다. 현장 종료는 운영자를 자리표시 `console_no_identity`로 남깁니다(C 임의, D 미합의 — C-D1).
   - 12-21 리허설 절차: A·Nav2를 통째로 재시작하면 목표 결과가 끝내 오지 않아 recover가 `refused: result_pending`으로 거부됩니다. 이때는 현장(Gazebo 화면, `/odom`)에서 로봇 정지를 확인한 뒤 `/mission_demo/close_on_site`를 `data: true`로 호출해 임무를 닫고, 새 관측에 대한 새 승인으로 다음 출동을 합니다. C를 같은 `db_path`로 재시작해 recover가 `refused: stop_evidence`인 경우(한계 2)도 같은 방법으로 닫습니다. 새 `db_path`는 필요 없습니다.
 - 정적 시험: `PYTHONPATH=src/robot_mission python3 -m pytest src/robot_mission/test/test_mission_launch.py -q -p no:cacheprovider`
@@ -127,11 +127,11 @@ ros2 launch robot_mission mission.launch.py env:=real
   - 그 2건까지 돌리려면 `PYTHONPATH=src/robot_mission:$PYTHONPATH`로 실행합니다.
 - 확인 상태 (12-18):
   - A 없이 `env:=gazebo`로 C 노드만 띄워 발행·구독 목록을 확인했습니다(`/cmd_vel` 계열 발행 없음). 이 확인의 환경 구분은 **모의(A 없음)**입니다.
-  - 첫 Gazebo 연결 시험 결과(테스터)입니다. A의 `sim.launch.py`·`nav.launch.py`를 화면 없이 띄웠고, 코드는 리뷰 수정 전 13:07 빌드입니다.
+  - 첫 Gazebo 연결 시험 결과(C 시험)입니다. A의 `sim.launch.py`·`nav.launch.py`를 화면 없이 띄웠고, 코드는 C 검토 수정 전 13:07 빌드입니다.
     - 통과: 승인→목표→이동→성공→정지(결과→정지 확인 1.33 s), 이동 중 취소(취소 후 0.04 m, 0.5 s 안에 정지), C가 `/cmd_vel` 계열·`/safety/estop`을 발행하지 않음
     - **실패:** 이동 중 `/robot/status` 5 s 두절. 로봇은 정지하지만 임무가 복구 잠금에서 풀리지 않습니다. A 재시작(session 변경) 때도 같습니다. 그 뒤 승인은 `active_mission`으로 거부되고, C를 새 DB로 재시작해야 했습니다.
     - 이후 C가 잠금 해제 창구(`/mission_demo/recover`)를 추가했습니다.
-  - Gazebo 재시험 결과(테스터, 최신 작업 트리 빌드, A sim + Nav2 화면 없이): 모두 통과
+  - Gazebo 재시험 결과(C 시험, 최신 작업 트리 빌드, A sim + Nav2 화면 없이): 모두 통과
     - 승인→도착→정지(결과→정지 확인 1.4 s), 이동 중 취소(0.5 s 안에 정지)
     - `/robot/status` 5 s 두절: 1.97 s 뒤 취소·정지. 두절 중 recover는 `refused: robot_not_ready`, A 복귀 뒤 `recovered`, 새 승인으로 새 목표
     - A session 변경: 0.86 s 뒤 취소, recover 성공, 새 승인으로 새 목표
@@ -140,8 +140,8 @@ ros2 launch robot_mission mission.launch.py env:=real
     - 도달 불가능한 목표: 21.3 s 뒤 ABORTED → 운영자 판단 대기(`goal_aborted`)
     - 미실시: Nav2 목표 거부, 결과 뒤 `/odom`이 계속 움직이는 경우, 취소 거부, 종료된 DB로 재시작
     - 자세한 수치와 C 내부 결함 목록은 [작업계획 12/18 기록](../../docs/parts/C_임무_운영_통합/작업계획_및_진행기록.md)에 있습니다.
-  - 단위 시험 (`robot_mission`): 테스터 최종 확인(최종 작업 트리)에서 832건 통과·실패 0·건너뜀 0(3회 동일), 불안정했던 `test_mission_node.py` 10회 연속 실패 0, 모의 스모크 3/3입니다. `env:=gazebo`(A 없음)에서 SIGINT 1회·2회·SIGTERM 모두 종료 코드 0이었습니다. 리뷰어 최종 확인도 통과입니다.
-  - Gazebo 최종 확인(tester2, 최종 고정 코드, 시험 전후 코드 해시 동일): 전 항목 통과, 결함 없음
+  - 단위 시험 (`robot_mission`): C 시험(모의) 최종 확인(최종 작업 트리)에서 832건 통과·실패 0·건너뜀 0(3회 동일), 불안정했던 `test_mission_node.py` 10회 연속 실패 0, 모의 스모크 3/3입니다. `env:=gazebo`(A 없음)에서 SIGINT 1회·2회·SIGTERM 모두 종료 코드 0이었습니다. C 검토 최종 확인도 통과입니다.
+  - Gazebo 최종 확인(C 시험, 최종 고정 코드, 시험 전후 코드 해시 동일): 전 항목 통과, 결함 없음
     - 이동 중 Ctrl+C 22/22 종료 코드 0·traceback 0(Nav2 취소 +0.01~0.03 s, 정지 +0.25~0.78 s), 목표 없을 때 10/10
     - 정상 수령 왕복: 인계 57.1 s → 1.2 s 뒤 수령 대기 → `receive` → 복귀 56.4 s → 1.4 s 뒤 completed (`stop_source=c_odom_judgement`)
     - 미수령 복귀(`return_unreceived`), 가림 뒤 `resume` 통과
@@ -149,7 +149,16 @@ ros2 launch robot_mission mission.launch.py env:=real
     - 한계 2(같은 DB 재시작) → `close_on_site`로 닫힘, 새 DB 불필요
     - C 발행은 `/mission_demo/mission_state`·`/parameter_events`·`/rosout`뿐, 서비스 7개, `/cmd_vel` 계열·`/safety/estop` 0
     - 관찰: 닫은 뒤 로봇이 4.9 s 더 움직인 사례(위 주의)
-  - 모의 최종 재시험(tester, 최종 고정 코드): 빌드 성공, 단위 858 통과(2회), 린트 통과, 스모크 24회 모두 종료 코드 0(판정 불가 재시도 2회 뒤 통과, 남의 노드가 있는 도메인 1회 건너뜀), 상태 전이·명령 건수·상태 토픽 주기(1.0~1.1 s) 변경 전후 동일, SIGINT·SIGTERM 정상 종료(관측 1000 Hz 중 SIGINT 각 20회 종료 코드 0·traceback 0), `env:=real` 거부, 금지 토픽 0. 미실시: 정리가 멈춘 상황의 실제 재현(단위 시험으로 갈음)
+  - 모의 최종 재시험(C 시험, 최종 고정 코드): 빌드 성공, 단위 858 통과(2회), 린트 통과, 스모크 24회 모두 종료 코드 0(판정 불가 재시도 2회 뒤 통과, 남의 노드가 있는 도메인 1회 건너뜀), 상태 전이·명령 건수·상태 토픽 주기(1.0~1.1 s) 변경 전후 동일, SIGINT·SIGTERM 정상 종료(관측 1000 Hz 중 SIGINT 각 20회 종료 코드 0·traceback 0), `env:=real` 거부, 금지 토픽 0. 미실시: 정리가 멈춘 상황의 실제 재현(단위 시험으로 갈음)
+  - 12-19 TCP 서버 (모의): 보완 뒤 재확인(C 시험(모의)): 단위 950 통과 2회, TCP 통합 시험 20회 연속 통과(직전 20회 중 4회 실패 해소), 폭주 101건~5만 건 모두 `overload`로 0.06 s 안에 끊김(RSS 증가 0.2 MB 미만, 직후 새 연결 `hello` 0.12 s, 이동 중 폭주에도 임무 정상 진행), 길이 상한 경계 통과, `no_a_result`(`mission_closed`) 확인과 재전송 때 같은 답, 회귀(끝에서 끝까지·`state` 주기 1.0~1.15 s·종료·real 거부·스모크 6/6) 통과.
+  - 12-19 종료 신호 직후 결함 수정: C 시험(모의)에서 종료 신호 직후 최대 0.1 s 동안 ROS 운영자 요청이 평소대로 실행되는 결함을 찾음(mock 4회 중 3회 승인). 수정: 신호 순간부터 ROS 서비스 7종과 TCP 요청을 `shutting_down`으로 거부, mock 종료 정리에서 살아 있는 목표에 취소 1건, 수신함에 남은 TCP 요청에는 `shutting_down`으로 답하고 닫음. C 자체 시험: 20회 반복에서 신호 뒤 승인 0회, 신호 전에 들어온 승인 9회는 모두 취소 명령으로 정리, 종료 코드 0, 단위 956 통과. C 시험(모의) 독립 재확인 통과(12-19): SIGINT 뒤 0~0.1 s에 보낸 요청은 ROS 20회·TCP 20회 모두 승인 0(40회 중 거부 응답을 받은 것은 2회, 나머지 38회는 응답 없음). SIGINT 직전 요청에서 승인된 10회(ROS 9, TCP 1)는 모두 취소가 나가 A가 canceled로 끝냄.
+  - 12-19 실제 B 노드 통합 시험(C 시험(Gazebo)): 이 PC에 B 인식 환경(`rfdetr` 가상환경·안전모 가중치)이 없어 **인식은 실행 불가(실패)**. 인식 없이(`recognition:=false`) 카메라 → B 발행 → C 연결은 확인(QoS·형식 일치, 실제 B 프레임을 `no_target`·`stale`로 분류, `approve`는 `no_valid_candidate`로 거부). 인식 품질·실제 관측으로 임무 한 바퀴·가림 반응은 미실시. 종료 신호 수정이 든 코드로 이동 중 SIGINT 5/5 통과. 확인 요청은 협업요청 C-B2·C-A7(작성, 미전달)
+  - 12-19 단절 주입 시험(T-C-09·15·22, C 시험(모의·Gazebo), 가짜 B): 복구 뒤 자동 재개 0건(모의 35개 시나리오 × 3회, Gazebo 주입한 모든 경우). **T-C-15는 미충족: 이동 중 C가 죽으면 로봇이 멈추지 않고 인계점까지 감**(4/4회, 협업요청 C-A8 작성·미전달). 자동 모드·도킹 중 주입은 차단. 단위 965 통과, 패키지 전체 린트는 이번에 바뀌지 않은 5개 파일의 기존 지적으로 rc=1. 자세한 결과는 작업계획 12/19.
+  - 12-19 수령 순서·착용 재확인·이동 중 현장 종료 거부·잠금 사유(1차 구현): C 시험(모의·Gazebo, 가짜 B) 독립 확인 통과(12-19). 모의는 ROS·TCP 각 2회, Gazebo는 왕복 2/2회. 이동 중 현장 종료는 거부되고 정지 뒤 허용됨. 단, `/odom`이 끊기면 이동 중에도 닫힘(닫은 뒤 4.6 s·0.74 m 더 감). 잠금 사유는 모의로만 확인. 실제 B 미확인.
+  - 12-19 자동 모드(2차 구현): C 시험(모의·Gazebo, 가짜 B) 독립 확인 통과(12-19). 조건이 하나라도 빠지면 이동 0건, 모두 충족하면 1건(모의). Gazebo(시뮬 시계): 공통 대기 30.1 s, 같은 대상 300.1 s 뒤 1건. 이동 중 STALE 0.16 s, B 발행 정지 1.1 s(벽시계)에 꺼지고 저절로 켜지지 않음. 의도치 않게 꺼진 횟수 0회(켜진 시간 459 s, 1회 관찰). `holds`·`hold_id`는 모의로만 확인. 실제 B 미확인.
+  - 12-19 위 1~3차 구현의 단위 시험(C 시험(모의)): 단위 1회차 1060 통과·1 실패, 2회차 1061 통과. 실패 1건은 불안정한 시험(`test_d_link.py` 이동 중 현장 종료)으로 C가 수정함. 자동 모드 보류 중 확정 대상의 `track_id`가 프레임마다 바뀌면 `dispatch_log`가 프레임마다 늘어나는 결함(경미, 이동에는 영향 없음)도 수정함.
+  - 12-19 마지막 수정(위 2건과 C 검토의 낮은 등급 코드 지적 4건): C 자체 시험만 거침(단위 1065 통과 3회, 모의 스모크 3종). 독립 재확인(모의·Gazebo) 전. 바뀐 동작: 같은 사유의 자동 출동 보류 기록은 10 s에 한 번, 같은 대상이 2 s 안에 돌아오면 `hold_id` 유지, `dock_evidence` 기록은 최소 1 s 간격, TCP 요청은 종류·`request_id`·운영자를 노드 로그에 남김.
+  - 12-19 충전 근거 표시(3차 구현): C 시험(Gazebo) 확인 통과(12-19): 충전 위치에 멈추면 `arrived`·`not_provided_by_a`·`sim_charging`, A `charging` 없이 나온 `sim_charging` 0건. C 시험(모의)에서는 57회 실행 모두 `no_evidence`·`not_provided_by_a`·`no_evidence`, 기록 0행. 만충·접점·도킹 주행은 미확인.
   - 실물 실행은 미실시입니다.
 
 ## 4. 운영자 명령
@@ -162,7 +171,7 @@ source install/setup.bash
 export ROS_DOMAIN_ID=77          # launch 터미널과 같은 값
 export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
 unset ROS_LOCALHOST_ONLY ROS_STATIC_PEERS
-ros2 service list | grep mission_demo    # approve, cancel, recover, receive, return_unreceived, resume, close_on_site가 보여야 한다
+ros2 service list | grep mission_demo    # approve, cancel, recover, receive, return_unreceived, resume, auto_on, auto_off, close_on_site가 보여야 한다
 ```
 
 ```bash
@@ -187,10 +196,14 @@ ros2 service call /mission_demo/recover std_srvs/srv/Trigger
 ros2 topic echo /mission_demo/mission_state std_msgs/msg/String
 
 # 수령: 수령 대기(phase=receipt)에서만. 수령을 기록하고 대기점 복귀 목표 1건을 낸다
+#   수령 대기가 시작된 뒤 촬영된 같은 대상의 관측이 있어야 한다(12-19)
 ros2 service call /mission_demo/receive std_srvs/srv/Trigger
 #   성공: received: mission <id>, return to base next
 #   거부: refused: no_open_mission | not_receipt phase=<phase> recovering=<true/false>
-#         | stop_evidence | robot_not_ready | no_frame | target_not_confirmed | clock_unset
+#         | stop_evidence | robot_not_ready | no_frame | clock_unset
+#         | old_observation(정지 확인 뒤 촬영된 관측이 아직 없음: 잠시 뒤 다시 호출)
+#         | target_expired | position_invalid | target_changed | target_lost | input_lost | input_invalid
+#         | refused_by_controller          (이 목록의 이름은 [C 제안], D·B 미합의)
 
 # 미수령 복귀: 운영자 판단 대기(phase=operator_wait)에서만. 대기점 복귀 목표를 낸다
 ros2 service call /mission_demo/return_unreceived std_srvs/srv/Trigger
@@ -205,19 +218,98 @@ ros2 service call /mission_demo/resume std_srvs/srv/Trigger
 ros2 service call /mission_demo/close_on_site std_srvs/srv/SetBool "{data: true}"
 #   성공(결과가 없던 목표): closed on site: mission <id> closed as cancelled on the operator's stop confirmation, not A's; cancel sent again, no move sent
 #   성공(결과가 이미 있던 목표): closed on site: mission <id> closed as cancelled on the operator's stop confirmation, not A's; no move sent
-#   거부: refused: not_locked | cancel_required | result_pending | stop_evidence(data=false) | clock_reversed 등
+#   거부: refused: not_locked | cancel_required | result_pending | stop_evidence(data=false) | clock_reversed
+#         | robot_moving(C의 /odom이 신선하고 이동 중: data=true여도 거부) 등
 ```
 
 - 수령 대기에서 취소하면 임무가 끝나지 않고 `operator_wait`로 간다. 여기서 미수령 복귀, 재개, 또는 한 번 더 취소를 고른다.
+- **수령 근거(12-19, [C 제안] 미합의):** 수령은 정지 확인으로 수령 대기가 시작된 시각보다 **뒤에 촬영된** 같은 대상(카메라·세션·`track_id`)의 유효한 관측이 있어야 접수된다. 정지 직후 새 프레임이 오기 전에 누르면 `old_observation`으로 거부되므로 다시 누른다(5 Hz면 최대 약 0.2 s. 0.05 s 간격으로 연속 호출하면 2~3회 거부됨). 이전의 `target_not_confirmed`는 없어지고 위 사유로 나뉘었다. 대상을 놓치면 대개 수령 전에 이미 `operator_wait`로 넘어가 있어 응답은 `not_receipt phase=operator_wait …,<사유>`가 된다.
+- **수령 뒤 착용 재확인(12-19, [C 제안] 미합의):** 수령 뒤에 촬영된 같은 대상의 관측으로 안전모 착용을 따로 기록한다. 상태 토픽의 `ppe_recheck`는 수령 전 `""`, 그 뒤 `unknown`·`worn`·`not_worn`이고, `ppe_recheck_ns`가 0이면 아직 수령 뒤 관측이 없다는 뜻이다. 기한은 임무가 닫힐 때까지(C 임의). 이 값은 수령 기록을 대신하거나 임무를 바꾸지 않는다.
+- 현장 종료와 이동(12-19): gazebo·real에서 C의 `/odom`이 신선하고(0.5 s 이내) 로봇이 이동 중이면 `robot_moving`으로 거부한다. 속도가 기준 아래로 0.5 s(`stop_hold_sec`) 유지돼야 멈춘 것으로 본다. `/odom`이 없거나 오래됐거나 값이 비정상이면 C가 판단할 수 없으므로 종전대로 운영자 확인으로 닫는다. mock에는 이 검사가 없다. D 문서에 기록된 사용자 결정(C-D1 #11)에 따른 것이고 사유 이름은 [C 제안] 미합의다.
+- **실물에서 `robot_moving`이 풀리지 않을 수 있음(12-19 C 검토 지적, 코드로 추정, 실행 안 함):** 실물 `/odom` 속도는 측정값이 아니라 안전 계층을 거친 명령 속도다(C-A4 #10). 모터 전원이 끊겼거나 바퀴가 걸려 로봇이 서 있어도, 0이 아닌 명령이 계속 나오면 C는 이동 중으로 보고 계속 거부한다.
+  - 소프트웨어 비상 정지·센서 두절·명령 만료는 명령을 0으로 만들므로 해당하지 않는다. 전방 장애물 정지는 전진만 막아 회전·옆 이동 명령이 남으면 해당할 수 있다.
+  - 조치: 로봇 쪽에서 명령을 0으로 만든다(A의 비상 정지 또는 Nav2 정지). `/odom`이 계속 들어오는 한 C 재시작으로는 풀리지 않는다.
+  - `/odom`이 끊기면 이 거부는 없어지지만 C의 확인도 함께 없어진다. 해제 수단으로 쓰지 않는다.
+  - Gazebo에서는 Nav2가 멈추면 `/odom` 속도가 0이 되므로 문제없을 것으로 본다(추정). 12-28 실물 시험 전에 A와 결정이 필요하다(C-A1 #4, C-A4 #10).
+- C 재시작과 A 재시작 표시(12-19, [C 제안] 미합의): C가 다시 시작해 걸린 잠금의 사유는 `restart`다(그 전에 이미 잠겨 있었으면 원래 사유 유지). 수령 대기 중 A가 새 세션으로 재시작하면 `operator_wait`로 가고 사유는 `robot_session_changed`, 상태의 `a_session_changed`가 `true`다. 이때는 `cancel`로만 닫힌다.
 - 현장 종료 조건: 복구 잠금 중, 취소를 이미 보냄(아니면 `cancel_required`), A 결과가 없으면 A 두절·재시작 또는 마지막 취소 뒤 응답 시한 경과(아니면 `result_pending`). `data: false`는 정지 확인이 없다는 뜻이라 `stop_evidence`로 거부된다. 살아 있는 목표는 응답 시한 전에는 `result_pending`, 시한이 지나면 닫히고 `result_lost=response_timeout`이 기록된다.
 - 닫은 뒤: gazebo·real에서는 그 목표를 A 링크 감독에서 빼므로 늦게 온 결과는 무시되고 다음 임무의 정지 판정을 막지 않는다. 늦게 수락된 목표는 결과가 올 때까지 다시 취소한다(C-A1 #12).
 - 재시작 뒤 수령 임무: 수령을 기록한 뒤 복귀 목표를 내기 전에 C가 재시작하면 임무는 복구 잠금으로 열리고 복귀 목표는 나가지 않는다. 이때 `receive`·`return_unreceived`·`resume`은 거부되고, `recover`(cancelled로 닫음)나 `close_on_site`만 쓸 수 있다. 잠금 상태에서 복귀를 재개하는 창구는 없다(미구현). 로봇은 인계점에 남으므로 복귀는 새 임무나 현장 조치로 한다.
 - 미수령 복귀·재개·현장 종료는 운영자를 자리표시 `console_no_identity`로 기록한다. 요청 ID가 없어 재전송을 구분하지 못하므로, 응답을 못 받았으면 다시 누르기 전에 상태 토픽을 먼저 본다.
-- 없는 창구: 자동 모드 켜기·끄기, 수동 인계, 도킹 재시도, 승인 대기 목록, 잠금 상태에서 복귀 재개.
+- **충전 근거 표시(12-19, [C 제안] 미합의, C-A6):** `ros2 topic echo --once --full-length /mission_demo/mission_state`에서 `dock_arrival`·`dock_contact`·`dock_charging`을 따로 본다(값의 뜻은 `ros_interfaces.md` 8장). 표시와 기록만 하며 로봇을 충전 위치로 보내지 않는다. mock에서는 `no_evidence`·`not_provided_by_a`·`no_evidence`로 고정이다. `unconfirmed`는 "충전 아님"이 아니다.
+- 없는 창구: 수동 인계, 도킹 재시도, 잠금 상태에서 복귀 재개. 승인 대기 목록은 TCP `holds`에만 있다.
+
+**자동 모드 (12-19, 이름·값 모두 [C 제안] 미합의)**
+
+```bash
+# 켜기: 켠 뒤에는 조건을 만족하는 대상이 정확히 1명이면 승인 없이 로봇이 출발한다
+ros2 service call /mission_demo/auto_on std_srvs/srv/Trigger
+#   성공: auto mode on
+#   거부: refused: already_on | source_lost | robot_state_lost | recovery_lock | clock_reversed | clock_unset
+#         | source | map_version | config_version | robot_session(기준 값을 모름) 등
+# 끄기: 늘 받아들인다(노드 종료 중 제외). 진행 중인 임무는 계속된다
+ros2 service call /mission_demo/auto_off std_srvs/srv/Trigger
+#   성공: auto mode off | auto mode was already off
+```
+
+- **끄기는 정지가 아니다.** 자동 모드를 꺼도 진행 중인 임무는 끝까지 간다. 세우려면 `cancel`을 따로 부른다.
+- 시작할 때는 늘 꺼져 있고, C를 다시 시작해도 꺼진다. 설정이나 launch 인자로 켤 수 없다.
+- 켜져 있는데 출발하지 않는 이유는 상태 토픽의 `auto_hold_reasons`, 마지막으로 꺼진 이유는 `auto_off_reasons`에 있다. 앞의 값은 B 프레임을 받을 때 갱신된다.
+- B 프레임이 한 번이라도 STALE이거나 1 s 넘게 끊기면(`source_lost`), A 상태가 끊기면(`robot_state_lost`), 잠금·시계 역행, B 세션·A 세션·지도·설정 변경이 있으면 **저절로 꺼지고 다시 켜지지 않는다.** 운영자가 다시 켜야 한다.
+- 임무가 어떻게 끝났든 30 s 동안 누구에게도(`cooldown_wait`), 300 s 동안 같은 대상 키에(`redispatch_wait`) 자동 출동하지 않는다. 설정 키는 `sim_auto_cooldown_ns`·`sim_redispatch_ns`이고 측정 근거가 없는 C 임의 값이다(OPEN-08). 운영자 승인에는 적용되지 않는다.
+- 같은 사람이라도 새 `track_id`를 받으면 다른 대상이라 30 s 뒤 다시 출동할 수 있다.
+- **Gazebo를 다시 띄우면 새 `db_path`를 쓴다.** 시뮬 시계가 0부터 다시 시작하므로, 같은 DB면 자동 출동이 `redispatch_time_unknown`으로 오래 보류된다.
 
 취소 뒤 최종 결과를 받기 전에 A와 끊기면(heartbeat 만료 또는 명령 구독자 없음) 임무 노드는 취소가 전달되지 않았을 수 있다고 본다. 같은 session의 A가 돌아오면 cancel을 한 번 다시 낸다. 이때 cancel이 2건 보이는 것은 정상이다. 새 session에는 다시 내지 않는다. 단절이 있었을 때만 해당한다. 아래 스모크에는 단절 주입이 없으므로 `external`의 기대값은 그대로 cancel 1건이다.
 
 종료는 launch 터미널에서 `Ctrl+C`.
+
+### D용 TCP 서버 (12-19)
+
+D 대시보드 ↔ C는 TCP로 하기로 결정됐습니다(사용자, 2026-12-18). C 임무 노드가 TCP 서버를 엽니다(`d_link.py`). **전문 형식·키 이름·기본값은 C 제안이며 D와 합의되지 않았습니다(협업요청 C-D1.6).** D 화면(`src/robot_console`)은 아직 이 서버에 붙지 않습니다(D 연결부는 모의).
+
+- **주의:** 인증·암호화가 없습니다. 기본은 로컬 전용(`127.0.0.1`)입니다. 다른 PC에서 붙어야 할 때만 설정 파일의 `d_tcp_host`를 시험망 주소로 바꾸고, 공용망에는 열지 않습니다.
+- 설정(`config/mission.<env>.yaml`): `d_tcp_enable`, `d_tcp_host`, `d_tcp_port`. 기본값은 mock·gazebo가 켬·`127.0.0.1`·`8765`, real은 끔(실물 망 구성 미정).
+- launch 인자로 바꿀 수 있는 것은 `d_tcp_enable`(auto·true·false)과 `d_tcp_port`(비우면 설정 파일 값)입니다. 같은 PC에서 여러 실행을 띄우면 포트가 겹치므로 `d_tcp_port`를 다르게 줍니다.
+
+```bash
+# 서버 켜기 (mock 기본값으로 켜짐)
+ros2 launch robot_mission mission.launch.py env:=mock demo_clock:=true d_tcp_port:=8765
+
+# 다른 터미널: 사람이 직접 보기 (한 줄에 JSON 하나, 5 s 안에 다음 줄을 안 보내면 C가 닫음)
+nc 127.0.0.1 8765
+{"v":1,"type":"request","request_id":"T-1","kind":"approve","mission_id":"","operator":"C-tool","robot_id":null,"args":{}}
+
+# C 시험 도구: 상태 변화 보기(watch) 또는 요청 보내기(send) — 요청 연결은 1개라 둘을 동시에 띄우지 않음
+python3 test/C/d_tcp_client.py watch
+python3 test/C/d_tcp_client.py send approve
+python3 test/C/d_tcp_client.py send cancel --mission-id <임무 ID>
+python3 test/C/d_tcp_client.py send pickup --mission-id <임무 ID>
+python3 test/C/d_tcp_client.py send close_on_site --mission-id <임무 ID> --on-site   # 정지를 눈으로 확인한 뒤에만
+python3 test/C/d_tcp_client.py send approve --request-id T-1                        # 같은 ID 재전송: 다시 실행하지 않고 처음 답이 다시 옴
+```
+
+- `d_tcp_client.py`는 C가 만든 시험·참고용입니다. D의 `mission_link`와 같은 메서드(`submit`·`poll`·`snapshot`·`holds`)를 가진 `TcpMissionLink` 클래스가 들어 있지만 D 패키지에 넣지 않으며 D와 합의되지 않았습니다. 시험은 `python3 -m pytest test/C/test_d_tcp_client.py`(가짜 서버, ROS 불필요).
+- `approve` 밖의 요청은 `mission_id`가 지금 열린 임무와 같아야 합니다. 비었거나 다르면 `c_reply`가 `accepted=false`, `reasons=["mission_mismatch"]`입니다(화면에서 본 임무와 처리되는 임무가 같은지 확인).
+- 미구현 `kind`: `manual_handover`·`dock_retry`는 `accepted=false`, `reasons=["not_implemented"]`로 거부됩니다.
+- 자동 모드(12-19): `send auto_on`, `send auto_off`. `mission_id`가 필요 없고 `c_reply`로 끝납니다(`a_result` 없음).
+- 승인 대기 목록(12-19, [C 제안] D 미합의): 자동 모드가 꺼져 있고 지금 승인하면 받아들여질 대상이 있을 때 `holds`의 `items`에 1건이 옵니다(`implemented: true`). 그 `hold_id`를 `send approve --hold-id <ID>`로 보내면 그 대기 항목이 아직 그대로일 때만 승인하고, 아니면 `hold_mismatch`로 거부합니다. `hold_id` 없이 보내면 전처럼 그 순간의 대상 1명을 승인합니다. 배정 로봇·후보는 `null`입니다.
+- `a_result`는 `approve`·`resume`·`return_unreceived`(A가 새 목표를 수락하면 `goal_accepted`)와 `cancel`(이동 중 목표가 있어 A에 취소를 보냈을 때만, A가 그 목표를 취소로 끝내면 `cancel_accepted`)에만 옵니다. `pickup`·`recover`·`close_on_site`·`auto_on`·`auto_off`와 거부된 요청은 `c_reply`로 끝납니다. 연결이 끊긴 사이의 `a_result`는 같은 `request_id`로 다시 보내야 받습니다. 같은 `request_id` 기록은 C 메모리에만 있어 C를 다시 시작하면 사라집니다. 기록이 없어진 뒤(재시작·256건 초과) 같은 ID를 보내면 새 요청으로 처리되어 `resume`·`return_unreceived`·`close_on_site`는 `duplicate_request`로 거부될 수 있고 `approve`는 다시 판정됩니다(협업요청 C-D1.6 14절).
+- `args`는 종류별로 정해져 있습니다. `close_on_site`는 `on_site_confirmed`(참·거짓 필수)와 `reason`, 그 밖은 `reason`만 받으며 모르는 인자는 `error`(`missing_field`)로 거부됩니다. 시험 도구는 `--on-site`가 없으면 `on_site_confirmed: false`를 보냅니다.
+- 요청 연결은 1개뿐입니다. `watch`를 띄워 둔 채 다른 터미널에서 `send`하면 `send` 쪽이 `busy`로 거부됩니다. 하나씩 쓰거나, `send` 출력의 끝 상태로 확인합니다. 연결을 유지하려면 5 s 안에 한 줄(`ping`)을 보내야 하므로 `nc`로 붙으면 5 s 뒤 닫힙니다.
+- 상태의 `hold_reason`·`hold_reasons`는 늘 빈 값이고, 임무의 교체·중단·잠금 사유는 `reason` 필드에 있습니다.
+- **12-19 보완([C 제안] D 미합의, 협업요청 C-D1.6 13절 #15~#20):**
+  - 처리 대기 줄이 100을 넘으면 `error`(`overload`)를 받고 연결이 끊깁니다. 남은 요청은 실행되지 않으므로 다시 접속해 같은 `request_id`로 보내 확인합니다. C는 0.1 s마다 최대 5건씩 처리합니다.
+  - `request_id`·`mission_id`·`hold_id`·`operator`·`robot_id`는 128자, `args.reason`은 512자까지입니다. 넘으면 `missing_field`입니다. `request_id`가 넘을 때는 오류에 `request_id`가 붙지 않아 어느 요청의 오류인지 맞출 수 없습니다.
+  - 노드가 끝나는 중이면 요청은 `reasons=["shutting_down"]`으로, ROS 서비스는 `refused: shutting_down`으로 거부됩니다. 종료 **신호 순간부터** 거부합니다(12-19 수정, C 시험(모의) 독립 재확인 통과. 실제로는 거부 응답 없이 끝나는 경우가 많으므로 응답이 없으면 상태를 확인). 남은 틈: 신호 직전에 실행된 승인은 이동은 취소되지만 DB의 임무가 열린 채 끝나, 같은 DB로 다시 시작하면 복구 잠금으로 열림 → `recover` 또는 `close_on_site`로 닫아야 함. 또 신호 뒤 소켓에 도착했지만 아직 읽지 않은 TCP 줄은 `c_reply` 없이 연결이 닫힘(D에서는 C 응답 기한 초과로 보임).
+  - A에 목표나 취소를 보낸 요청에 A 결과가 오지 않으면 `a_result`가 `ok=false`, `detail="no_a_result"`, `cause`(`mission_closed`: A 결과 없이 임무가 닫힘, `timeout`: 60 s)로 옵니다.
+  - `stop_ms`는 정지 근거가 마지막으로 갱신된 벽시계 ms입니다(처음 멈춘 시각이 아님, 0이면 근거 없음).
+  - ROS 상태 토픽 `/mission_demo/mission_state`에 `d_link`(`alive`: 서버 스레드 동작, `connected`: D 연결 있음, `errors`: 서버 오류 누계)가 붙습니다. TCP가 꺼져 있으면 `null`입니다. 서버 스레드가 멈추면 노드가 다시 띄웁니다.
+  - `args`를 빼면 빈 인자로 봅니다(`close_on_site`만 `on_site_confirmed`가 없어 거부).
+- **시험 호스트 주의:** 이 PC는 약 35 s마다 3~4 s 멈춰 `state` 간격이 최대 4.0 s까지 벌어졌습니다. `watch` 출력의 간격이 가끔 길어도 C 고장이 아닐 수 있습니다. 시연 PC에서 다시 확인합니다.
+- **`approve` 재전송 주의:** 응답을 이미 받은 `approve`를 같은 `request_id`로 나중에 다시 보내지 않습니다. 기록이 없어진 뒤(256건 초과·C 재시작)에는 새 임무가 승인될 수 있습니다.
+- **보낸 직후 끊기·A 수락 전 취소:** 요청을 보내고 곧바로 끊으면 그 요청은 실행되지 않고 버려질 수 있습니다(다시 접속해 같은 `request_id`로 확인). A가 수락하기 전의 목표를 취소하면 `a_result`가 `ok=false`, `goal_ended_rejected`로 올 수 있습니다(협업요청 C-D1.6 14절 9·10).
+- 기존 ROS 창구(`/mission_demo/*` 서비스와 상태 토픽)는 그대로 있습니다. TCP 구현 뒤에도 남길지는 결정 전입니다(C-D1.6 10절).
 
 ## 5. 자동 스모크 시험
 
@@ -264,5 +356,5 @@ A의 상태 토픽(`success`, `stopped`)만 맞는 것은 통과 조건이 아�
 - 가짜 B는 `state`를 `confirmed_state`에 그대로 복사한다. 2초·6개·70% 시간 창 확정을 검증하지 않는다.
 - 배터리, 적재, 센서, 시간 제한 같은 값은 모의 설정이다. 실물 값으로 쓰지 않는다.
 - 시험 노드는 합성 관측을 `/mission_demo/clock`으로 찍는다. 이 시계가 없는 구성(`demo_clock:=false`)에서는 `mission_smoke.py`가 동작하지 않는다.
-- 간헐 실패(12-18): builder 4회 중 1회, 테스터 15회 중 3회 실패했다. 원인은 제품이 아니라 스크립트·환경이었다. ① 고른 `ROS_DOMAIN_ID`에 남의 ros2 daemon이 있어 시작 검사에서 실패 ② 관찰자가 mock_a의 상태 발행자를 발견하기 전에 `accepted`가 나가 놓침. 12-18에 스크립트를 보완했다(5절 "판정"). 통과 조건은 그대로다.
+- 간헐 실패(12-18): C 자체 시험 4회 중 1회, C 시험(모의) 15회 중 3회 실패했다. 원인은 제품이 아니라 스크립트·환경이었다. ① 고른 `ROS_DOMAIN_ID`에 남의 ros2 daemon이 있어 시작 검사에서 실패 ② 관찰자가 mock_a의 상태 발행자를 발견하기 전에 `accepted`가 나가 놓침. 12-18에 스크립트를 보완했다(5절 "판정"). 통과 조건은 그대로다.
 - 다루지 않는 것: 수령·복귀, 자동 출동, 추종, 도킹·충전, 운영 화면, 재시작 복구, 단절 주입. 이 시험의 통과를 해당 기능이나 T-C 인수 판정으로 적지 않는다.

@@ -1,5 +1,6 @@
 """Virtual clock, B replay and mock A command sink."""
 
+from copy import deepcopy
 import json
 from pathlib import Path
 import sqlite3
@@ -30,11 +31,23 @@ class Rehearsal:
 
     def send(self, event, **updates):
         self.now += 1_000_000
+        if event == 'receive' and 'frame' not in updates:
+            updates['frame'] = self.seen_again()
         args = dict(goal=self.controller.state.goal, session='a1', stamp=self.now,
                     frame=self.frame, ready=True, now=self.now)
         cmd = self.controller.handle(event, **(args | updates))
         if cmd:
             self.commands.append((cmd.kind, cmd.goal))
+
+    def seen_again(self):
+        """Return the same target captured now: a receipt needs a view after the stop."""
+        frame = deepcopy(self.frame)
+        at = SimpleNamespace(sec=self.now // 10**9, nanosec=self.now % 10**9)
+        frame.header.stamp = at
+        for ob in frame.observations:
+            ob.last_seen = at
+            ob.valid_until = SimpleNamespace(sec=at.sec + 1, nanosec=at.nanosec)
+        return frame
 
     def restart(self):
         self.controller.close()
@@ -141,7 +154,7 @@ def test_expiry(run, event):
         run.send('success')
         run.send('stopped')
     run.now += 900_000_000 if event == 'claim' else 10_000_000
-    run.send(event)
+    run.send(event, frame=run.frame)
     run.send('claim')
     assert not run.controller.state.received
     assert len(run.commands) == int(event == 'receive')

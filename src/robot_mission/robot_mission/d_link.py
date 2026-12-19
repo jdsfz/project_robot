@@ -1,0 +1,870 @@
+"""
+TCP link between the D operator console and the C mission node. No ROS imports.
+
+C proposal, not agreed with D (C-D1.6). The user chose TCP for D <-> C (2026-12-18);
+every name, field, code and value here is C's proposal from
+docs/parts/C_임무_운영_통합/협업요청.md C-D1.6 and may change when D answers.
+
+Wire format: one JSON object per line, UTF-8, ending with a newline, at most
+MAX_LINE bytes. Every message carries v (PROTOCOL_VERSION), type and sent_ms (wall
+clock, UTC milliseconds). Unknown fields are ignored.
+
+  C -> D  hello, c_reply, a_result, state, holds, error
+  D -> C  request, ping
+
+Three parts, so that the protocol can be tested without sockets:
+
+- Protocol: parsing, validation, the request_id table (a resent request gets its
+  first answers again, never a second execution) and message building. Pure.
+- d_state(): C's mission_state dict to the D snapshot field names (C-D1.6 5-6).
+- Server: the listening socket and one request connection, in its own thread. It
+  only moves lines: complete lines and connection events go to inbox, messages to
+  send come from outbox. Mission decisions never run on this thread.
+
+No authentication or encryption: listen on 127.0.0.1 unless the test network needs
+otherwise (C-D1.6 11).
+"""
+
+from collections import deque
+import json
+import queue
+import select
+import socket
+import threading
+import time
+
+from .dock_evidence import NO_EVIDENCE, NOT_PROVIDED
+
+# Everything below is C provisional, not agreed with D (C-D1.6).
+PROTOCOL_VERSION = 1
+MAX_LINE = 64 * 1024            # bytes per line, newline excluded
+STATE_PERIOD_SEC = 1.0          # state is also C's heartbeat to D
+IDLE_TIMEOUT_SEC = 5.0          # no line from D for this long closes the connection
+KEEP_REQUESTS = 256             # request_id answers kept for resent requests (memory only)
+SERVER_NAME = 'robot_mission'
+MAX_PENDING_LINES = 100         # lines waiting for the executor; more closes the connection
+REQUESTS_PER_TICK = 5           # lines handled per 0.1 s timer tick, so A supervision keeps
+#                                 its pace whatever D sends
+# request_id, mission_id, hold_id, operator, robot_id from D. The bridge allows A's IDs
+# 256 characters (mission_bridge.MAX_ID_CHARS); C's own mission and hold IDs are shorter.
+MAX_ID_CHARS = 128
+MAX_REASON_CHARS = 512          # args.reason (free text)
+RESTART_PAUSE_SEC = 0.2         # pause after an error in the server loop
+
+# error codes
+BAD_FRAME = 'bad_frame'
+VERSION = 'version'
+UNKNOWN_TYPE = 'unknown_type'
+UNKNOWN_KIND = 'unknown_kind'
+MISSING_FIELD = 'missing_field'
+BUSY = 'busy'
+REQUEST_ID_REUSED = 'request_id_reused'
+OVERLOAD = 'overload'           # more pending lines than MAX_PENDING_LINES: disconnected
+
+# c_reply reasons added by the link itself (besides the bridge's reason codes)
+NOT_IMPLEMENTED_REASON = 'not_implemented'
+MISSION_MISMATCH = 'mission_mismatch'
+SHUTTING_DOWN = 'shutting_down'
+HOLD_MISMATCH = 'hold_mismatch'     # approve named a hold that is not open any more
+# a_result detail when A's answer never came
+NO_A_RESULT = 'no_a_result'
+
+# Request kinds. C runs the first group with the same MissionBridge calls as the
+# /mission_demo services; the second group has no C path yet.
+KINDS = ('approve', 'cancel', 'pickup', 'return_unreceived', 'resume', 'recover',
+         'close_on_site', 'auto_on', 'auto_off')
+NOT_IMPLEMENTED = ('manual_handover', 'dock_retry')
+# Kinds that are not about the open mission: mission_id is not compared (C-D1.2).
+GLOBAL_KINDS = ('approve', 'auto_on', 'auto_off')
+# Kinds whose result A confirms (a_result); the others end with c_reply (C-D1.6 4).
+A_GOAL_KINDS = ('approve', 'resume', 'return_unreceived')   # A accepts the new goal
+A_CANCEL_KINDS = ('cancel',)                                # A ends the canceled goal
+
+# Accepted args per kind; reason is free text for every kind (C-D1.6 3).
+ARGS = {'close_on_site': ('on_site_confirmed', 'reason')}
+
+# C phase (and point) -> D state name (C-D1.6 6).
+_HANDOVER_STATES = {
+    'pending': 'PREPARING', 'sent': 'NAVIGATING', 'moving': 'NAVIGATING',
+    'replacing': 'NAVIGATING', 'await_stop': 'CONFIRMING_STOP',
+}
+_STATES = {
+    'idle': 'IDLE', 'receipt': 'WAITING_FOR_PICKUP', 'operator_wait': 'OPERATOR_WAIT',
+    'halting': 'CANCELING', 'cancelling': 'CANCELING', 'cancelled': 'CANCELED',
+    'completed': 'SUCCEEDED', 'unreceived': 'UNRECEIVED', 'rejected': 'FAILED',
+    'failed': 'FAILED',
+}
+_DELIVERY = {'fixed_handoff': 'fixed', 'follow_target': 'follow'}
+
+
+def wall_ms():
+    """Return the wall clock in UTC milliseconds."""
+    return int(time.time() * 1000)
+
+
+def public_state(phase, point='handover'):
+    """Return the D state name of a C phase; 'UNKNOWN' for a phase C-D1.6 lacks."""
+    if point == 'base' and phase in ('pending', 'sent', 'moving', 'await_stop'):
+        return 'RETURNING'
+    if phase in _HANDOVER_STATES:
+        return _HANDOVER_STATES[phase]
+    return _STATES.get(phase, 'UNKNOWN')
+
+
+def reasons_of(message):
+    """
+    Reason codes from a MissionBridge answer text.
+
+    'refused: a,b phase=x' -> ['a', 'b']; 'active_mission' -> ['active_mission'];
+    'storage_failure: ...' -> ['storage_failure'].
+    """
+    text = message[len('refused:'):] if message.startswith('refused:') else message
+    out = []
+    for part in text.split(','):
+        code = part.strip().split(' ')[0].split(':')[0] if part.strip() else ''
+        if code:
+            out.append(code)
+    return out or ['refused']
+
+
+def change_key(c):
+    """
+    Return what counts as a change of the mission state, as text.
+
+    Time fields (every key ending in _ns) count only as present or not: a stop
+    evidence refreshed every 0.1 s or a moving clock is not a change, so the state
+    goes out on a real change and otherwise once per period.
+    """
+    return json.dumps({k: (bool(v) if k.endswith('_ns') else v) for k, v in c.items()},
+                      sort_keys=True)
+
+
+class WallClock:
+    """
+    ROS time to wall-clock ms through one fixed offset, so one ROS time is one ms.
+
+    The offset is re-anchored only when it drifts more than REANCHOR_MS (a clock jump,
+    or sim time running at another speed). C provisional, not agreed with D (C-D1.6 7).
+    """
+
+    REANCHOR_MS = 1000
+
+    def __init__(self):
+        self.offset_ms = None
+
+    def anchor(self, ros_now_ns, now_ms):
+        offset = now_ms - ros_now_ns // 1_000_000
+        if self.offset_ms is None or abs(offset - self.offset_ms) > self.REANCHOR_MS:
+            self.offset_ms = offset
+        return self.offset_ms
+
+
+def _ms(event_ns, offset_ms):
+    """Wall-clock ms of a ROS-clock event; 0 stays 0 (no event). Approximate in sim."""
+    if not event_ns:
+        return 0
+    return event_ns // 1_000_000 + offset_ms
+
+
+def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
+    """
+    Map C's mission state to the D snapshot fields (C-D1.6 5).
+
+    c is MissionBridge.mission_state() plus env and stop_source. goal_pose(point)
+    returns (x, y, yaw, frame) or None.
+    """
+    sent_ms = wall_ms() if sent_ms is None else sent_ms
+    now = c.get('stamp_ns', 0)
+    if offset_ms is None:
+        offset_ms = sent_ms - now // 1_000_000
+    if ms_of is None:
+        def ms_of(name, event_ns):
+            return _ms(event_ns, offset_ms)
+    has = bool(c.get('mission_id'))
+    phase = c.get('phase', 'idle')
+    point = c.get('point', 'handover')
+    goal = None
+    if has and c.get('goal'):
+        pose = goal_pose(point) if goal_pose else None
+        x, y, yaw, frame = pose if pose else (None, None, None, 'map')
+        goal = {'goal_id': c['goal'], 'x': x, 'y': y, 'yaw': yaw, 'frame': frame}
+    reason = c.get('reason', '')
+    target = c.get('target')
+    return {
+        'ros_now_ns': now,
+        # D snapshot names (mission_link.py snapshot)
+        'mission_id': c.get('mission_id', ''),
+        'state': public_state(phase, point),
+        'auto_mode': bool(c.get('auto_on', False)),
+        'target_key': '/'.join(str(v) for v in target) if target else '',
+        'ppe': 'helmet' if has else None,   # C dispatches for a missing helmet only
+        'delivery_mode': _DELIVERY.get(c.get('delivery'), c.get('delivery')) if has else None,
+        # D reads these as why an approval waits; C has no approval queue yet (C-D1.2 #14),
+        # so they stay empty. The mission's own replace/stop/lock reason is 'reason'.
+        'hold_reason': '',
+        'hold_reasons': [],
+        'assigned_robot': None,     # C has no robot IDs (C-D1.2 #16)
+        'candidates': None,
+        'goal': goal,
+        # C additions
+        'phase': phase, 'point': point if has else '',
+        'recovering': bool(c.get('recovering', False)), 'reason': reason,
+        'goal_seq': c.get('goal_seq', 0), 'dispatch_mode': c.get('mode', ''),
+        'observation_id': c.get('observation_id', ''),
+        'a_result': c.get('a_result', ''),
+        # Wall-clock ms of A's last goal result (0: none yet).
+        'a_result_ms': ms_of('a_result', c.get('a_result_ns', 0)),
+        # Wall-clock ms of the LATEST refresh of the stop evidence (C's stop_ns), not
+        # the first moment the robot stopped: it grows while the evidence is renewed
+        # (mock A about every 0.1 s, C's /odom judgement outside mock). 0: no evidence.
+        'stop_ms': ms_of('stop', c.get('stop_ns', 0)),
+        'stop_source': c.get('stop_source', ''),
+        'cancel_sent': bool(c.get('cancel_sent', False)),
+        'received': bool(c.get('received', False)),
+        'unreceived': bool(c.get('unreceived', False)),
+        # [C proposal], not agreed with D: helmet seen after the receipt ('', 'unknown',
+        # 'worn', 'not_worn'); 'ppe' above keeps D's meaning. a_session_changed: A
+        # restarted during this mission.
+        'ppe_recheck': c.get('ppe_recheck', ''),
+        'ppe_recheck_ms': ms_of('ppe_recheck', c.get('ppe_recheck_ns', 0)),
+        'a_session_changed': bool(c.get('a_session_changed', False)),
+        # [C proposal], not agreed with A or D: three separate dock judgements, see
+        # dock_evidence. Simulated charging only; contact is not provided by A.
+        'dock_arrival': c.get('dock_arrival', NO_EVIDENCE),
+        'dock_contact': c.get('dock_contact', NOT_PROVIDED),
+        'dock_charging': c.get('dock_charging', NO_EVIDENCE),
+        'closed_on_site': bool(c.get('closed_on_site', False)),
+        'a_ready': bool(c.get('a_ready', False)), 'a_session': c.get('a_session', ''),
+        'storage_alarm': c.get('storage_alarm', ''),
+        # Why auto mode is off ('default_off', 'operator_off', 'restart', 'source_lost'...),
+        # and why it waits while on ([C proposal], not agreed with D).
+        'auto_off_reasons': c.get('auto_off_reasons', []),
+        'auto_hold_reasons': c.get('auto_hold_reasons', []),
+        'env': c.get('env', ''),
+    }
+
+
+def hold_item(hold, since_ms):
+    """
+    Map a MissionBridge hold to the item fields of D's mock (mission_link.py holds).
+
+    [C proposal], not agreed with D. mission_id is empty: C gives an ID only when the
+    approval opens the mission. since is wall-clock seconds, as in D's mock.
+    """
+    return {'hold_id': hold['hold_id'], 'mission_id': '',
+            'target_key': '/'.join(str(v) for v in hold['target']), 'ppe': 'helmet',
+            'reason': hold['reason'], 'reason_text': '자동 출동 꺼짐, 운영자 승인 대기',
+            'candidates': None, 'robot_id': None, 'since': since_ms / 1000,
+            'source': SERVER_NAME}
+
+
+class Protocol:
+    """Line parsing, validation, the request_id table and message building. Pure."""
+
+    def __init__(self, *, env, run_id, clock_ms=wall_ms, keep=KEEP_REQUESTS):
+        self.env, self.run_id, self.clock_ms, self.keep = env, run_id, clock_ms, keep
+        # request_id -> {'key', 'c_reply', 'a_result'}; insertion order = age
+        self.requests = {}
+
+    # ---------------------------------------------------------- building
+    def message(self, type_, **fields):
+        return {'v': PROTOCOL_VERSION, 'type': type_, 'sent_ms': self.clock_ms(), **fields}
+
+    def hello(self):
+        return self.message('hello', server=SERVER_NAME, env=self.env, run_id=self.run_id,
+                            note='C proposal, not agreed with D (C-D1.6)')
+
+    def error(self, code, detail, request_id=None):
+        fields = {'code': code, 'detail': detail}
+        if request_id is not None:
+            fields['request_id'] = request_id
+        return self.message('error', **fields)
+
+    def holds(self, items=()):
+        return self.message('holds', items=list(items), implemented=True)
+
+    def state(self, snapshot):
+        return self.message('state', **snapshot)
+
+    @staticmethod
+    def encode(msg):
+        return (json.dumps(msg, separators=(',', ':'), ensure_ascii=False) + '\n').encode()
+
+    # ----------------------------------------------------------- parsing
+    def parse(self, line):
+        """
+        Check one received line (bytes, newline stripped).
+
+        Return (message, None) for a valid request or ping, else (None, error message).
+        """
+        if len(line) > MAX_LINE:
+            return None, self.error(BAD_FRAME, f'line longer than {MAX_LINE} bytes')
+        try:
+            msg = json.loads(line.decode('utf-8'))
+        except (UnicodeDecodeError, ValueError, RecursionError):
+            return None, self.error(BAD_FRAME, 'not a UTF-8 JSON line')
+        if not isinstance(msg, dict):
+            return None, self.error(BAD_FRAME, 'not a JSON object')
+        rid = msg.get('request_id')
+        rid = rid if isinstance(rid, str) and len(rid) <= MAX_ID_CHARS else None
+        for name in ('v', 'type'):
+            if name not in msg:
+                return None, self.error(MISSING_FIELD, f'{name} missing', rid)
+        if msg['v'] != PROTOCOL_VERSION or type(msg['v']) is not int:
+            return None, self.error(VERSION, f'v {msg["v"]!r} is not {PROTOCOL_VERSION}', rid)
+        if msg['type'] == 'ping':
+            return msg, None
+        if msg['type'] != 'request':
+            return None, self.error(UNKNOWN_TYPE, f'type {msg["type"]!r} is not accepted '
+                                                  'from D (request, ping)', rid)
+        for name in ('request_id', 'kind'):
+            if not isinstance(msg.get(name), str) or not msg[name]:
+                return None, self.error(MISSING_FIELD, f'{name} must be a non-empty string',
+                                        rid)
+        if msg['kind'] not in KINDS + NOT_IMPLEMENTED:
+            return None, self.error(UNKNOWN_KIND, f'kind {msg["kind"]!r}', rid)
+        if len(msg['request_id']) > MAX_ID_CHARS:
+            return None, self.error(MISSING_FIELD, f'request_id longer than {MAX_ID_CHARS} '
+                                                   'characters')
+        for name in ('mission_id', 'hold_id', 'operator', 'robot_id'):
+            if msg.get(name) is not None and not isinstance(msg[name], str):
+                return None, self.error(MISSING_FIELD, f'{name} must be a string or null',
+                                        rid)
+            if len(msg.get(name) or '') > MAX_ID_CHARS:
+                return None, self.error(MISSING_FIELD, f'{name} longer than {MAX_ID_CHARS} '
+                                                       'characters', rid)
+        args = msg.get('args')
+        if args is not None and not isinstance(args, dict):
+            return None, self.error(MISSING_FIELD, 'args must be an object', rid)
+        allowed = ARGS.get(msg['kind'], ('reason',))
+        unknown = sorted(set(args or {}) - set(allowed))
+        if unknown:
+            # Refused, not ignored: a misspelt confirmation must never pass.
+            return None, self.error(MISSING_FIELD, f'args {unknown} not accepted for '
+                                                   f'{msg["kind"]} (accepted: {list(allowed)})',
+                                    rid)
+        reason = (args or {}).get('reason')
+        if reason is not None and (not isinstance(reason, str)
+                                   or len(reason) > MAX_REASON_CHARS):
+            return None, self.error(MISSING_FIELD, 'args.reason must be text of at most '
+                                                   f'{MAX_REASON_CHARS} characters', rid)
+        if msg['kind'] == 'close_on_site' and not isinstance(
+                (args or {}).get('on_site_confirmed'), bool):
+            return None, self.error(MISSING_FIELD, 'close_on_site needs args.'
+                                                   'on_site_confirmed true or false', rid)
+        return msg, None
+
+    # ------------------------------------------------------ request table
+    @staticmethod
+    def key(msg):
+        """Return what makes two requests with one request_id the same request."""
+        return json.dumps([msg['kind'], msg.get('mission_id') or '', msg.get('hold_id') or '',
+                           msg.get('robot_id') or '', msg.get('args') or {}],
+                          sort_keys=True)
+
+    def seen(self, msg):
+        """
+        Return None for a new request_id, else the messages to send for a resend.
+
+        A resend gets the first c_reply (and a_result, if any) again. Another request
+        under a used request_id gets error request_id_reused.
+        """
+        entry = self.requests.get(msg['request_id'])
+        if entry is None:
+            return None
+        if entry['key'] != self.key(msg):
+            return [self.error(REQUEST_ID_REUSED, 'request_id already used for another '
+                                                  'request', msg['request_id'])]
+        return [m for m in (entry['c_reply'], entry['a_result']) if m is not None]
+
+    def reply(self, msg, accepted, reasons, mission_id, detail=''):
+        """Record and return the c_reply of a new request."""
+        reasons = [] if accepted else list(reasons)
+        out = self.message('c_reply', request_id=msg['request_id'], kind=msg['kind'],
+                           accepted=bool(accepted), reasons=reasons,
+                           reason=','.join(reasons), mission_id=mission_id or '',
+                           detail=detail)
+        self.requests[msg['request_id']] = {'key': self.key(msg), 'c_reply': out,
+                                            'a_result': None}
+        while len(self.requests) > self.keep:
+            self.requests.pop(next(iter(self.requests)))
+        return out
+
+    def a_result(self, request_id, ok, detail, goal_id=''):
+        """Record and return the a_result of an accepted request (once)."""
+        entry = self.requests.get(request_id)
+        out = self.message('a_result', request_id=request_id, ok=bool(ok), detail=detail,
+                           goal_id=goal_id)
+        if entry is not None:
+            if entry['a_result'] is not None:
+                return None
+            entry['a_result'] = out
+        return out
+
+
+class Server:
+    """
+    Listening socket and the single request connection, served by one thread.
+
+    The thread only frames lines and never calls the owner. Events for the owner (the
+    ROS executor thread) go to the deque inbox, oldest first:
+    ('connected', cid), ('line', cid, bytes), ('oversize', cid), ('closed', cid, why),
+    ('log', None, level, text). Lines waiting there are capped at MAX_PENDING_LINES:
+    beyond that the connection gets error overload and is closed, so a flooding
+    console costs neither memory nor executor time. send(cid, message) queues a
+    message for that connection; a message for a closed connection is dropped.
+    error(code, detail) builds an error message when it is sent, so its sent_ms is
+    the sending time.
+    """
+
+    POLL_SEC = 0.05
+
+    def __init__(self, host, port, *, encode, error, idle_timeout=IDLE_TIMEOUT_SEC,
+                 max_pending=MAX_PENDING_LINES):
+        """Bind and listen now; raise OSError if the address cannot be used."""
+        self.encode, self.error = encode, error
+        self.idle_timeout, self.max_pending = idle_timeout, max_pending
+        self.listener = socket.create_server((host, port))
+        self.listener.setblocking(False)
+        self.address = self.listener.getsockname()[:2]
+        # deque: append and popleft are atomic, and the owner may peek at inbox[0].
+        self.inbox, self.outbox = deque(), queue.Queue()
+        self.client, self.cid, self._next = None, 0, 0
+        self._buffer, self._dropping, self._last_rx = b'', False, 0.0
+        self._out = b''      # bytes queued for the client, sent without blocking
+        self.max_out = 4 * 1024 * 1024
+        self.errors = 0      # errors caught in the server loop since start
+        self._stop = threading.Event()
+        self.thread = None
+        self.start()
+
+    @property
+    def alive(self):
+        return self.thread is not None and self.thread.is_alive()
+
+    @property
+    def connected(self):
+        return self.client is not None
+
+    def _waiting(self, cid):
+        """Lines of connection cid not yet taken by the owner."""
+        # list(deque) runs in C without releasing the GIL, so the owner's popleft
+        # cannot interleave with this copy.
+        return sum(1 for event in list(self.inbox) if event[0] == 'line' and event[1] == cid)
+
+    def live(self, cid):
+        """Whether connection cid is the open one."""
+        return self.client is not None and self.cid == cid
+
+    def start(self):
+        """Start (or restart) the server thread on the same listening socket."""
+        if self.alive or self._stop.is_set():
+            return False
+        self.thread = threading.Thread(target=self._run, name='d_link', daemon=True)
+        self.thread.start()
+        return True
+
+    def log(self, level, text):
+        """Hand a log line to the owner; this thread never calls a logger."""
+        self.inbox.append(('log', None, level, text))
+
+    def send(self, cid, msg):
+        """Queue a message for connection cid; dropped if that connection is gone."""
+        self.outbox.put((cid, msg))
+
+    def close(self, timeout=0.3, flush_sec=0.0):
+        """
+        Stop the thread and close every socket within about timeout + flush_sec.
+
+        With flush_sec, messages already queued (shutting_down answers) are sent first
+        for at most that long, without blocking.
+        """
+        self._stop.set()
+        if self.thread is not None:
+            self.thread.join(timeout)
+        if flush_sec > 0 and self.client is not None and not self.alive:
+            self._flush()
+            end = time.monotonic() + flush_sec
+            while self.client is not None and self._out and time.monotonic() < end:
+                try:
+                    select.select([], [self.client], [], max(0.0, end - time.monotonic()))
+                except (OSError, ValueError):
+                    break
+                self._write()
+        self._close_client('server closing', report=False)
+        try:
+            self.listener.close()
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------ thread
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                self._once()
+            except Exception as error:  # noqa: B902 - keep serving, report, slow down
+                self.errors += 1
+                self.log('error', f'D link: server loop error #{self.errors}: {error!r}')
+                self._stop.wait(RESTART_PAUSE_SEC)
+
+    def _once(self):
+        self._flush()
+        watch = [self.listener] + ([self.client] if self.client else [])
+        writing = [self.client] if self.client is not None and self._out else []
+        try:
+            readable, writable, _ = select.select(watch, writing, [], self.POLL_SEC)
+        except (OSError, ValueError) as error:
+            self.errors += 1
+            self.log('error', f'D link: select failed: {error!r}')
+            self._stop.wait(RESTART_PAUSE_SEC)   # a repeating error must not spin
+            return
+        if self.listener in readable:
+            self._accept()
+        if self.client is not None and self.client in readable:
+            self._receive()
+        if self.client is not None and self.client in writable:
+            self._write()
+        if (self.client is not None
+                and time.monotonic() - self._last_rx > self.idle_timeout):
+            self._close_client(f'nothing received for {self.idle_timeout} s')
+
+    def _say(self, conn, code, detail):
+        """Send one error line without blocking (best effort)."""
+        try:
+            conn.send(self.encode(self.error(code, detail)))
+        except OSError:
+            pass
+
+    def _accept(self):
+        try:
+            conn, peer = self.listener.accept()
+        except OSError:
+            return
+        if self.client is not None:
+            conn.setblocking(False)
+            self._say(conn, BUSY, 'another console holds the request connection')
+            conn.close()
+            self.log('warn', f'D link: second connection from {peer} refused (busy)')
+            return
+        conn.setblocking(False)
+        self._next += 1
+        self.client, self.cid = conn, self._next
+        self._buffer, self._dropping, self._last_rx = b'', False, time.monotonic()
+        self._out = b''
+        self.log('info', f'D link: console connected from {peer[0]}:{peer[1]} '
+                         f'connection={self.cid}')
+        self.inbox.append(('connected', self.cid))
+
+    def _receive(self):
+        try:
+            data = self.client.recv(65536)
+        except BlockingIOError:
+            return
+        except OSError as error:
+            self._close_client(f'receive failed: {error}')
+            return
+        if not data:
+            self._close_client('closed by the console')
+            return
+        self._last_rx = time.monotonic()
+        self._buffer += data
+        while self.client is not None:
+            end = self._buffer.find(b'\n')
+            if end < 0:
+                if len(self._buffer) > MAX_LINE:
+                    if not self._dropping:
+                        self.inbox.append(('oversize', self.cid))
+                    self._dropping, self._buffer = True, b''
+                return
+            line, self._buffer = self._buffer[:end], self._buffer[end + 1:]
+            if self._dropping:       # the tail of an oversize line
+                self._dropping = False
+                continue
+            line = line.rstrip(b'\r')
+            if len(line) > MAX_LINE:
+                self.inbox.append(('oversize', self.cid))
+            elif line.strip():
+                if self._waiting(self.cid) >= self.max_pending:
+                    self._say(self.client, OVERLOAD, f'more than {self.max_pending} lines '
+                                                     'waiting; connection closed')
+                    self._close_client(f'overload: more than {self.max_pending} lines '
+                                       'waiting')
+                    return
+                self.inbox.append(('line', self.cid, line))
+
+    def _flush(self):
+        while True:
+            try:
+                cid, msg = self.outbox.get_nowait()
+            except queue.Empty:
+                return
+            if self.client is None or cid != self.cid:
+                continue
+            self._out += self.encode(msg)
+            if len(self._out) > self.max_out:
+                # A console that stops reading must not grow memory without bound.
+                self._close_client(f'console not reading ({len(self._out)} bytes queued)')
+                return
+
+    def _write(self):
+        try:
+            sent = self.client.send(self._out)
+        except BlockingIOError:
+            return
+        except OSError as error:
+            self._close_client(f'send failed: {error}')
+            return
+        self._out = self._out[sent:]
+
+    def _close_client(self, why, report=True):
+        if self.client is None:
+            return
+        try:
+            self.client.close()
+        except OSError:
+            pass
+        cid, self.client, self._out = self.cid, None, b''
+        self._buffer, self._dropping = b'', False
+        if report:
+            self.log('info', f'D link: connection={cid} closed ({why})')
+            self.inbox.append(('closed', cid, why))
+
+
+class Console:
+    """
+    The D link's work on the ROS executor thread: requests, a_result and state.
+
+    bridge is the MissionBridge. Requests run through its operator calls, the same
+    ones the /mission_demo services use, so both paths share one decision. snapshot()
+    returns the mission_state dict (with env and stop_source); goal_pose(point)
+    returns (x, y, yaw, frame) or None. send(cid, message) hands a message to the
+    server.
+    """
+
+    WATCH_SEC = 60.0     # an a_result not seen by then is no longer awaited
+    A_EVENTS = ('accepted', 'rejected', 'success', 'aborted', 'canceled')
+
+    def __init__(self, bridge, protocol, send, *, snapshot, goal_pose=None, log=None,
+                 clock=time.monotonic):
+        self.bridge, self.protocol, self.send = bridge, protocol, send
+        self.snapshot, self.goal_pose = snapshot, goal_pose
+        self.log = log or (lambda level, text: None)
+        self.clock = clock
+        self.cid = None
+        self.shutting_down = False   # set by the owner before its shutdown cleanup
+        self.watches = {}    # request_id -> (what, goal_id, mission_id, seq, since)
+        self._sent_state, self._state_at = None, None
+        self._sent_holds, self._holds_at = None, None
+        self.wall = WallClock()
+        self._fixed = {}     # field -> (event ns, ms): one event keeps its first ms
+
+    def _event_ms(self, name, event_ns, offset_ms):
+        """Wall ms of a past event, converted once: a later re-anchor does not move it."""
+        if not event_ns:
+            return 0
+        known = self._fixed.get(name)
+        if known is None or known[0] != event_ns:
+            known = self._fixed[name] = (event_ns, _ms(event_ns, offset_ms))
+        return known[1]
+
+    def drain(self, inbox, now, mono, after_line=None, max_lines=REQUESTS_PER_TICK,
+              live=None):
+        """
+        Handle what the server queued, oldest first, at most max_lines lines per call.
+
+        Other events (connect, close, log) are cheap and handled as they come; a line
+        beyond the limit waits for the next call. after_line() runs after each line
+        (the node sends the moves the request produced). live(cid) tells whether a
+        connection is still open: a line of a closed one (cut off for overload, or
+        gone) is dropped unrun and does not count.
+        """
+        lines = 0
+        while inbox:
+            event = inbox[0]
+            if event[0] == 'line':
+                if live is not None and not live(event[1]):
+                    inbox.popleft()
+                    continue
+                if lines >= max_lines:
+                    break
+                lines += 1
+            inbox.popleft()
+            self.on_event(event, now, mono)
+            if event[0] == 'line' and after_line is not None:
+                after_line()
+        return lines
+
+    # --------------------------------------------------------- server events
+    def on_event(self, event, now, mono):
+        kind, cid = event[0], event[1]
+        if kind == 'log':
+            self.log(event[2], event[3])
+        elif kind == 'connected':
+            self.cid = cid
+            self._send(self.protocol.hello())
+            self.publish_state(now, mono, force=True)
+        elif kind == 'closed':
+            if cid == self.cid:
+                self.cid = None
+        elif cid != self.cid:
+            return
+        elif kind == 'oversize':
+            self._send(self.protocol.error(BAD_FRAME, f'line longer than {MAX_LINE} bytes'))
+        elif kind == 'line':
+            for msg in self.on_line(event[2], now, mono):
+                self._send(msg)
+
+    def _send(self, msg):
+        if self.cid is not None and msg is not None:
+            self.send(self.cid, msg)
+
+    # --------------------------------------------------------------- requests
+    def on_line(self, line, now, mono):
+        """Return the messages that answer one received line."""
+        msg, error = self.protocol.parse(line)
+        if error is not None:
+            return [error]
+        if msg['type'] == 'ping':
+            return []
+        again = self.protocol.seen(msg)
+        if again is not None:
+            return again
+        return [self._run(msg, now, mono)]
+
+    def _run(self, msg, now, mono):
+        kind, rid = msg['kind'], msg['request_id']
+        operator = msg.get('operator') or None
+        if self.shutting_down:
+            # Never a false accept: nothing runs once the node is shutting down.
+            reply = self.protocol.reply(msg, False, [SHUTTING_DOWN], '',
+                                        'C mission node is shutting down')
+            self._audit(msg, reply, now)
+            return reply
+        if kind in NOT_IMPLEMENTED:
+            reply = self.protocol.reply(msg, False, [NOT_IMPLEMENTED_REASON], '',
+                                        f'{kind} has no C path yet')
+            self._audit(msg, reply, now)
+            return reply
+        current = self.snapshot(now, mono)
+        mid = current.get('mission_id', '') if current.get('open') else ''
+        if kind not in GLOBAL_KINDS and (msg.get('mission_id') or '') != mid:
+            reply = self.protocol.reply(
+                msg, False, [MISSION_MISMATCH], mid,
+                f'request for mission {msg.get("mission_id") or "(none)"!r}, open mission '
+                f'{mid or "(none)"!r}')
+            self._audit(msg, reply, now)
+            return reply
+        if kind == 'approve' and msg.get('hold_id') and not self.bridge.hold_known(
+                msg['hold_id'], now, mono):
+            # The operator approved a target that is not the waiting one any more.
+            reply = self.protocol.reply(msg, False, [HOLD_MISMATCH], mid,
+                                        f'hold {msg["hold_id"]!r} is not open')
+            self._audit(msg, reply, now)
+            return reply
+        seq = self.bridge.last_event_seq()
+        ok, detail = self._call(kind, msg, now, mono, rid, operator)
+        after = self.snapshot(now, mono)
+        mission = after.get('mission_id', '')
+        reply = self.protocol.reply(msg, ok, reasons_of(detail), mission, detail)
+        self._audit(msg, reply, now)
+        # Watch the exact goal, so a late result of an earlier goal is not credited.
+        if ok and kind in A_GOAL_KINDS and after.get('goal'):
+            self.watches[rid] = ('goal', after['goal'], mission, seq, self.clock())
+        elif (ok and kind in A_CANCEL_KINDS and detail in ('requested', 'repeated')
+              and current.get('goal')):
+            self.watches[rid] = ('cancel', current['goal'], mid, seq, self.clock())
+        return reply
+
+    def _call(self, kind, msg, now, mono, rid, operator):
+        who = {'request_id': rid, 'operator': operator}
+        b = self.bridge
+        if kind == 'approve':
+            return b.approve(now, mono, **who)
+        if kind == 'cancel':
+            return b.cancel(now, mono, **who)
+        if kind == 'pickup':
+            return b.receive(now, mono, **who)
+        if kind == 'return_unreceived':
+            return b.return_unreceived(now, mono, **who)
+        if kind == 'resume':
+            return b.resume(now, mono, **who)
+        if kind == 'recover':
+            return b.recover(now, mono, **who)
+        if kind == 'auto_on':
+            return b.auto_on(now, mono, **who)
+        if kind == 'auto_off':
+            return b.auto_off(now, mono, **who)
+        args = msg.get('args') or {}
+        # args.on_site_confirmed (C-D1.6 4); parse already required a bool.
+        confirmed = args.get('on_site_confirmed') is True
+        return b.close_on_site(confirmed, now, mono, **who)
+
+    def _audit(self, msg, reply, now):
+        self.bridge.audit(now, msg['request_id'], {
+            'kind': msg['kind'], 'operator': msg.get('operator') or '',
+            'mission_id': msg.get('mission_id') or '', 'hold_id': msg.get('hold_id') or '',
+            'robot_id': msg.get('robot_id'), 'accepted': reply['accepted'],
+            'reasons': reply['reasons'], 'note': 'D TCP request, C-D1.6 C proposal'})
+
+    # ---------------------------------------------------------- a_result, state
+    def step(self, now, mono):
+        """Send due a_result messages and the periodic or changed state."""
+        self._check_watches(now, mono)
+        self.publish_state(now, mono)
+
+    def _check_watches(self, now, mono):
+        if not self.watches:
+            return
+        start = min(w[3] for w in self.watches.values())
+        events = [e for e in self.bridge.events_since(start) if e[1] in self.A_EVENTS]
+        current = None
+        for rid, (what, goal, mid, seq, since) in list(self.watches.items()):
+            found = next((e for e in events if e[0] > seq and e[3] == goal
+                          and (e[1] in ('accepted', 'rejected') if what == 'goal'
+                               else e[1] != 'accepted')), None)
+            if found is None:
+                # D must not wait forever: say so when the mission closed without A's
+                # answer (close_on_site, recover...) or after WATCH_SEC.
+                if current is None:
+                    current = self.snapshot(now, mono)
+                closed = not current.get('open') or current.get('mission_id') != mid
+                late = self.clock() - since > self.WATCH_SEC
+                if closed or late:
+                    del self.watches[rid]
+                    cause = 'mission_closed' if closed else 'timeout'
+                    out = self.protocol.a_result(rid, False, NO_A_RESULT, goal)
+                    if out is not None:
+                        out['cause'] = cause
+                    self._send(out)
+                continue
+            del self.watches[rid]
+            event = found[1]
+            if what == 'goal':
+                ok, detail = event == 'accepted', f'goal_{event}'
+            else:
+                ok = event == 'canceled'
+                detail = 'cancel_accepted' if ok else f'goal_ended_{event}'
+            self._send(self.protocol.a_result(rid, ok, detail, goal))
+
+    def publish_state(self, now, mono, force=False):
+        """Send state and holds, each on a real change and otherwise once per period."""
+        t = self.clock()
+        c = self.snapshot(now, mono)
+        key = change_key(c)
+        if (force or key != self._sent_state or self._state_at is None
+                or t - self._state_at >= STATE_PERIOD_SEC):
+            self._sent_state, self._state_at = key, t
+            sent = wall_ms()
+            offset = self.wall.anchor(c.get('stamp_ns', 0), sent)
+            self._send(self.protocol.state(d_state(
+                c, goal_pose=self.goal_pose, sent_ms=sent, offset_ms=offset,
+                ms_of=lambda name, ns: self._event_ms(name, ns, offset))))
+        items = self.bridge.holds(now, mono)
+        offset = self.wall.anchor(c.get('stamp_ns', 0), wall_ms()) if items else 0
+        holds = self.protocol.holds(
+            hold_item(h, self._event_ms('hold', h['since_ns'], offset)) for h in items)
+        key = json.dumps(holds['items'], sort_keys=True)
+        if (force or key != self._sent_holds or self._holds_at is None
+                or t - self._holds_at >= STATE_PERIOD_SEC):
+            self._sent_holds, self._holds_at = key, t
+            self._send(holds)
