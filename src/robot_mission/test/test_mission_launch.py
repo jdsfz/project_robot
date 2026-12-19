@@ -274,7 +274,7 @@ def test_no_env_switches_auto_mode_on():
 # ---- A's charging position, display only (copied from A, 미합의, C-A6) ----
 
 def test_gazebo_dock_values_copy_a_battery_yaml():
-    # Fails on purpose when A's file changes (origin/main has 0.20): copy the new value.
+    # Fails on purpose when A's file changes: copy the new value.
     path = PKG.parent / 'raspbot_bringup' / 'config' / 'battery.yaml'
     if not path.exists():
         pytest.skip('A package source is not next to this one')

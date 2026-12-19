@@ -252,3 +252,36 @@ def test_ros_message_confirmation_gate(confirmed, expected):
     reasons = unmet(found, ('cam', 's1', 7), Inputs(), Settings(), now=now,
                     freshness_ns=1, auto=False)
     assert ('confirmed_state' not in reasons) is expected
+
+
+def test_reader_log_keeps_its_lines_but_none_from_b(monkeypatch):
+    """B's strings cannot add a line; the report itself stays one line per target."""
+    pytest.importorskip('rclpy')
+    pytest.importorskip('project_robot_interfaces.msg')
+    from robot_mission import observation_intake as oi
+    from robot_mission.observation_reader import ObservationReader
+    logs = []
+    logger = SimpleNamespace(info=logs.append, warning=logs.append)
+    node = ObservationReader.__new__(ObservationReader)      # no ROS graph needed
+    case = next(c for c in CASES if c['name'] == 'valid' or 'valid' in c['expected'])
+    now = SimpleNamespace(nanoseconds=to_ns(case['now']))
+    monkeypatch.setattr(ObservationReader, 'get_logger', lambda self: logger)
+    monkeypatch.setattr(ObservationReader, 'get_clock',
+                        lambda self: SimpleNamespace(now=lambda: now))
+    node.silence = oi.SilenceMonitor(1)
+    node.max_future_ns, node.log_every_frame = 200_000_000, True
+    node.start_mono, node.nothing_reported, node.last_summary = 0, False, {}
+    frame = to_msg(case['frame'])
+    frame.camera_id += '\n[ERROR] cam'
+    frame.session_id += '\r\x1b[2K[ERROR] ses'
+    node.on_frame(frame)
+    lines = logs[-1].split('\n')
+    assert len(lines) == 1 + len(frame.observations) > 1
+    assert lines[0].startswith('source=') and all(x.startswith('  ') for x in lines[1:])
+    assert all(x.isprintable() and '\\n[ERROR] cam' in x for x in lines)
+    assert '\\r\\x1b[2K[ERROR] ses' in lines[0]
+    node.on_silence_timer()
+    assert 'no_message_for' in logs[-1]
+    node.on_frame(frame)                                     # resumed after silence
+    assert any('event=source_resumed' in x for x in logs)
+    assert all(x.isprintable() for text in logs for x in text.split('\n'))

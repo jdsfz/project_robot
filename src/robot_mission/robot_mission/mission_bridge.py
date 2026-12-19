@@ -86,6 +86,22 @@ class SimConfig:
     auto_cooldown_ns: int = SIM_ONLY_AUTO_COOLDOWN_NS
 
 
+def one_line(text):
+    """
+    Return text with every non-printable character escaped, so it logs as one line.
+
+    Same rule as the ID checks (str.isprintable): line breaks, terminal escapes, NUL and
+    text-direction marks become escape codes; letters of any script and spaces stay. A
+    backslash is doubled, so a typed backslash-n differs from an escaped line break.
+    Apply it once per line.
+    """
+    text = str(text)
+    if text.isprintable() and '\\' not in text:
+        return text
+    return ''.join(c if c.isprintable() and c != '\\'
+                   else c.encode('unicode_escape').decode('ascii') for c in text)
+
+
 def parse_status(text):
     """Return (event, session, goal, stamp_ns), or None for anything malformed."""
     try:
@@ -131,7 +147,9 @@ class MissionBridge:
         shown and recorded, never used to decide.
         """
         self.config = config
-        self.publish, self.log, self.command_ready = publish, log, command_ready
+        self.publish, self.command_ready = publish, command_ready
+        # Every line may hold IDs from B, A or the operator: none can forge a second line.
+        self.log = lambda level, text: log(level, one_line(text))
         self.robot_inputs = robot_inputs
         self.on_close = on_close
         self.robot_moving = robot_moving

@@ -70,7 +70,7 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from robot_mission import a_link, d_link, dock_evidence
-from robot_mission.mission_bridge import MissionBridge, SimConfig
+from robot_mission.mission_bridge import MissionBridge, one_line, SimConfig
 from robot_mission.observation_reader import OBSERVATION_QOS
 from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
@@ -185,7 +185,7 @@ class MissionNode(Node):
         problems = type_problems + problems
         if problems:
             for reason in problems:
-                self.get_logger().error(f'start refused: {reason}')
+                self.log('error', f'start refused: {reason}')
             raise StartRefused('; '.join(problems))
 
         self.env, self.link, self.events = env, None, deque()
@@ -194,13 +194,14 @@ class MissionNode(Node):
         # True from the moment a stop signal arrives; main() connects the Stopper.
         self.stop_requested = lambda: False
         if env == 'mock':
-            self.get_logger().info(
+            self.log(
+                'info',
                 f'SIMULATION ONLY, mock A, no motion. env=mock db_path={db_path} '
                 f'demo_approve_once={once} settings={asdict(config)} '
                 'signals: publish /mission_demo/command, subscribe /mission_demo/status')
             self.pub = self.create_publisher(String, '/mission_demo/command', 10)
             self.bridge = MissionBridge(
-                db_path, publish=self.publish_command, log=self.log,
+                db_path, publish=self.publish_command, log=self._write_log,
                 command_ready=lambda: self.pub.get_subscription_count() > 0,
                 config=config, demo_approve_once=once, auto_allowed=self._auto_allowed)
             self.create_subscription(String, '/mission_demo/status', self.on_status, 50)
@@ -209,12 +210,13 @@ class MissionNode(Node):
             config = replace(config, heartbeat_freshness_ns=int(
                 a['status_timeout_sec'] * NS_PER_SEC))
             self._start_a(a, points, config)
-            self.get_logger().warning(PROVISIONAL_NOTE.format(
+            self.log('warn', PROVISIONAL_NOTE.format(
                 odom=a['odom_topic'], cancel_all=a['cancel_all_on_unknown_goal'], **{
                     k: a[k] for k in ('stop_speed_mps', 'stop_turn_radps', 'stop_hold_sec',
                                       'status_timeout_sec')}))
             shown = {k: v for k, v in asdict(config).items() if k not in FROM_A}
-            self.get_logger().info(
+            self.log(
+                'info',
                 f'env={env} db_path={db_path} settings={shown} '
                 f'battery and sensors_ok from {a["robot_status_topic"]} (RobotStatus), '
                 f'not sim_*. points={points} stop: speed {a["stop_speed_mps"]} m/s, '
@@ -225,7 +227,7 @@ class MissionNode(Node):
                 f'(RobotStatus) and {a["odom_topic"]} (Odometry). '
                 'No velocity or e-stop output.')
             self.bridge = MissionBridge(
-                db_path, publish=self.publish_command, log=self.log,
+                db_path, publish=self.publish_command, log=self._write_log,
                 command_ready=self.nav.server_is_ready, config=config,
                 robot_inputs=self.link.readiness, on_close=self._closed_on_site,
                 robot_moving=self.robot_moving, auto_allowed=self._auto_allowed,
@@ -262,7 +264,7 @@ class MissionNode(Node):
                                           error=protocol.error)
         except OSError as error:
             reason = f'd_tcp {tcp["host"]}:{tcp["port"]} cannot be opened: {error}'
-            self.get_logger().error(f'start refused: {reason}')
+            self.log('error', f'start refused: {reason}')
             self.bridge.close()
             raise StartRefused(reason) from error
 
@@ -274,7 +276,8 @@ class MissionNode(Node):
             self.bridge, protocol, self.d_server.send, snapshot=self._state_data,
             goal_pose=goal_pose, log=self.log)
         host, port = self.d_server.address
-        self.get_logger().warning(
+        self.log(
+            'warn',
             f'D console TCP link listening on {host}:{port}: line JSON v'
             f'{d_link.PROTOCOL_VERSION}, C proposal, not agreed with D (C-D1.6); '
             'no authentication, no encryption')
@@ -348,6 +351,11 @@ class MissionNode(Node):
         return self.get_clock().now().nanoseconds
 
     def log(self, level, text):
+        """Log one line, whatever an ID, a path or an error text in it contains."""
+        self._write_log(level, one_line(text))
+
+    def _write_log(self, level, text):
+        """Log text that is escaped already (the bridge escapes its own lines)."""
         # rclpy rejects one call site that logs at different severities.
         logger = self.get_logger()
         if level == 'error':
