@@ -310,6 +310,81 @@ def test_position_from_camera_info_and_tf(ros):
         helper.destroy_node()
 
 
+def test_position_waits_for_late_tf(ros):
+    """촬영 시각 TF가 영상보다 늦게 와도 한 주기 미뤄 유효한 위치를 낸다."""
+    from geometry_msgs.msg import TransformStamped
+    from sensor_msgs.msg import CameraInfo
+    from tf2_ros import TransformBroadcaster
+
+    info_topic = '/test_perception/late_camera_info'
+    node = PerceptionNode(pipeline=FakeWidePipeline(), parameter_overrides=[
+        Parameter('camera_id', value='test_cam'),
+        Parameter('image_topic', value=TOPIC),
+        Parameter('camera_info_topic', value=info_topic),
+        Parameter('output_topic', value=OUT),
+        Parameter('publish_rate_hz', value=5.0),
+        Parameter('health.min_rate_hz', value=0.0),
+        Parameter('position.tf_tolerance_sec', value=0.0),
+    ])
+    helper = rclpy.create_node('test_helper_late_tf')
+    pub = helper.create_publisher(Image, TOPIC, 10)
+    info_pub = helper.create_publisher(CameraInfo, info_topic, 10)
+    broadcaster = TransformBroadcaster(helper)
+    got = []
+    helper.create_subscription(Obs, OUT, got.append, 10)
+    ex = SingleThreadedExecutor()
+    ex.add_node(node)
+    ex.add_node(helper)
+
+    info = CameraInfo()
+    info.width, info.height = 64, 48
+    info.k = [50.0, 0.0, 32.0, 0.0, 50.0, 24.0, 0.0, 0.0, 1.0]
+    info.d = [0.0] * 5
+
+    waiting = []  # (TF를 보낼 시각, 영상 stamp)
+    next_send = 0.0
+    end = time.monotonic() + 3.0
+    try:
+        while time.monotonic() < end:
+            now = time.monotonic()
+            if now >= next_send:
+                msg = Image()
+                msg.header.stamp = node.get_clock().now().to_msg()
+                msg.header.frame_id = 'cam_optical'
+                msg.width, msg.height, msg.encoding = 64, 48, 'rgb8'
+                msg.step = 64 * 3
+                msg.data = bytes(64 * 3 * 48)
+                pub.publish(msg)
+                info.header = msg.header
+                info_pub.publish(info)
+                waiting.append((now + 0.12, msg.header.stamp))
+                next_send = now + 1 / 30
+            while waiting and now >= waiting[0][0]:
+                tf = TransformStamped()
+                tf.header.stamp = waiting.pop(0)[1]
+                tf.header.frame_id, tf.child_frame_id = 'map', 'cam_optical'
+                # 높이 1 m에서 앞(+x)을 수평으로 보는 광학 좌표계
+                tf.transform.translation.z = 1.0
+                q = tf.transform.rotation
+                q.x, q.y, q.z, q.w = -0.5, 0.5, -0.5, 0.5
+                broadcaster.sendTransform(tf)
+            ex.spin_once(timeout_sec=0.005)
+
+        tracked = [m for m in got if any(
+            o.track_state == TargetObservation.TRACK_TRACKED
+            for o in m.observations)]
+        assert len(tracked) >= 5
+        # 첫 몇 개는 TF가 하나도 없어 무효일 수 있다
+        assert all(m.observations[0].position_valid for m in tracked[3:])
+        stamps = [m.header.stamp.sec + m.header.stamp.nanosec * 1e-9
+                  for m in got]
+        assert stamps == sorted(stamps)
+    finally:
+        ex.shutdown()
+        node.destroy_node()
+        helper.destroy_node()
+
+
 def test_session_id_differs_after_restart(ros):
     """C-1.6 #6: 같은 설정으로 노드를 다시 띄우면 session_id가 달라야 한다."""
     def make():
