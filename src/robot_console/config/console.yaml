@@ -5,6 +5,10 @@ robot_console:
     http_port: 8080
     operator: D             # 요청에 남길 기본 운영자 이름 (화면에서 바꿀 수 있음)
     jpeg_quality: 70
+    # 카메라 영상을 받는 방식. 한 번에 하나만 구독한다. 다른 값이면 노드가 시작하지 않는다.
+    #   raw         {접두어}/camera/image_raw             sensor_msgs/Image (1차 Gazebo)
+    #   compressed  {접두어}/camera/image_raw/compressed  sensor_msgs/CompressedImage (실물, Pi 연결 뒤)
+    camera_transport: raw
 
     # 웹 서버·화면 (잠정값)
     http_max_body_bytes: 4096     # POST 본문 상한. 넘으면 413
