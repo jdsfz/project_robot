@@ -7,7 +7,8 @@ D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3
 
 구독 (모두 읽기 전용). {접두어}는 로봇마다 robot_prefixes 값 (기본 1대, 빈 값)
   /perception/observations          TargetObservationArray  B 관측 (공통)
-  {접두어}/camera/image_raw         sensor_msgs/Image       탑재 카메라 (로봇별)
+  {접두어}/camera/image_raw         sensor_msgs/Image       탑재 카메라 (로봇별, camera_transport=raw)
+  {접두어}/camera/image_raw/compressed  CompressedImage     탑재 카메라 (camera_transport=compressed)
   {접두어}/odom                     nav_msgs/Odometry       위치·속도 (로봇별)
   {접두어}/safety/stop_reason       std_msgs/UInt8          A 안전 계층 정지 사유 (로봇별)
   {접두어}/robot/status             RobotStatus             A 로봇 상태·배터리·충전·map 위치 (로봇별)
@@ -36,6 +37,8 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
+from robot_console.camera_image import (
+    check_transport, compressed_to_jpeg, compressed_value, raw_value)
 from robot_console.console_state import (
     build_state, check_request_target, FLEET_KINDS, InputMonitor, KIND_LABELS, odom_value,
     parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
@@ -43,7 +46,7 @@ from robot_console.mission_link import MockMissionLink
 from robot_console.robot_status import SessionWatch, status_value, stop_reason_value
 from robot_console.web_api import make_handler, render_page
 from robot_perception.video_input import image_msg_to_array, stamp_to_sec
-from sensor_msgs.msg import Image
+from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import UInt8
 
 OBSERVATION_QOS = QoSProfile(
@@ -99,6 +102,12 @@ class ConsoleNode(Node):
         self.http_port = p('http_port', 8080).value
         self.operator_default = p('operator', 'D').value
         self.jpeg_quality = p('jpeg_quality', 70).value
+        # 모르는 값이면 시작을 거부한다 (조용히 raw로 바꾸지 않음).
+        try:
+            self.camera_transport = check_transport(p('camera_transport', 'raw').value)
+        except ValueError as e:
+            self.get_logger().error(str(e))
+            raise
         # TODO(미확정: README 인터페이스 절, OPEN-08) 아래 웹 기한·상한은 잠정값이다.
         self.max_body_bytes = p('http_max_body_bytes', 4096).value
         self.body_read_timeout = p('http_body_read_timeout', 2.0).value
@@ -132,6 +141,7 @@ class ConsoleNode(Node):
 
         self.lock = threading.Lock()
         self.last_image = {r.robot_id: None for r in self.robots}
+        self.camera_fail = {r.robot_id: None for r in self.robots}  # 마지막으로 로그한 실패 이유
         self.session_watch = {r.robot_id: SessionWatch() for r in self.robots}
         web = Path(get_package_share_directory('robot_console')) / 'web' / 'index.html'
         self.page = render_page(web.read_text(encoding='utf-8'), ui_config)
@@ -140,9 +150,14 @@ class ConsoleNode(Node):
                                  self.on_observations, OBSERVATION_QOS)
         for r in self.robots:
             rid = r.robot_id
-            self.create_subscription(Image, r.topic('/camera/image_raw'),
-                                     lambda m, rid=rid: self.on_image(rid, m),
-                                     qos_profile_sensor_data)
+            if self.camera_transport == 'compressed':
+                self.create_subscription(CompressedImage, r.topic('/camera/image_raw/compressed'),
+                                         lambda m, rid=rid: self.on_compressed(rid, m),
+                                         qos_profile_sensor_data)
+            else:
+                self.create_subscription(Image, r.topic('/camera/image_raw'),
+                                         lambda m, rid=rid: self.on_image(rid, m),
+                                         qos_profile_sensor_data)
             self.create_subscription(Odometry, r.topic('/odom'),
                                      lambda m, rid=rid: self.on_odom(rid, m), 10)
             self.create_subscription(RobotStatus, r.topic('/robot/status'),
@@ -158,7 +173,7 @@ class ConsoleNode(Node):
         robots = ', '.join(f'{r.robot_id}({r.prefix or "접두어 없음"})' for r in self.robots)
         self.get_logger().info(
             f'관제 화면 http://{self.http_host}:{self.http_port}/ '
-            f'(임무 연결: 모의 {self.link.mode}, 로봇: {robots})')
+            f'(임무 연결: 모의 {self.link.mode}, 로봇: {robots}, 카메라: {self.camera_transport})')
 
     def _received(self, robot_id, name, value):
         """robot_id가 None이면 공통 입력, 아니면 그 로봇의 입력으로 기록한다."""
@@ -172,9 +187,14 @@ class ConsoleNode(Node):
     def on_image(self, robot_id, msg):
         with self.lock:
             self.last_image[robot_id] = msg
-        self._received(robot_id, 'camera', {'width': msg.width, 'height': msg.height,
-                                            'encoding': msg.encoding,
-                                            'stamp': stamp_to_sec(msg.header.stamp)})
+        self._received(robot_id, 'camera', raw_value(
+            msg.width, msg.height, msg.encoding, stamp_to_sec(msg.header.stamp)))
+
+    def on_compressed(self, robot_id, msg):
+        with self.lock:
+            self.last_image[robot_id] = msg
+        self._received(robot_id, 'camera', compressed_value(
+            msg.format, len(msg.data), stamp_to_sec(msg.header.stamp)))
 
     def on_odom(self, robot_id, msg):
         pose, twist = msg.pose.pose, msg.twist.twist
@@ -241,6 +261,10 @@ class ConsoleNode(Node):
             msg = self.last_image[robot_id]
         if msg is None:
             return None
+        if isinstance(msg, CompressedImage):
+            jpg, reason = compressed_to_jpeg(msg.format, msg.data, self.jpeg_quality)
+            self._log_camera_fail(robot_id, reason)
+            return jpg
         arr = image_msg_to_array(msg)
         if arr is None:
             return None
@@ -248,6 +272,17 @@ class ConsoleNode(Node):
             arr = cv2.cvtColor(arr, TO_BGR[msg.encoding])
         ok, buf = cv2.imencode('.jpg', arr, [cv2.IMWRITE_JPEG_QUALITY, int(self.jpeg_quality)])
         return buf.tobytes() if ok else None
+
+    def _log_camera_fail(self, robot_id, reason):
+        """영상 변환 실패를 처음 한 번, 이유가 바뀔 때만 로그한다 (매 프레임 로그 금지)."""
+        with self.lock:
+            if self.camera_fail[robot_id] == reason:
+                return
+            self.camera_fail[robot_id] = reason
+        if reason:
+            self.get_logger().warning(f'{robot_id} 압축 영상 변환 실패: {reason}')
+        else:
+            self.get_logger().info(f'{robot_id} 압축 영상 다시 전달 (format이 jpeg면 내용 검사 없이 받은 바이트 그대로)')
 
 
 def main():

@@ -140,6 +140,7 @@
   .scan.has .none { display:none; }
   .scan .cl { position:absolute; left:10px; top:10px; }
   .scan .cr { position:absolute; right:10px; top:10px; color:#d1d5db; font-size:11px; }
+  .scan .cmode { display:table; color:#f3f4f6; font-size:11px; margin:3px 0 0; padding:1px 6px; border-radius:5px; background:rgba(0,0,0,.55); }
   .scan .ft { position:absolute; left:10px; bottom:8px; color:#cbd5e1; font-size:11px; }
   .pip { position:absolute; right:10px; bottom:10px; width:124px; height:62px; border-radius:7px; border:1.5px dashed #9ca3af; background:rgba(255,255,255,.06); color:#d1d5db; font-size:10.5px; display:grid; place-items:center; text-align:center; }
   .trip { border:1px solid var(--line); border-radius:12px; padding:9px 11px; }
@@ -228,6 +229,11 @@
     .ops .arow .sw button { padding:2px 9px; }
     .ops .note { line-height:1.2; }
     .tl { display:none; }
+    /* 오른쪽 상세: 상태 줄이 3줄이어도 위치 칸의 프레임 표기(map (A))가 버튼 영역에 가리지 않게 세로 간격만 줄인다 */
+    .dt .scroll { padding:8px 14px; gap:6px; }
+    .scan { height:96px; }
+    .trip { padding:6px 11px; } .trip .row + .row { margin-top:4px; padding-top:4px; }
+    .tiles { gap:6px; } .tile { padding:5px 10px; } .tile b { font-size:15px; margin:0; } .tile b.na { font-size:13px; }
     .ctr { grid-template-rows:auto minmax(170px,1fr) auto auto; gap:8px; }
   }
 </style>
@@ -702,6 +708,12 @@ function stopDiff(I) {
   if (a.status !== 'ok' || b.status !== 'ok' || a.value.code === b.value.stop_reason.code) return '';
   return ` · <b class="bad-t">정지 사유 불일치: 안전 계층 ${esc(a.value.label)} (${a.value.code}) / 로봇 상태 ${esc(b.value.stop_reason.label)} (${b.value.stop_reason.code})</b>`;
 }
+// 카메라를 받는 방식: 비압축(Image) 또는 압축(CompressedImage, format이 jpeg면 「압축 jpeg」)
+function cameraMode(v) {
+  if (v.transport !== 'compressed') return '비압축';
+  const f = (v.format || '').trim();
+  return /jpe?g/i.test(f) ? '압축 jpeg' : f ? `압축 ${f}` : '압축';
+}
 function renderDetail(s) {
   const rid = ui.selected;
   const r = s.robots[rid];
@@ -717,8 +729,10 @@ function renderDetail(s) {
   scan.classList.toggle('stale', cam.status === 'stale');
   if (cam.status === 'ok') $('camera').src = `/api/camera.jpg?robot=${encodeURIComponent(rid)}&t=${Date.now()}`;
   $('cam-none').textContent = `${r.name} 탑재 카메라 수신 전`;
-  $('cam-status').innerHTML = cam.status === 'ok' ? '<span class="pill p-ok">● 정상</span>' : cam.status === 'stale' ? `<span class="pill p-bad">⨯ 단절 · ${hms(cam.last_received)} 영상</span>` : '<span class="pill p-off">— 수신 전</span>';
-  $('cam-name').textContent = `${r.name} 탑재 카메라` + (cam.value ? ` · ${cam.value.width}×${cam.value.height}` : '');
+  $('cam-status').innerHTML = (cam.status === 'ok' ? '<span class="pill p-ok">● 정상</span>' : cam.status === 'stale' ? `<span class="pill p-bad">⨯ 단절 · ${hms(cam.last_received)} 영상</span>` : '<span class="pill p-off">— 수신 전</span>') +
+    (cam.value ? `<span class="cmode">${esc(cameraMode(cam.value))}${cam.value.width != null ? '' : ' · 해상도 정보 없음'}</span>` : '');
+  // 받는 방식(비압축/압축 jpeg)은 상태 옆에 보인다. 압축 메시지에는 해상도가 없어 「해상도 정보 없음」으로 둔다.
+  $('cam-name').textContent = `${r.name} 탑재 카메라` + (cam.value && cam.value.width != null ? ` · ${cam.value.width}×${cam.value.height}` : '');
   $('cam-foot').textContent = cam.status === 'never' ? `기한 ${secs(cam.timeout_s)}` : `마지막 수신 ${secs(cam.age_s)} 전 · 기한 ${secs(cam.timeout_s)}`;
 
   const m = s.shared.mission;
