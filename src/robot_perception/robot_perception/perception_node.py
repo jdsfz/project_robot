@@ -21,6 +21,8 @@ recognition.enabled가 false이면 인식 없이 입력 상태만 발행한다 (
 (12-16, ground_projection). 보정 정보는 camera_info_topic, 카메라 자세는 촬영
 시각의 TF(output_frame_id ← 영상 frame_id)를 쓴다. 못 쓰면 position_valid=false
 이고 사유는 로그에만 남긴다 (메시지에 위치 사유 필드 없음).
+촬영 시각 TF가 아직 안 왔으면 그 프레임의 발행을 한 주기 미룬다 (12-19). 추론하는
+동안에는 TF 콜백이 처리되지 않아, 움직이는 중에는 TF가 늦게 보일 수 있다.
 
 파라미터는 config/perception.yaml 참고. 시뮬레이션에서는 use_sim_time:=true.
 """
@@ -137,6 +139,7 @@ class PerceptionNode(Node):
             k: p(f'position.{k}', v).value
             for k, v in vars(gp.PositionConfig()).items()})
         self.camera_model = None
+        self.pending = None           # 촬영 시각 TF를 기다리는 (msg, frame, outputs)
         self.prev_positions = {}      # track_id → (valid, reason)
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -200,7 +203,11 @@ class PerceptionNode(Node):
         self.camera_model = model
 
     def camera_pose(self, frame):
-        """촬영 시각의 map ← 카메라 4×4 변환과 사유. 못 구하면 (None, 사유)."""
+        """
+        촬영 시각의 map ← 카메라 4×4 변환. (변환, 사유, 더 기다릴지)를 돌려준다.
+
+        못 구하면 변환은 None. 시각이 TF 범위 밖이어서 실패했으면 마지막이 True.
+        """
         target, source = self.output_frame_id, frame.frame_id
         when = RosTime(nanoseconds=int(round(frame.stamp * 1e9)))
         try:
@@ -210,15 +217,15 @@ class PerceptionNode(Node):
             try:
                 tf = self.tf_buffer.lookup_transform(target, source, RosTime())
             except tf2_ros.TransformException:
-                return None, str(e).splitlines()[0]
+                return None, str(e).splitlines()[0], True
             gap = frame.stamp - (tf.header.stamp.sec
                                  + tf.header.stamp.nanosec * 1e-9)
             if not 0.0 <= gap <= self.position_cfg.tf_tolerance_sec:
-                return None, str(e).splitlines()[0]
+                return None, str(e).splitlines()[0], True
         except tf2_ros.TransformException as e:
-            return None, str(e).splitlines()[0]
+            return None, str(e).splitlines()[0], False
         t, q = tf.transform.translation, tf.transform.rotation
-        return gp.transform_matrix((t.x, t.y, t.z), (q.x, q.y, q.z, q.w)), ''
+        return gp.transform_matrix((t.x, t.y, t.z), (q.x, q.y, q.z, q.w)), '', False
 
     def _steady(self):
         return self.steady.now().nanoseconds * 1e-9
@@ -269,6 +276,11 @@ class PerceptionNode(Node):
             self.tracker.reset()
             self.prev_tracks = {}
             self.prev_positions = {}
+            self.pending = None
+        # TF를 기다리던 프레임을 먼저 내보낸다 (입력이 정상이 아니게 됐으면 버림)
+        held, self.pending = self.pending, None
+        if held and ok:
+            self._publish_frame(*held)
         # CAMERA_OK가 아니면 observations는 빈 목록 (C-1 메시지 규칙)
         if ok and self.pipeline is not None:
             f = self.last_frame
@@ -280,23 +292,34 @@ class PerceptionNode(Node):
             if outputs is None:
                 return
             msg.header.stamp = _to_time(f.stamp)
-            pose, why = self.camera_pose(f)
-            if pose is None and self.camera_model is not None and any(
+            _, _, wait = self.camera_pose(f)
+            if wait and self.camera_model is not None and any(
                     o.track_state == TRACKED for o in outputs):
-                self.get_logger().warning(
-                    f'no camera TF {self.output_frame_id} <- {f.frame_id} '
-                    f'at {f.stamp:.3f}: {why}', throttle_duration_sec=5.0)
-            positions = {}
-            for o in outputs:
-                pos = gp.estimate(
-                    o.box if o.track_state == TRACKED else None,
-                    self.camera_model, pose, self.position_cfg,
-                    (f.width, f.height))
-                positions[o.track_id] = pos
-                msg.observations.append(
-                    self._to_observation(o, msg.session_id, f, pos))
-            self._log_positions(positions, f)
+                self.pending = (msg, f, outputs)
+            else:
+                self._publish_frame(msg, f, outputs)
+            return
 
+        self.pub.publish(msg)
+
+    def _publish_frame(self, msg, f, outputs):
+        """인식한 프레임 하나에 위치를 붙여 발행한다."""
+        pose, why, _ = self.camera_pose(f)
+        if pose is None and self.camera_model is not None and any(
+                o.track_state == TRACKED for o in outputs):
+            self.get_logger().warning(
+                f'no camera TF {self.output_frame_id} <- {f.frame_id} '
+                f'at {f.stamp:.3f}: {why}', throttle_duration_sec=5.0)
+        positions = {}
+        for o in outputs:
+            pos = gp.estimate(
+                o.box if o.track_state == TRACKED else None,
+                self.camera_model, pose, self.position_cfg,
+                (f.width, f.height))
+            positions[o.track_id] = pos
+            msg.observations.append(
+                self._to_observation(o, msg.session_id, f, pos))
+        self._log_positions(positions, f)
         self.pub.publish(msg)
 
     def _recognize(self, f):
