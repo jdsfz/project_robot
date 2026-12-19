@@ -1,11 +1,13 @@
 """Guards of the mission node glue, without ROS: fake frames, fake clocks."""
 
+from dataclasses import replace
 import json
 import time
 from types import SimpleNamespace as NS
 
 import pytest
 
+from robot_mission import mission_bridge
 from robot_mission.mission_bridge import MissionBridge, parse_status
 
 MS = 1_000_000
@@ -35,7 +37,7 @@ class Run:
         self.bridge = self.make(once)
 
     def frame(self, *, confirmed=2, state=2, position_valid=True, tracks=(1,),
-              camera='fake_cctv_0'):
+              camera='fake_cctv_0', session='s0', **ob):
         self.seq += 1
 
         def ppe(value, confirmed_state):
@@ -47,9 +49,11 @@ class Run:
                   position_valid=position_valid, position=NS(x=2.5, y=-2.5, z=0.0),
                   helmet=ppe(state, confirmed), vest=ppe(0, 0), gloves=ppe(0, 0))
                for t in tracks]
+        for o in obs:
+            vars(o).update(ob)
         self.bridge.on_frame(
             NS(header=NS(stamp=stamp(self.now), frame_id='map'), camera_id=camera,
-               session_id='s0', source_status=1, observations=obs),
+               session_id=session, source_status=1, observations=obs),
             self.now, self.mono)
 
     def status(self, event, goal='', session='a1', **override):
@@ -808,12 +812,12 @@ def test_recover_service_exists(ros, params):
     make, _ = ros
     node = make(params)
     services = own(node)['srv']
-    for name in ('approve', 'cancel', 'recover', 'receive', 'return_unreceived', 'resume'):
+    for name in ('approve', 'cancel', 'recover', 'receive', 'return_unreceived', 'resume',
+                 'auto_on', 'auto_off'):
         assert services.get(f'/mission_demo/{name}') == 'std_srvs/srv/Trigger'
     assert services.get('/mission_demo/close_on_site') == 'std_srvs/srv/SetBool'
     assert own(node)['pub'].get('/mission_demo/mission_state') == 'std_msgs/msg/String'
-    assert not set(services) & {'/mission_demo/auto_on', '/mission_demo/auto_off',
-                                '/mission_demo/manual_handover'}
+    assert '/mission_demo/manual_handover' not in services
     response = node.on_recover(None, NS(success=None, message=''))
     assert response.success is False and response.message.startswith('refused: ')
 
@@ -1264,3 +1268,548 @@ def test_close_on_site_refusal_records_that_the_stop_was_not_confirmed(moving):
     assert record['stop_confirmed'] is False and 'stop_evidence' in record['reasons']
     assert 'data=false' in record['evidence'] and 'did not confirm' in record['evidence']
     assert 'data=true' not in record['evidence']
+
+
+def test_d_tcp_port_out_of_range_refuses_start(ros):
+    make, mission_node = ros
+    with pytest.raises(mission_node.StartRefused, match='d_tcp_port must be 0..65535'):
+        make([('d_tcp_enable', True), ('d_tcp_port', 70000)])
+
+
+def test_shutdown_refuses_operator_requests_and_state_shows_the_d_link(ros):
+    make, mission_node = ros
+    from std_srvs.srv import SetBool, Trigger
+    node = make([('d_tcp_enable', True), ('d_tcp_port', 0)])
+    try:
+        link = node._state_data(node.now(), time.monotonic_ns())['d_link']
+        assert link == {'alive': True, 'connected': False, 'errors': 0}
+        node.closing = True
+        for handler in (node.on_approve, node.on_cancel, node.on_recover, node.on_receive,
+                        node.on_return_unreceived, node.on_resume):
+            out = handler(Trigger.Request(), Trigger.Response())
+            assert not out.success and out.message == 'refused: shutting_down'
+        out = node.on_close_on_site(SetBool.Request(data=True), SetBool.Response())
+        assert not out.success and out.message == 'refused: shutting_down'
+        assert node.bridge.controller.state is None
+    finally:
+        node.close_d_link()
+    assert node.console.shutting_down and node.d_link_status()['alive'] is False
+
+
+def test_state_has_no_d_link_when_it_is_off(ros):
+    make, _ = ros
+    node = make([])
+    assert node._state_data(node.now(), time.monotonic_ns())['d_link'] is None
+
+
+def test_shutdown_cancel_sends_one_cancel_for_a_live_goal_and_records_nothing(make, moving):
+    assert make().bridge.shutdown_cancel() is None            # no mission
+    goal, phase = moving.state.goal, moving.state.phase
+    assert moving.bridge.shutdown_cancel() == goal
+    assert moving.kinds() == ['move', 'cancel'] and moving.sent[-1]['goal'] == goal
+    assert moving.state.phase == phase                        # the DB is unchanged
+    _receipt(moving)
+    assert moving.bridge.shutdown_cancel() is None            # result in: nothing live
+
+
+def test_a_stop_signal_refuses_operator_requests_before_the_cleanup(ros):
+    make, _ = ros
+    from std_srvs.srv import SetBool, Trigger
+    node = make([('d_tcp_enable', True), ('d_tcp_port', 0)])
+    try:
+        signalled = [False]
+        node.stop_requested = lambda: signalled[0]
+        out = node.on_approve(Trigger.Request(), Trigger.Response())
+        assert out.message != 'refused: shutting_down'        # before the signal
+        signalled[0] = True
+        assert not node.closing
+        for handler in (node.on_approve, node.on_cancel, node.on_recover, node.on_receive,
+                        node.on_return_unreceived, node.on_resume):
+            out = handler(Trigger.Request(), Trigger.Response())
+            assert not out.success and out.message == 'refused: shutting_down'
+        out = node.on_close_on_site(SetBool.Request(data=True), SetBool.Response())
+        assert out.message == 'refused: shutting_down'
+        node._serve_d_link()
+        assert node.console.shutting_down
+    finally:
+        node.close_d_link()
+
+
+def test_mock_sends_no_move_once_closing(ros):
+    make, _ = ros
+    node = make([])
+    sent = []
+    node.pub.publish = sent.append
+    node.closing = True
+    node.publish_command({'kind': 'move', 'goal': 'g/handover', 'session': 's'})
+    node.publish_command({'kind': 'cancel', 'goal': 'g/handover', 'session': 's'})
+    assert [json.loads(m.data)['kind'] for m in sent] == ['cancel']
+
+
+def test_receive_waits_for_an_observation_after_the_stop(moving):
+    moving.reply('success')
+    moving.reply('stopped')
+    assert moving.state.phase == 'receipt'
+    out = moving.bridge.receive(moving.now, moving.mono)     # newest frame: before the stop
+    assert out == (False, 'refused: old_observation')
+    moving.step()
+    assert moving.bridge.receive(moving.now, moving.mono)[0]
+    assert moving.state.basis['receipt']['observation_id'] == f'ob-1-{moving.seq}'
+
+
+def test_receive_after_a_loss_names_why_the_receipt_ended(moving):
+    _receipt(moving)
+    moving.step(position_valid=False)
+    ok, message = moving.bridge.receive(moving.now, moving.mono)
+    assert not ok and message == ('refused: not_receipt phase=operator_wait '
+                                  'recovering=false,position_invalid')
+
+
+def test_a_restart_in_receipt_is_shown_and_can_be_closed(moving):
+    _receipt(moving)
+    assert moving.bridge.mission_state(moving.now, moving.mono)['a_session_changed'] is False
+    moving.now += 100 * MS
+    moving.status('heartbeat', session='a2')
+    moving.frame()
+    state = moving.bridge.mission_state(moving.now, moving.mono)
+    assert state['phase'] == 'operator_wait' and state['reason'] == 'robot_session_changed'
+    assert state['a_session_changed'] is True
+    ok, message = moving.bridge.receive(moving.now, moving.mono)
+    assert not ok and message.endswith(',robot_session_changed')
+    assert moving.bridge.close_on_site(True, moving.now, moving.mono)[0] is False
+    assert moving.cancel() == (True, 'recorded')
+    assert moving.state.phase == 'cancelled' and moving.kinds() == ['move']
+    state = moving.bridge.mission_state(moving.now, moving.mono)
+    assert state['a_session_changed'] is False
+
+
+def _rechecks(r):
+    db = r.bridge.controller.db
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='ppe_rechecks'").fetchone():
+        return []
+    return db.execute('SELECT mission,observation,captured_ns,result FROM ppe_rechecks '
+                      'ORDER BY seq').fetchall()
+
+
+WORN = {'state': 1, 'confirmed': 1}
+
+
+def test_recheck_records_only_changes_after_the_receipt(make):
+    r = make(file=True)
+    r.step()
+    assert r.approve()[0]
+    r.reply('accepted')
+    _receipt(r)
+    r.step(**WORN)                             # already worn before the receipt
+    assert _rechecks(r) == []
+    assert r.bridge.mission_state(r.now, r.mono)['ppe_recheck'] == ''
+    assert r.bridge.receive(r.now, r.mono)[0]
+    r.frame(**WORN)                            # captured at the receipt, not after it
+    assert _rechecks(r) == []
+    assert r.bridge.mission_state(r.now, r.mono)['ppe_recheck'] == 'unknown'
+    receipt, expected = r.state.basis['receipt'], []
+    for frame, result in (({'state': 1, 'confirmed': 0}, 'unknown'), (WORN, 'worn'),
+                          (WORN, None), ({'state': 0, 'confirmed': 1}, 'unknown'),
+                          ({}, 'not_worn'), ({'track_state': 2}, 'unknown'),
+                          (WORN | {'position_valid': False}, 'worn')):
+        r.step(**frame)
+        if result:
+            expected.append((r.state.mid, f'ob-1-{r.seq}', r.now, result))
+        assert _rechecks(r) == expected
+    for other in ({'tracks': (2,)}, {'session': 's9'}, {'camera': 'cam9'}, {'tracks': ()}):
+        r.step(**other)
+    assert _rechecks(r) == expected
+    m = r.state
+    assert m.received and m.basis['receipt'] == receipt and m.phase == 'sent'
+    assert r.kinds() == ['move', 'move']
+    state = r.bridge.mission_state(r.now, r.mono)
+    assert state['ppe_recheck'] == 'worn' and state['ppe_recheck_ns'] == expected[-1][2]
+    r.restart()
+    assert r.bridge.mission_state(r.now, r.mono)['ppe_recheck'] == 'worn'
+
+
+def test_recheck_ends_with_the_mission(moving):
+    _receipt(moving)
+    assert moving.bridge.receive(moving.now, moving.mono)[0]
+    for event in ('accepted', 'success', 'stopped'):
+        moving.reply(event)
+    assert moving.state.phase == 'completed'
+    moving.step(**WORN)
+    assert _rechecks(moving) == []
+
+
+def test_close_on_site_asks_for_motion_evidence(moving):
+    _a_restarted(moving)
+    moving.bridge.robot_moving = lambda mono: True
+    ok, message = moving.bridge.close_on_site(True, moving.now, moving.mono)
+    assert (ok, message) == (False, 'refused: robot_moving')
+    assert moving.state.recovering and moving.kinds() == ['move', 'cancel']
+    moving.bridge.robot_moving = lambda mono: None
+    assert moving.bridge.close_on_site(True, moving.now, moving.mono)[0]
+
+
+def test_robot_moving_judgement_from_odometry(ros):
+    make, _ = ros
+    assert make([]).robot_moving(time.monotonic_ns()) is None       # mock: no odometry
+    node = make(GAZEBO)
+
+    def odom(vx):
+        node.on_odom(NS(twist=NS(twist=NS(linear=NS(x=vx, y=0.0), angular=NS(z=0.0)))))
+        return node.link.odom_mono
+    assert node.robot_moving(time.monotonic_ns()) is None
+    mono = odom(0.2)
+    assert node.robot_moving(mono) is True
+    assert node.robot_moving(mono + node.link.odom_timeout_ns + 1) is None   # too old
+    mono = odom(0.0)
+    assert node.robot_moving(mono) is True                          # not held long enough
+    node.link.still_since = mono - node.link.stop_hold_ns
+    assert node.robot_moving(mono) is False
+    assert node.robot_moving(odom(float('nan'))) is None
+    assert node.bridge.robot_moving == node.robot_moving
+
+
+# Auto mode (T-C-16, T-C-17) ---------------------------------------------------
+
+SEC = 1000 * MS
+
+
+def _auto_rows(r, kind):
+    return [json.loads(d) for d, in r.bridge.controller.db.execute(
+        'SELECT data FROM dispatch_log WHERE kind=? ORDER BY seq', (kind,))]
+
+
+def _auto_state(r):
+    s = r.bridge.mission_state(r.now, r.mono)
+    return s['auto_on'], s['auto_off_reasons'], s['auto_hold_reasons']
+
+
+@pytest.fixture
+def auto(make):
+    """Auto mode on with nobody to go to yet."""
+    r = make(file=True)
+    r.step(tracks=())
+    assert r.bridge.auto_on(r.now, r.mono) == (True, 'auto mode on')
+    return r
+
+
+def _finish(r):
+    for event in ('accepted', 'success', 'stopped'):
+        r.reply(event)
+    r.step()
+    assert r.bridge.receive(r.now, r.mono)[0]
+    for event in ('accepted', 'success', 'stopped'):
+        r.reply(event)
+    assert r.state.phase == 'completed'
+
+
+def test_auto_mode_dispatches_one_mission_with_its_inputs(auto):
+    for _ in range(10):
+        auto.step()
+    assert auto.kinds() == ['move'] and auto.state.mode == 'auto'
+    basis = auto.state.basis
+    assert basis['inputs']['confirmed'] == ['fake_cctv_0', 's0', 1]
+    assert basis['settings']['redispatch_ns'] == auto.bridge.config.redispatch_ns
+    assert basis['settings']['cooldown_ns'] == auto.bridge.config.auto_cooldown_ns
+    assert _auto_state(auto) == (True, [], ['active_mission'])
+    assert auto.cancel() == (True, 'requested') and auto.kinds() == ['move', 'cancel']
+
+
+@pytest.mark.parametrize('config,reason', [
+    ({'loaded': False}, 'load'), ({'sensors_ok': False}, 'sensors'),
+    ({'battery': 0.1}, 'battery_low'), ({'battery': float('nan')}, 'battery_unknown'),
+    ({'handover_point': ''}, 'handover_point')])
+def test_auto_waits_with_one_hold_record_and_one_mission_id(auto, config, reason):
+    good = auto.bridge.config
+    auto.bridge.config = replace(good, **config)
+    for _ in range(30):
+        auto.step()
+    hold, = _auto_rows(auto, 'hold')
+    assert hold['reasons'] == [reason] and auto.sent == [] and auto.state is None
+    assert _auto_state(auto) == (True, [], [reason])
+    auto.bridge.config = good
+    auto.step()
+    assert auto.state.mid == hold['mid'] and auto.kinds() == ['move']
+
+
+@pytest.mark.parametrize('frame,reason', [
+    ({'confirmed': 0}, 'confirmed_state'), ({'position_valid': False}, 'no_valid_candidate'),
+    ({'tracks': (1, 2)}, 'ambiguous_target'), ({'state': 1}, 'no_valid_candidate')])
+def test_auto_waits_without_a_single_confirmed_target(auto, frame, reason):
+    for _ in range(10):
+        auto.step(**frame)
+    assert auto.sent == [] and _auto_rows(auto, 'hold') == []
+    assert _auto_state(auto) == (True, [], [reason])
+
+
+def test_auto_redispatch_limit_and_cooldown(auto):
+    auto.step()
+    _finish(auto)
+    closed, c = auto.state.last_ns, auto.bridge.config
+    while auto.now < closed + c.auto_cooldown_ns - 200 * MS:
+        auto.step()
+        assert _auto_state(auto)[2] == ['redispatch_wait', 'cooldown_wait']
+    auto.step(tracks=(2,))                       # the cooldown holds another track too
+    assert _auto_state(auto)[2] == ['cooldown_wait']
+    for _ in range(10):
+        auto.step()
+    assert _auto_state(auto)[2] == ['redispatch_wait']
+    assert auto.kinds() == ['move', 'move'] and len(_auto_rows(auto, 'hold')) == 3
+    auto.step(tracks=(2,))
+    assert auto.kinds() == ['move'] * 3 and auto.state.target[2] == 2
+
+
+def test_same_target_is_dispatched_again_after_the_limit(auto):
+    auto.step()
+    _finish(auto)
+    auto.now = auto.state.last_ns + auto.bridge.config.redispatch_ns - 200 * MS
+    auto.bridge.frame_mono = auto.bridge.heartbeat_mono = auto.mono     # no outage meant
+    auto.bridge.heartbeat_ns = auto.now
+    auto.step()
+    assert _auto_state(auto)[2] == ['redispatch_wait']
+    auto.step()
+    assert auto.kinds() == ['move'] * 3 and auto.state.target[2] == 1
+
+
+@pytest.mark.parametrize('how,reason', [
+    ('off', 'operator_off'), ('restart', 'restart'), ('a_lost', 'robot_state_lost'),
+    ('a_session', 'robot_session_changed'), ('b_stale', 'source_lost'),
+    ('b_session', 'source_changed')])
+def test_auto_stays_off_after(auto, how, reason):
+    r = auto
+    if how == 'off':
+        assert r.bridge.auto_off(r.now, r.mono) == (True, 'auto mode off')
+    elif how == 'restart':
+        r.restart()
+    elif how == 'a_lost':
+        for _ in range(8):
+            r.now += 100 * MS
+            r.frame(tracks=())
+    elif how == 'a_session':
+        r.now += 100 * MS
+        r.status('heartbeat', session='a2')
+    elif how == 'b_stale':
+        r.now += 100 * MS
+        r.status('heartbeat')
+        r.bridge.on_frame(NS(header=NS(stamp=stamp(r.now), frame_id='map'),
+                             camera_id='fake_cctv_0', session_id='s0', source_status=2,
+                             observations=[]), r.now, r.mono)
+    else:
+        r.step(session='s1', tracks=())
+    for _ in range(10):
+        r.step()
+    assert r.sent == [] and _auto_state(r) == (False, [reason], [])
+
+
+def test_auto_requests_refusals_and_resend(make):
+    r = make(file=True)
+    ok, message = r.bridge.auto_on(r.now, r.mono)
+    assert not ok and 'source_lost' in message and 'robot_state_lost' in message
+    r.step(confirmed=0)
+    assert r.bridge.auto_on(r.now, r.mono, request_id='q1')[0]
+    assert r.bridge.auto_on(r.now, r.mono, request_id='q2') == (False, 'refused: already_on')
+    assert r.bridge.auto_off(r.now, r.mono)[0]
+    assert r.bridge.auto_off(r.now, r.mono) == (True, 'auto mode was already off')
+    r.restart()                                  # the request ID is remembered in the DB
+    r.step(confirmed=0)
+    assert r.bridge.auto_on(r.now, r.mono, request_id='q1') == (
+        False, 'refused: duplicate_request')
+    assert r.bridge.auto_on(0, r.mono) == (False, 'refused: clock_unset')
+
+
+def test_auto_opens_nothing_while_shutting_down(auto):
+    auto.bridge.auto_allowed = lambda: False
+    auto.step()
+    assert auto.sent == [] and auto.state is None
+    assert _auto_state(auto)[2] == ['shutting_down']
+
+
+def test_auto_survives_a_storage_failure_without_a_move(auto):
+    auto.bridge.controller.db.execute('PRAGMA query_only=ON')
+    auto.step()
+    assert auto.sent == []
+    auto.bridge.controller.db.execute('PRAGMA query_only=OFF')
+    for _ in range(5):
+        auto.step()
+    assert auto.sent == [] and _auto_state(auto)[:2] == (False, ['storage_failure'])
+
+
+def test_hold_is_the_target_an_approval_would_take(make):
+    r = make()
+    holds = r.bridge.holds
+    r.step(confirmed=0)
+    assert holds(r.now, r.mono) == []
+    r.step()
+    first, = holds(r.now, r.mono)
+    assert first['target'] == ('fake_cctv_0', 's0', 1) and first['reason'] == 'auto_off'
+    since = r.now
+    r.step()
+    assert holds(r.now, r.mono) == [first] and first['since_ns'] == since
+    r.step(tracks=(2,))
+    assert holds(r.now, r.mono)[0]['hold_id'] != first['hold_id']
+    r.step(tracks=(1, 2))
+    assert holds(r.now, r.mono) == []
+    r.step()
+    r.now += 600 * MS                            # A silent
+    assert holds(r.now, r.mono) == []
+    r.step()
+    rows = r.bridge.controller.db.execute('SELECT count(*) FROM dispatch_log').fetchone()
+    assert holds(r.now, r.mono) and rows == (0,)
+    assert r.approve()[0] and holds(r.now, r.mono) == []
+
+
+@pytest.mark.parametrize('name', ['sim_redispatch_ns', 'sim_auto_cooldown_ns'])
+@pytest.mark.parametrize('value', [-1, True, 'x'])
+def test_bad_auto_limits_refuse_to_start(ros, name, value):
+    make, mission_node = ros
+    with pytest.raises(mission_node.StartRefused) as error:
+        make([(name, value)])
+    assert name in str(error.value)
+
+
+# Dock evidence (display part of T-C-20) ---------------------------------------
+
+DOCK = [('dock_point', [-2.0, -3.455]), ('dock_radius_m', 0.15)]
+
+
+def _robot(node, *, x=-2.0, y=-3.455, charging=False, percent=50.0, vx=0.0):
+    """Feed one A status and odometry; a standing robot has been still long enough."""
+    node.link.on_status(
+        NS(session='a1', stop_reason=0, pose_valid=True, charging=charging,
+           battery_percent=percent, pose=NS(position=NS(x=x, y=y))),
+        node.now(), time.monotonic_ns())
+    node.on_odom(NS(twist=NS(twist=NS(linear=NS(x=vx, y=0.0), angular=NS(z=0.0)))))
+    if vx == 0.0:
+        node.link.still_since = node.link.odom_mono - node.link.stop_hold_ns
+
+
+def _dock(node, mono=None):
+    s = node.bridge.mission_state(node.now(), mono or time.monotonic_ns())
+    assert s['dock_contact'] == 'not_provided_by_a'
+    return s['dock_arrival'], s['dock_charging']
+
+
+def test_dock_evidence_from_a_status(ros):
+    make, _ = ros
+    node = make(GAZEBO + DOCK)
+    assert _dock(node) == ('no_evidence', 'no_evidence')           # no A status yet
+    _robot(node, percent=100.0)                                    # full is no charging
+    assert _dock(node) == ('arrived', 'unconfirmed')
+    _robot(node, charging=True)
+    assert _dock(node) == ('arrived', 'sim_charging')
+    _robot(node, x=0.0, charging=True, percent=100.0)
+    assert _dock(node) == ('not_arrived', 'sim_charging')
+    _robot(node, charging=True, vx=0.1)
+    assert _dock(node) == ('not_arrived', 'sim_charging')
+    _robot(node, charging=True)
+    stale = node.link.status_mono + node.link.status_timeout_ns + 1
+    assert _dock(node, stale) == ('no_evidence', 'no_evidence')
+
+
+def test_dock_evidence_is_recorded_once_per_change(ros, monkeypatch):
+    make, _ = ros
+    monkeypatch.setattr(mission_bridge, 'DOCK_RECORD_NS', 0)
+    node = make(GAZEBO + DOCK)
+
+    def rows():
+        db = node.bridge.controller.db
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='dock_evidence'").fetchone():
+            return []
+        return db.execute('SELECT arrival,charging,data FROM dock_evidence '
+                          'ORDER BY seq').fetchall()
+    for _ in range(3):
+        node.bridge.tick(node.now(), time.monotonic_ns())
+    assert rows() == []                                            # nothing known, no row
+    for charging in (False, False, True, True):
+        _robot(node, charging=charging)
+        node.bridge.tick(node.now(), time.monotonic_ns())
+    mono = node.link.status_mono + node.link.status_timeout_ns + 1
+    for _ in range(3):
+        node.bridge.tick(node.now(), mono)
+    assert [r[:2] for r in rows()] == [('arrived', 'unconfirmed'), ('arrived', 'sim_charging'),
+                                       ('no_evidence', 'no_evidence')]
+    basis = json.loads(rows()[1][2])
+    assert basis['charging'] is True and basis['dock'] == [-2.0, -3.455, 0.15]
+    assert basis['goal_succeeded'] is False and node.bridge.controller.state is None
+
+
+def test_dock_evidence_without_a_or_configuration(ros, make):
+    r = make()
+    r.step()
+    r.bridge.tick(r.now, r.mono)
+    s = r.bridge.mission_state(r.now, r.mono)                      # mock: no A status
+    assert (s['dock_arrival'], s['dock_charging']) == ('no_evidence', 'no_evidence')
+    make_node, _ = ros
+    node = make_node(GAZEBO)
+    _robot(node, charging=True)
+    assert _dock(node) == ('unset', 'sim_charging')
+
+
+@pytest.mark.parametrize('extra', [
+    ('dock_point', [1.0]), ('dock_point', [1.0, float('nan')]), ('dock_radius_m', 0.0),
+    ('dock_radius_m', True)])
+def test_malformed_dock_settings_refuse_to_start(ros, extra):
+    make, mission_node = ros
+    with pytest.raises(mission_node.StartRefused) as error:
+        make(GAZEBO + [extra])
+    assert extra[0] in str(error.value)
+
+
+def test_flickering_dock_evidence_is_recorded_once_per_second(make):
+    r = make()
+    here = {'arrival': 'arrived', 'contact': 'not_provided_by_a', 'charging': 'unconfirmed'}
+    away = here | {'arrival': 'not_arrived'}
+    start = r.now
+    for n in range(101):                       # 10 s at 10 Hz, changing every tick
+        r.now = start + n * 100 * MS
+        r.bridge.dock = lambda mono: (away if n % 2 else here, {})
+        r.bridge.tick(r.now, r.mono)
+
+    def rows():
+        return [a for a, in r.bridge.controller.db.execute(
+            'SELECT arrival FROM dock_evidence ORDER BY seq')]
+    assert 2 <= len(rows()) <= 11
+    r.bridge.dock = lambda mono: (here | {'charging': 'sim_charging'}, {})
+    for _ in range(12):                        # what stays is recorded in the end
+        r.now += 100 * MS
+        r.bridge.tick(r.now, r.mono)
+    assert r.bridge._dock_last['charging'] == 'sim_charging'
+
+
+def test_hold_id_survives_a_flicker_but_not_another_target(make):
+    r = make()
+
+    def hold():
+        found = r.bridge.holds(r.now, r.mono)
+        return found[0]['hold_id'] if found else None
+    r.step()
+    first = hold()
+    r.step(tracks=())
+    assert hold() is None and r.bridge.hold_known(first, r.now, r.mono)
+    r.step()
+    assert hold() == first
+    for _ in range(21):                        # gone for longer than HOLD_KEEP_NS
+        r.step(confirmed=0)
+        assert hold() is None
+    assert not r.bridge.hold_known(first, r.now, r.mono)
+    r.step()
+    second = hold()
+    assert second not in (None, first)
+    r.step(tracks=(2,))
+    assert hold() not in (None, second) and not r.bridge.hold_known(second, r.now, r.mono)
+    r.step()
+    third = hold()
+    assert third != second                     # back to the first target: a new hold
+    assert r.approve()[0] and r.cancel()[0] and r.state.phase == 'cancelling'
+    r.reply('canceled')
+    r.reply('stopped')
+    r.step()
+    assert r.state.phase == 'cancelled' and hold() not in (None, third)
+
+
+@pytest.mark.parametrize('call', ['return_unreceived', 'resume', 'close_on_site', 'cancel',
+                                  'receive', 'recover', 'approve', 'auto_on', 'auto_off'])
+def test_operator_requests_log_who_asked(moving, call):
+    args = (True,) if call == 'close_on_site' else ()
+    getattr(moving.bridge, call)(*args, moving.now, moving.mono, request_id='D-9',
+                                 operator='op9')
+    assert f'operator request kind={call} request_id=D-9 operator=op9' in moving.logs

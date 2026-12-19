@@ -17,7 +17,7 @@ MS = 1_000_000
 LIMIT = 50 * MS
 # Required for any dispatch with inputs. Long enough not to interfere here.
 TIMEOUTS = {name: 3600 * 1000 * MS for name in (
-    'response_timeout_ns', 'stop_timeout_ns', 'frame_timeout_ns')}
+    'response_timeout_ns', 'stop_timeout_ns', 'frame_timeout_ns')} | {'cooldown_ns': 0}
 FULL = Settings(min_battery=30.0, redispatch_ns=LIMIT, **TIMEOUTS)
 
 
@@ -433,6 +433,7 @@ def test_failed_return_locks(make):
     r.dispatch()
     for event in ('accepted', 'success', 'stopped'):
         r.send(event)
+    r.reobserve('o2')
     r.send('receive', frame=r.frame, ready=True)
     r.send('claim', ready=True, inputs=r.inputs())
     for event in ('accepted', 'aborted', 'stopped'):
@@ -580,3 +581,54 @@ def test_unconfirmed_helmet_holds_first_claim_of_operator_mission(make, value):
     r.reobserve('o3')
     r.claim()
     assert r.moves == ['op-m/handover']
+
+
+def test_cooldown_holds_every_target_after_any_mission(make):
+    r = make(settings=replace(FULL, redispatch_ns=0, cooldown_ns=LIMIT))
+    assert r.approve('op-m')                    # an approved mission counts too
+    r.finish()
+    closed = r.controller.state.last_ns
+    other = (*r.source, 2)
+    r.reobserve('t2')
+    r.frame.observations[0].track_id = 2
+    assert r.dispatch('m2', other, confirmed=other) == ['cooldown_wait']
+    r.now = closed + LIMIT - 2 * MS
+    assert r.dispatch('m2', other, confirmed=other) == ['cooldown_wait']
+    assert r.dispatch('m2', other, confirmed=other) == []
+    assert r.moves == ['m2/handover']
+
+
+def test_cooldown_unset_holds_only_after_a_mission(make):
+    r = make(settings=replace(FULL, redispatch_ns=0, cooldown_ns=None))
+    assert r.dispatch() == []
+    r.finish()
+    r.now += 10 * LIMIT
+    r.reobserve('o2')
+    assert r.dispatch('m2') == ['cooldown_unset']
+    assert r.approve()
+
+
+def test_switch_on_records_inputs_and_settings(make):
+    r = make()
+    on = r.controller.auto
+    assert on['inputs']['confirmed'] == list(r.target) and on['inputs']['battery'] == 80.0
+    assert on['settings']['min_battery'] == 30.0 and on['settings']['redispatch_ns'] == LIMIT
+    assert on['config_version'] == 'cfg1' and on['robot_session'] == 'a1'
+    assert on['source'] == r.source
+
+
+def test_hold_rows_stay_few_while_the_track_id_changes_every_frame(make):
+    r = make()
+    start = r.now
+    for n in range(200):                       # 20 s at 10 Hz
+        r.now = start + (n + 1) * 100 * MS
+        target = (*r.source, n + 10)
+        r.reobserve(f'n{n}')
+        r.frame.observations[0].track_id = target[2]
+        r.dispatch(target=target, confirmed=target,
+                   **({'loaded': False} if n % 2 else {'sensors_ok': False}))
+    rows = r.log('hold')
+    assert [h['reasons'] for h in rows[:2]] == [['sensors'], ['load']]
+    assert len(rows) == 4 and r.moves == []    # each reason at once, again after 10 s
+    r.dispatch(target=target, confirmed=target, battery=1.0)
+    assert r.log('hold')[-1]['reasons'] == ['battery_low'] and len(r.log('hold')) == 5

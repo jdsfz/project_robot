@@ -1,5 +1,6 @@
 """Static checks of mission.launch.py and config/mission.<env>.yaml. No ROS graph is started."""
 
+from dataclasses import fields
 import importlib.util
 from pathlib import Path
 
@@ -240,3 +241,109 @@ def test_on_mission_exit_raises_for_unexpected_exit():
 def test_launch_description_refuses_real_demo():
     with pytest.raises(ValueError):
         _run(env='real', params_file=str(CONFIG / 'mission.real.yaml'), demo_clock='true')
+
+
+# ---- auto mode limits ([C 임의] 미합의, OPEN-08) ----
+
+AUTO_LIMITS = {'sim_redispatch_ns': 300_000_000_000, 'sim_auto_cooldown_ns': 30_000_000_000}
+
+
+@pytest.mark.parametrize('env', ML.ENVS)
+def test_yaml_auto_limits_are_set_and_marked_provisional(env):
+    p = params(env)
+    lines = (CONFIG / f'mission.{env}.yaml').read_text(encoding='utf-8').splitlines()
+    for key, value in AUTO_LIMITS.items():
+        assert type(p[key]) is int and p[key] == value, key
+        line = next(x for x in lines if x.strip().startswith(key + ':'))
+        assert 'C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음' in line, key
+
+
+def test_yaml_auto_limits_are_node_parameters():
+    # A misspelt key would be ignored by the node and leave its default in force.
+    from robot_mission.mission_bridge import SimConfig
+    names = {'sim_' + f.name for f in fields(SimConfig)}
+    assert set(AUTO_LIMITS) <= names
+
+
+def test_no_env_switches_auto_mode_on():
+    # Only an operator request may: no config key or launch value does it.
+    for env in ML.ENVS:
+        assert not [k for k in (*params(env), *mission_dict(plan(env))) if 'auto_on' in k]
+
+
+# ---- A's charging position, display only (copied from A, 미합의, C-A6) ----
+
+def test_gazebo_dock_values_copy_a_battery_yaml():
+    # Fails on purpose when A's file changes (origin/main has 0.20): copy the new value.
+    path = PKG.parent / 'raspbot_bringup' / 'config' / 'battery.yaml'
+    if not path.exists():
+        pytest.skip('A package source is not next to this one')
+    a = yaml.safe_load(path.read_text(encoding='utf-8'))['battery_sim']['ros__parameters']
+    p = params('gazebo')
+    assert p['dock_point'] == [a['dock_x'], a['dock_y']]
+    assert p['dock_radius_m'] == a['dock_radius']
+
+
+def test_gazebo_dock_values_are_usable_and_marked_not_agreed():
+    from robot_mission.dock_evidence import dock_of
+    p = params('gazebo')
+    dock, problem = dock_of(p['dock_point'], p['dock_radius_m'])
+    assert problem == '' and dock == (*p['dock_point'], p['dock_radius_m'])
+    text = (CONFIG / 'mission.gazebo.yaml').read_text(encoding='utf-8')
+    for key in ('dock_point', 'dock_radius_m'):
+        line = next(x for x in text.splitlines() if x.strip().startswith(key + ':'))
+        assert '미합의 C-A6' in line, key
+
+
+@pytest.mark.parametrize('env', ['mock', 'real'])
+def test_dock_values_stay_out_of_mock_and_real(env):
+    assert not {'dock_point', 'dock_radius_m'} & set(params(env))
+
+
+# ---- D TCP server keys ([C 제안] D 미합의, C-D1.6) ----
+
+@pytest.mark.parametrize('env, enabled', [('mock', True), ('gazebo', True), ('real', False)])
+def test_yaml_d_tcp_defaults(env, enabled):
+    p = params(env)
+    assert p['d_tcp_enable'] is enabled  # real stays off until the real network is decided
+    assert p['d_tcp_host'] == '127.0.0.1'  # local only by default: no authentication
+    assert p['d_tcp_port'] == 8765
+
+
+def test_d_tcp_yaml_keys_are_marked_c_proposal():
+    for env in ML.ENVS:
+        lines = (CONFIG / f'mission.{env}.yaml').read_text(encoding='utf-8').splitlines()
+        for key in ('d_tcp_enable:', 'd_tcp_host:', 'd_tcp_port:'):
+            line = next(x for x in lines if x.strip().startswith(key))
+            assert '[C 제안](D 미합의, C-D1.6)' in line, (env, key)
+
+
+def test_d_tcp_auto_keeps_file_values():
+    for env in ML.ENVS:
+        m = mission_dict(plan(env))
+        assert 'd_tcp_enable' not in m and 'd_tcp_port' not in m
+
+
+def test_d_tcp_launch_overrides():
+    m = mission_dict(plan('gazebo', d_tcp_enable='false', d_tcp_port='18765'))
+    assert m['d_tcp_enable'] is False and m['d_tcp_port'] == 18765
+    m = mission_dict(plan('real', d_tcp_enable='true'))
+    assert m['d_tcp_enable'] is True and 'd_tcp_port' not in m
+
+
+@pytest.mark.parametrize('port', ['0', '65536', '-1', 'abc', '80.5', ' 8765'])
+def test_d_tcp_bad_port_refused(port):
+    with pytest.raises(ValueError):
+        plan('mock', d_tcp_port=port)
+
+
+def test_d_tcp_bad_enable_refused():
+    with pytest.raises(ValueError):
+        plan('mock', d_tcp_enable='yes')
+
+
+@needs_launch
+def test_launch_description_passes_d_tcp_args():
+    actions = _run(env='mock', params_file=str(CONFIG / 'mission.mock.yaml'),
+                   d_tcp_port='18765')
+    assert len(actions) == 4

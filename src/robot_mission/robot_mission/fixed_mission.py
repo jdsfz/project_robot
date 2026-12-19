@@ -110,6 +110,8 @@ class Mission:
         self.reason = reason or self.reason
 
 
+# C provisional, no request: how often the same hold reasons are recorded again.
+HOLD_REPEAT_NS = 10_000_000_000
 CLOSED = {'completed', 'unreceived', 'cancelled', 'rejected'}
 # C has ended the goal: replacing issues a new one after the stop, halting asks the operator.
 ENDING = {'cancelling', 'replacing', 'halting'}
@@ -157,6 +159,7 @@ class Controller:
         self._clock_fault = False  # kept until watch or handle has locked the mission
         self._frames, self._rx_ns = {}, {}  # newest frame and its arrival, by camera
         self._conflicts = {}  # newest stamp that came with two contents, by camera
+        self.receive_refusal = []  # why the latest receive event was refused
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS approvals(mid TEXT PRIMARY KEY, obs TEXT UNIQUE);
@@ -168,6 +171,11 @@ class Controller:
         """)
         with self._transaction() as m:
             if m and m.phase not in CLOSED:
+                # Name the lock (reason 'restart': [C proposal], not agreed with D). An
+                # earlier lock keeps its own reason; a reason left over from before the
+                # lock (e.g. of an operator_wait) is replaced.
+                if not locked(m) or not m.reason:
+                    m.reason = 'restart'
                 m.recovering = True
                 m.stop_ns = 0
                 self._record('restart', m)
@@ -259,12 +267,25 @@ class Controller:
             self._log('off', now, {'reasons': reasons, **who})
 
     def _hold(self, reasons, now, mid, target):
-        """Record why a dispatch was held, once per change rather than per frame."""
+        """
+        Record why a dispatch was held, once per change rather than per frame.
+
+        New reasons are recorded at once. In a run of hold rows, reasons this mission
+        already had there (with another target, or alternating) are recorded again only
+        HOLD_REPEAT_NS later, so a track ID that changes every frame adds no row each.
+        """
         data = {'reasons': reasons, 'mid': mid, 'target': target}
-        row = self.db.execute(
-            'SELECT kind,data FROM dispatch_log ORDER BY seq DESC LIMIT 1').fetchone()
-        if row != ('hold', json.dumps(data)):
-            self._log('hold', now, data)
+        rows = self.db.execute('SELECT kind,data,now FROM dispatch_log '
+                               'ORDER BY seq DESC LIMIT 50').fetchall()
+        if rows and rows[0][:2] == ('hold', json.dumps(data)):
+            return
+        for kind, text, at in rows:
+            if kind != 'hold' or not 0 <= now - at < HOLD_REPEAT_NS:
+                break
+            known = json.loads(text)
+            if (known['reasons'], known['mid']) == (reasons, mid):
+                return
+        self._log('hold', now, data)
 
     def _watch(self, m, now, inputs=None, frame=None):
         """Turn auto mode off on a lock, clock reversal, lost input or changed baseline."""
@@ -436,6 +457,10 @@ class Controller:
                 or (m.phase == 'pending' and m.issued)):
             return False, None
         reason = self._loss(m, inputs, frame, now)
+        if m.phase == 'receipt' and inputs.robot_session not in (None, m.session):
+            # A restarted while the operator hands over: that A can take no return goal
+            # of this mission. Ask the operator (cancel closes it) instead of waiting on.
+            reason = 'robot_session_changed'
         limit = self.settings.receipt_timeout_ns
         if (not reason and m.phase == 'receipt' and limit is not None
                 and now - m.since_ns >= limit):
@@ -570,7 +595,10 @@ class Controller:
             if reasons:
                 self._log('refused', now, {'reasons': reasons, 'operator': operator}, request_id)
             else:
-                self._log('on', now, {'operator': operator, **baseline}, request_id)
+                # inputs (target key, battery...) and settings are for the record only.
+                self._log('on', now, {'operator': operator, **baseline,
+                                      'inputs': asdict(inputs),
+                                      'settings': asdict(self.settings)}, request_id)
             return reasons
 
     def disable_auto(self, operator, *, now):
@@ -659,6 +687,9 @@ class Controller:
             reasons += ['conflicting_frame'] * self._conflict(target[0])
             reasons += dispatch.redispatch_unmet(ob, self._closed_ns(target),
                                                  self.settings, now)
+            if old and old.phase in CLOSED:
+                reasons += [r for r in dispatch.cooldown_unmet(
+                    old.last_ns, self.settings, now) if r not in reasons]
             if not mid:
                 reasons.append('mission_id')
             if not reasons and not self._open(mid, target, frame, ob, inputs.robot_session,
@@ -742,13 +773,15 @@ class Controller:
             return []
 
     def close_on_site(self, request_id, operator, evidence, *, stop_confirmed, now,
-                      inputs=None):
+                      inputs=None, robot_moving=None):
         """Close a locked mission whose result A can no longer report.
 
         operator and evidence describe the on-site check. It only closes the mission:
         no command is sent. Without a final result it also needs proof that A cannot report
         one: inputs showing A lost or restarted, or the response timeout after the latest
-        cancel. Return refusal reasons, or [] when closed.
+        cancel. robot_moving=True (C's own fresh evidence that the robot moves) refuses it
+        whatever the operator confirms; None means C cannot tell.
+        Return refusal reasons, or [] when closed.
         """
         if not all(isinstance(v, str) and v.strip() for v in (request_id, operator, evidence)):
             return ['evidence_required']
@@ -773,10 +806,14 @@ class Controller:
                                    else 'result_pending')
             if self._clock_fault:
                 reasons.append('clock_reversed')
+            if robot_moving is True:
+                # User decision of 12-19 recorded by D (C-D1 #11); the name is a
+                # [C proposal] taken from D's example, not agreed.
+                reasons.append('robot_moving')
             if stop_confirmed is not True:
                 reasons.append('stop_evidence')
             data = {'operator': operator, 'evidence': evidence,
-                    'stop_confirmed': stop_confirmed is True}
+                    'stop_confirmed': stop_confirmed is True, 'robot_moving': robot_moving}
             if reasons:
                 self._log('refused', now, {'reasons': reasons, **data}, request_id)
                 return reasons
@@ -876,6 +913,31 @@ class Controller:
             self._auto_off(['recovery_lock'], now)
         return command
 
+    def _receipt_observation(self, m, frame, now, ready):
+        """
+        Return (observation, []) that supports a receipt now, or (None, reasons).
+
+        The target must be seen again after the receipt wait began, that is after the
+        stop was confirmed; same rule and name (old_observation) as resume. PPE is not
+        checked: the worker may already wear the delivered helmet.
+        Reason names are [C proposal], not agreed with D (C-D1 #15) or B (C-B1 #4):
+        stop_evidence, robot_not_ready, old_observation, and those of follow.check_target
+        (target_expired, position_invalid also for a wrong frame_id, target_changed,
+        target_lost, input_lost, input_invalid).
+        """
+        reasons = []
+        if not self._stopped(m, now):
+            reasons.append('stop_evidence')
+        if ready is not True:
+            reasons.append('robot_not_ready')
+        seen = follow.check_target(frame, m.target, now_ns=now)
+        if seen.action is not None:
+            return None, reasons + [seen.reason]
+        ob = next(o for o in frame.observations if o.track_id == m.target[2])
+        if time_to_ns(ob.last_seen) <= m.since_ns:
+            reasons.append('old_observation')
+        return (None, reasons) if reasons else (ob, [])
+
     def _late(self, m, event, goal, session, now, stamp):
         """Keep an ignored A response in the history without touching the mission."""
         if m and event in RESULTS | {'accepted', 'rejected'}:
@@ -948,11 +1010,17 @@ class Controller:
             else:
                 m.phase = 'unreceived' if m.unreceived else 'completed'
         elif event == 'receive' and m.phase == 'receipt':
-            # PPE is not checked: the worker may already wear the delivered helmet.
             frame = self._accept(frame, now, m.target[0])
-            if (not self._stopped(m, now) or ready is not True or follow.check_target(
-                    frame, m.target, now_ns=now).action is not None):
+            ob, self.receive_refusal = self._receipt_observation(m, frame, now, ready)
+            if ob is None:
                 return False
+            # What the receipt rests on, stored with it in one transaction. The key and
+            # its fields are [C proposal], not agreed with D. Times are ROS ns.
+            m.basis['receipt'] = {
+                'observation_id': ob.observation_id, 'captured_ns': time_to_ns(ob.last_seen),
+                'position': [float(getattr(ob.position, a)) for a in ('x', 'y', 'z')],
+                'frame_id': frame.header.frame_id, 'stop_ns': m.stop_ns, 'stop_goal': m.goal,
+                'waiting_since_ns': m.since_ns, 'received_ns': now}
             m.received = True
             m.next_goal()
             m.point = 'base'

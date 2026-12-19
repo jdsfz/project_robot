@@ -16,7 +16,7 @@ SEC = 1000 * MS
 TARGET = ('cam', 's1', 7)
 # Test values only; the team has not decided any of these.
 CONFIG = FollowConfig(standoff_m=1.0, update_threshold_m=0.5, min_interval_ns=200 * MS)
-SETTINGS = {'min_battery': 30.0, 'redispatch_ns': 50 * MS, 'follow': CONFIG,
+SETTINGS = {'min_battery': 30.0, 'redispatch_ns': 50 * MS, 'cooldown_ns': 0, 'follow': CONFIG,
             'hazard_zones': [], 'response_timeout_ns': 2 * SEC, 'stop_timeout_ns': SEC,
             'frame_timeout_ns': 500 * MS}
 
@@ -97,6 +97,11 @@ class Run:
             goal = goal or self.state.last_goal  # A only knows the goal that ended.
         self.sent(self.controller.handle(
             event, goal or self.state.goal, 'a1', **(args | updates)))
+
+    def receive(self, *args, **changes):
+        """Receipt on an observation captured after the stop was confirmed."""
+        self.now += MS
+        self.send('receive', frame=self.frame(*args, **changes), ready=True)
 
     def claim(self, frame=None, **inputs):
         self.send('claim', frame=frame, inputs=self.inputs(**inputs))
@@ -216,7 +221,7 @@ def test_round_trip_with_one_replacement(make):
     r.send('success')
     r.send('stopped')
     assert r.phase == 'receipt'
-    r.send('receive', frame=r.frame(5.0), ready=True)
+    r.receive(5.0)
     r.send('claim', ready=True, inputs=r.inputs())
     for event in ('accepted', 'success', 'stopped'):
         r.send(event)
@@ -477,7 +482,7 @@ def test_loss_after_arrival_closes_receipt_without_cancel(make, stopped_first):
     if not stopped_first:
         r.send('stopped')
     assert r.phase == 'operator_wait'
-    r.send('receive', frame=r.frame(), ready=True)
+    r.receive()
     assert not r.state.received
     assert r.sentlist == [MOVE1]
 
@@ -486,7 +491,7 @@ def test_loss_on_return_trip_does_not_cancel(make):
     r = make().moving()
     r.send('success')
     r.send('stopped')
-    r.send('receive', frame=r.frame(), ready=True)
+    r.receive()
     for loss in LOSS.values():
         r.see(**loss)
     r.send('stopped')  # The earlier stop evidence has expired by now.
@@ -831,7 +836,7 @@ def test_return_does_not_need_confirmed_helmet(make, confirmed):
     r = make().moving()
     r.send('success')
     r.send('stopped')
-    r.send('receive', frame=r.frame(ob=helmet(confirmed)), ready=True)
+    r.receive(ob=helmet(confirmed))
     assert r.state.received
     r.send('claim', ready=True, frame=r.frame(ob=helmet(confirmed)), inputs=r.inputs())
     assert r.sentlist == [MOVE1, ('move', 'm1/base')]

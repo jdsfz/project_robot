@@ -33,6 +33,9 @@ def helmet_confirmed(ob):
 class Settings:
     min_battery: float | None = None    # Inputs.battery와 같은 단위
     redispatch_ns: int | None = None    # 임무 종료 뒤 같은 대상의 자동 재출동 제한
+    # 임무 종료 뒤 모든 대상의 자동 출동 대기. C 임의, 다른 파트 미합의(OPEN-08).
+    # 재출동 제한은 track 기준이라, 같은 사람이 새 track_id를 받으면 걸리지 않는다.
+    cooldown_ns: int | None = None
     # 응답·정지·프레임 제한은 하나라도 미설정이면 inputs를 쓰는 출동을 보류한다.
     response_timeout_ns: int | None = None  # 이동 수락, 취소한 목표의 최종 결과
     stop_timeout_ns: int | None = None      # 최종 결과 뒤의 정지 근거
@@ -43,8 +46,8 @@ class Settings:
     drivable_areas: list | None = None      # None이면 주행 가능 검사를 A에 맡긴다
 
     def __post_init__(self):
-        for value in (self.min_battery, self.redispatch_ns, self.response_timeout_ns,
-                      self.stop_timeout_ns, self.frame_timeout_ns,
+        for value in (self.min_battery, self.redispatch_ns, self.cooldown_ns,
+                      self.response_timeout_ns, self.stop_timeout_ns, self.frame_timeout_ns,
                       self.receipt_timeout_ns):
             if value is not None and (not _number(value) or value < 0):
                 raise ValueError('settings must be non-negative numbers or None')
@@ -177,3 +180,15 @@ def redispatch_unmet(ob, closed_ns, settings, now):
     if ob is not None and time_to_ns(ob.last_seen) <= closed_ns:
         return ['redispatch_old_observation']
     return []
+
+
+def cooldown_unmet(closed_ns, settings, now):
+    """직전 임무(대상 무관)가 closed_ns에 끝났을 때 자동 출동을 막는 사유."""
+    # 사유 이름 cooldown_unset, cooldown_wait는 [C 제안], 다른 파트 미합의.
+    if closed_ns is None:
+        return []
+    if settings.cooldown_ns is None:
+        return ['cooldown_unset']
+    if now < closed_ns:  # 시계가 초기화되어 경과 시간을 알 수 없다.
+        return ['redispatch_time_unknown']
+    return ['cooldown_wait'] if now - closed_ns < settings.cooldown_ns else []
