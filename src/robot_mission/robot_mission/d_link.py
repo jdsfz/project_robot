@@ -288,7 +288,10 @@ class Protocol:
 
     @staticmethod
     def encode(msg):
-        return (json.dumps(msg, separators=(',', ':'), ensure_ascii=False) + '\n').encode()
+        # A lone surrogate has no UTF-8 form; backslashreplace turns it into its valid
+        # JSON escape, so nothing D or B sent can stop a message to D.
+        return (json.dumps(msg, separators=(',', ':'), ensure_ascii=False)
+                + '\n').encode('utf-8', 'backslashreplace')
 
     # ----------------------------------------------------------- parsing
     def parse(self, line):
@@ -306,7 +309,9 @@ class Protocol:
         if not isinstance(msg, dict):
             return None, self.error(BAD_FRAME, 'not a JSON object')
         rid = msg.get('request_id')
-        rid = rid if isinstance(rid, str) and len(rid) <= MAX_ID_CHARS else None
+        # Echoed in errors only if usable.
+        rid = rid if (isinstance(rid, str) and len(rid) <= MAX_ID_CHARS
+                      and rid.isprintable()) else None
         for name in ('v', 'type'):
             if name not in msg:
                 return None, self.error(MISSING_FIELD, f'{name} missing', rid)
@@ -326,6 +331,11 @@ class Protocol:
         if len(msg['request_id']) > MAX_ID_CHARS:
             return None, self.error(MISSING_FIELD, f'request_id longer than {MAX_ID_CHARS} '
                                                    'characters')
+        # These go to the log and the DB: same rule as for A's IDs (parse_status). The
+        # answer keeps the code missing_field, like every other unusable field.
+        if not msg['request_id'].isprintable():
+            return None, self.error(MISSING_FIELD, 'request_id has control or other '
+                                                   'non-printable characters')
         for name in ('mission_id', 'hold_id', 'operator', 'robot_id'):
             if msg.get(name) is not None and not isinstance(msg[name], str):
                 return None, self.error(MISSING_FIELD, f'{name} must be a string or null',
@@ -333,6 +343,11 @@ class Protocol:
             if len(msg.get(name) or '') > MAX_ID_CHARS:
                 return None, self.error(MISSING_FIELD, f'{name} longer than {MAX_ID_CHARS} '
                                                        'characters', rid)
+            # operator is a name a person typed (tabs, wide or zero-width spaces): it must
+            # never stop a cancel, so it is taken as it is and only escaped in the log.
+            if name != 'operator' and not (msg.get(name) or '').isprintable():
+                return None, self.error(MISSING_FIELD, f'{name} has control or other '
+                                                       'non-printable characters', rid)
         args = msg.get('args')
         if args is not None and not isinstance(args, dict):
             return None, self.error(MISSING_FIELD, 'args must be an object', rid)
@@ -343,6 +358,8 @@ class Protocol:
             return None, self.error(MISSING_FIELD, f'args {unknown} not accepted for '
                                                    f'{msg["kind"]} (accepted: {list(allowed)})',
                                     rid)
+        # Free text an operator may type over several lines, so its characters are not
+        # checked. It is neither logged nor stored; a log line would escape it (one_line).
         reason = (args or {}).get('reason')
         if reason is not None and (not isinstance(reason, str)
                                    or len(reason) > MAX_REASON_CHARS):
@@ -734,6 +751,8 @@ class Console:
     def _run(self, msg, now, mono):
         kind, rid = msg['kind'], msg['request_id']
         operator = msg.get('operator') or None
+        if operator and not operator.strip():
+            operator = None   # blank, e.g. one full-width space: same as no name given
         if self.shutting_down:
             # Never a false accept: nothing runs once the node is shutting down.
             reply = self.protocol.reply(msg, False, [SHUTTING_DOWN], '',

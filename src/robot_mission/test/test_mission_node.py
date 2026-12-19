@@ -8,7 +8,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from robot_mission import mission_bridge
-from robot_mission.mission_bridge import MissionBridge, parse_status
+from robot_mission.mission_bridge import MissionBridge, one_line, parse_status
 
 MS = 1_000_000
 
@@ -1813,3 +1813,50 @@ def test_operator_requests_log_who_asked(moving, call):
     getattr(moving.bridge, call)(*args, moving.now, moving.mono, request_id='D-9',
                                  operator='op9')
     assert f'operator request kind={call} request_id=D-9 operator=op9' in moving.logs
+
+
+FORGED = ['\n', '\r', '\r\n', '\x00', '\x1b[2K', '\x85', '\u2028', '\u202e']
+
+
+def test_one_line_escapes_only_what_is_not_printable():
+    assert one_line('a\nb\rc\x00d\x1be') == 'a\\nb\\rc\\x00d\\x1be'
+    assert one_line('홍길동 op-1 (현장)') == '홍길동 op-1 (현장)'
+    assert one_line('\ud800').isascii()
+    assert one_line('a\\nb') == 'a\\\\nb' != one_line('a\nb')   # typed or escaped: told apart
+
+
+@pytest.mark.parametrize('bad', FORGED)
+def test_no_identifier_can_forge_a_log_line(moving, bad):
+    """Straight into the bridge, past the TCP checks; B's observation ID as well."""
+    forged = f'x{bad}[INFO] auto mode on'
+    for call in ('receive', 'cancel', 'approve', 'auto_off'):
+        getattr(moving.bridge, call)(moving.now, moving.mono, request_id=f'{call}{forged}',
+                                     operator=forged)
+    moving.reply('canceled')
+    moving.reply('stopped')
+    moving.step(observation_id=forged)
+    assert moving.approve()[0]
+    assert sum('[INFO] auto mode on' in text for text in moving.logs) >= 5
+    assert all(text.isprintable() for text in moving.logs)
+    state = json.dumps(moving.bridge.mission_state(moving.now, moving.mono))
+    assert state.isprintable()                   # the state topic is escaped JSON
+
+
+def test_node_log_writes_one_line(ros, monkeypatch):
+    make, mission_node = ros
+    logger = _Logger()
+    monkeypatch.setattr(mission_node.MissionNode, 'get_logger', lambda self: logger)
+    node = make([])
+    for level in ('info', 'warn', 'error'):
+        node.log(level, 'a\n[ERROR] forged')
+    assert [text for _, text in logger.lines[-3:]] == ['a\\n[ERROR] forged'] * 3
+    assert all(text.isprintable() for _, text in logger.lines)
+
+
+def test_node_escapes_a_bridge_line_only_once(ros, monkeypatch):
+    make, mission_node = ros
+    logger = _Logger()
+    monkeypatch.setattr(mission_node.MissionNode, 'get_logger', lambda self: logger)
+    node = make([])
+    node.bridge.log('info', 'a\nb\\c')
+    assert logger.lines[-1][1] == 'a\\nb\\\\c'

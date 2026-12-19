@@ -28,6 +28,7 @@ from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 
 from robot_mission import observation_intake as oi
+from robot_mission.mission_bridge import one_line
 
 RECEIVER_CLOCK_UNSET = 'receiver_clock_unset'
 
@@ -71,6 +72,8 @@ class ObservationReader(Node):
     def on_frame(self, msg):
         mono = time.monotonic_ns()
         now_ns = self.get_clock().now().nanoseconds
+        # B가 보낸 문자열은 로그에 가짜 줄을 만들지 못하게 이스케이프한다(아래 로그의
+        # 줄 나눔은 이 노드가 넣은 것만 남는다).
         source = msg.camera_id or '<empty camera_id>'
 
         resumed = self.silence.on_receive(source, mono)
@@ -78,7 +81,7 @@ class ObservationReader(Node):
             # 재개 뒤 첫 프레임 결정은 이전과 같아도 다시 로그한다.
             self.last_summary.pop(source, None)
             self.get_logger().info(
-                f'source={source} event={oi.SilenceMonitor.RESUMED}')
+                f'source={one_line(source)} event={oi.SilenceMonitor.RESUMED}')
 
         if now_ns <= 0:
             # 수신 측 ROS 시계 미시작(use_sim_time인데 /clock 미수신).
@@ -91,14 +94,14 @@ class ObservationReader(Node):
         if (msg.observations and len(decisions) == len(msg.observations)
                 and decisions != (RECEIVER_CLOCK_UNSET,)):
             lines = [
-                f'  {oi.target_key(msg, ob)} decision={d} '
-                f'track_state={ob.track_state} {oi.ppe_summary(ob)}'
+                one_line(f'  {oi.target_key(msg, ob)} decision={d} '
+                         f'track_state={ob.track_state} {oi.ppe_summary(ob)}')
                 for ob, d in zip(msg.observations, decisions)]
         else:
             lines = []
-        summary = (f'source={source} session={msg.session_id} '
-                   f'status={msg.source_status} '
-                   f'decisions={",".join(decisions)}')
+        summary = one_line(f'source={source} session={msg.session_id} '
+                           f'status={msg.source_status} '
+                           f'decisions={",".join(decisions)}')
 
         key = (summary, tuple(lines))
         if self.log_every_frame or self.last_summary.get(source) != key:
@@ -112,7 +115,7 @@ class ObservationReader(Node):
         mono = time.monotonic_ns()
         for source, event, gap in self.silence.check(mono):
             self.get_logger().warning(
-                f'source={source} event={event} '
+                f'source={one_line(source)} event={event} '
                 f'no_message_for={gap / oi.NS_PER_SEC:.2f}s '
                 '(receive silence, not an explicit DISCONNECTED)')
         if (not self.last_summary and not self.nothing_reported

@@ -720,6 +720,10 @@ def test_node_serves_a_mission_over_tcp_and_exits_cleanly(tmp_path):
     assert m['basis']['receipt']['captured_ns'] > m['basis']['receipt']['waiting_since_ns']
     assert rechecks == [(m['mid'], 'not_worn')]      # the test worker never puts it on
     text = (tmp_path / 'node.log').read_text()
+    assert [x for x in text.splitlines() if 'forged' in x] == [
+        x for x in text.splitlines()
+        if 'kind=cancel request_id=D-odd operator=x\\t\\n[ERROR] forged line \\ud800' in x]
+    assert text.count('forged') == 1
     assert 'C proposal, not agreed with D (C-D1.6)' in text and 'no authentication' in text
     assert 'Traceback' not in text, text
 
@@ -760,8 +764,11 @@ def _serve_a_mission(port, node):
     mid2 = reply['mission_id']
     d.wait(lambda m: m['type'] == 'state' and m['state'] == 'NAVIGATING'
            and m['mission_id'] == mid2, 10)
-    cancel = d.request('cancel', mid2)
-    assert cancel['accepted'], cancel
+    # An operator name with a tab, a line break and broken Unicode does not stop it.
+    d.client.send(line(request_id='D-odd', kind='cancel', mission_id=mid2,
+                       operator='x\t\n[ERROR] forged line \ud800') + b'\n')
+    cancel = d.wait(lambda m: m.get('request_id') == 'D-odd', 10)
+    assert cancel['type'] == 'c_reply' and cancel['accepted'], cancel
     a = d.wait(lambda m: m['type'] == 'a_result'
                and m['request_id'] == cancel['request_id'], 10)
     assert a['ok'] and a['detail'] == 'cancel_accepted'
@@ -1262,3 +1269,87 @@ def test_approving_a_flickering_hold_names_the_real_reason(glue):
     glue.step()
     [reply] = glue.send(line(request_id='f2', kind='approve', hold_id=item['hold_id']))
     assert reply['accepted'] and r.kinds() == ['move']
+
+
+# Control characters in what D sends --------------------------------------------
+
+BAD_CHARS = ['\n', '\r', '\x00', '\x1b', '\u2028', '\ud800']
+
+
+@pytest.mark.parametrize('bad', BAD_CHARS)
+@pytest.mark.parametrize('name', ['request_id', 'mission_id', 'hold_id', 'robot_id'])
+def test_non_printable_identifiers_are_refused(glue, name, bad):
+    r = glue.r
+    r.step()
+    before = len(r.logs)
+    fields = {'request_id': 'r1', 'kind': 'approve', 'operator': 'D-op1'}
+    [out] = glue.send(line(**fields | {name: f'x{bad}[INFO] forged'}))
+    assert out['type'] == 'error' and out['code'] == 'missing_field'
+    assert name in out['detail'] and 'non-printable' in out['detail']
+    assert out.get('request_id') == (None if name == 'request_id' else 'r1')
+    Protocol.encode(out)                         # can be sent whatever D put in
+    assert r.sent == [] and r.logs[before:] == []
+    assert not r.bridge.controller.db.execute(
+        "SELECT 1 FROM sqlite_master WHERE name='d_requests'").fetchone()
+
+
+def test_korean_operator_and_multi_line_reason_are_accepted(glue):
+    r = glue.r
+    r.step()
+    [out] = glue.send(line(request_id='요청-1', kind='approve', operator='홍길동 (관제 1)',
+                           args={'reason': '현장 확인\n이상 없음\x1b'}))
+    assert out['accepted']
+    assert ('operator request kind=approve request_id=요청-1 operator=홍길동 (관제 1)'
+            in r.logs)
+    assert all(text.isprintable() for text in r.logs)
+    assert not any('현장 확인' in text for text in r.logs)
+
+
+@pytest.mark.parametrize('odd', ['\n', '\t', '\u00a0', '\u3000', '\u200b', '\ud800'])
+@pytest.mark.parametrize('form', ['{}', '홍{}길동'])
+def test_an_odd_operator_name_never_stops_a_request(glue, odd, form):
+    r = glue.r
+    name = form.format(odd)
+    r.step()
+    [out] = glue.send(line(request_id='r1', kind='approve', operator=name))
+    assert out['accepted'] and r.kinds() == ['move']
+    r.reply('accepted')
+    [out] = glue.send(line(request_id='r2', kind='cancel', mission_id=glue.mid,
+                           operator=name))
+    assert out['accepted'] and r.kinds()[-1] == 'cancel'
+    for rid, kind in (('r3', 'auto_on'), ('r4', 'auto_off')):
+        [out] = glue.send(line(request_id=rid, kind=kind, operator=name))
+        assert out['type'] == 'c_reply' and 'operator_required' not in out['reasons']
+    assert out['accepted']                       # auto_off
+    r.reply('canceled')
+    r.reply('stopped')
+    r.step()
+    glue.step()
+    assert r.state.phase == 'cancelled'
+    for msg in glue.out:
+        raw = Protocol.encode(msg)
+        assert raw.count(b'\n') == 1 and json.loads(raw) == msg
+    json.dumps(r.bridge.mission_state(r.now, r.mono)).encode()     # the state topic
+    assert all(text.isprintable() for text in r.logs)
+    assert sum('request_id=r2 ' in text for text in r.logs) == 1
+    rows = r.bridge.controller.db.execute('SELECT data FROM d_requests').fetchall()
+    assert [json.loads(d)['operator'] for d, in rows] == [name] * 4
+
+
+def test_a_blank_operator_can_still_close_on_site(glue):
+    r = glue.r
+    r.step()
+    assert glue.send(request('r1', 'approve'))[0]['accepted']
+    [out] = glue.send(line(request_id='r2', kind='close_on_site', mission_id=glue.mid,
+                           operator='\u3000', args={'on_site_confirmed': True}))
+    assert 'evidence_required' not in out['reasons']
+
+
+def test_encode_survives_broken_unicode():
+    raw = Protocol.encode({'a': 'x\ud800\udfff한'})
+    assert json.loads(raw.decode('utf-8'))['a'].startswith('x') and '한'.encode() in raw
+
+
+def test_a_long_operator_is_still_refused(glue):
+    [out] = glue.send(line(request_id='r1', kind='cancel', operator='x' * 129))
+    assert out['code'] == 'missing_field' and 'operator longer' in out['detail']
