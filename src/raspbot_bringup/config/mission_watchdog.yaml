@@ -1,0 +1,6 @@
+# C 생존 신호 감시 (T-C-15). 수치는 C-A3.3 C 제안값, A·C 합의 전 임시값
+mission_watchdog:
+  ros__parameters:
+    timeout: 1.0        # s, 마지막 신호를 받은 뒤 이 시간이 지나면 목표 전체 취소 (C-A3.3 #4, 단조 시계)
+    check_period: 0.05  # s, 시한 확인 주기
+    retry_period: 1.0   # s, 끊긴 동안 진행 중 목표가 보이면 다시 취소하는 간격
