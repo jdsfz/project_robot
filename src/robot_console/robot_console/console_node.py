@@ -45,10 +45,10 @@ from robot_console.camera_image import (
     check_transport, compressed_to_jpeg, compressed_value, raw_value)
 from robot_console.console_state import (
     apply_link_event, AutoOffWatch, build_state, check_request_target, FLEET_KINDS,
-    InputMonitor, KIND_LABELS, odom_value, parse_robots, RequestTracker, ROBOT_INPUTS,
-    SHARED_INPUTS)
+    InputMonitor, KIND_HINTS, KIND_LABELS, NO_A_KINDS, odom_value, parse_robots, RequestTracker,
+    ROBOT_INPUTS, SHARED_INPUTS)
 from robot_console.mission_link import MockMissionLink
-from robot_console.mission_protocol import check_id_text, NO_MISSION_KINDS
+from robot_console.mission_protocol import check_args, check_id_text, NO_MISSION_KINDS
 from robot_console.mission_tcp import TcpMissionLink
 from robot_console.robot_status import SessionWatch, status_value, stop_reason_value
 from robot_console.web_api import make_handler, render_page
@@ -277,6 +277,8 @@ class ConsoleNode(Node):
                 self.robots, self.shared, self.robot_monitors, self.tracker,
                 holds, now, time.time(),
                 request_kinds=KIND_LABELS, fleet_kinds=sorted(FLEET_KINDS),
+                request_hints=KIND_HINTS,   # 작업 10 R5에서 추가
+                no_a_kinds=sorted(NO_A_KINDS),   # 작업 10 r1 D1: 확인 창 문구용, A 단계 없는 종류
                 operator_default=self.operator_default,
                 mock={'mission_link': self.link.source == 'mock', 'mode': self.link.mode},
                 # 아래는 작업 09에서 추가한 키 (기존 키는 그대로, R16)
@@ -286,10 +288,12 @@ class ConsoleNode(Node):
             state['holds'] = holds
             return state
 
-    def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None):
+    def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None, args=None):
         now, wall = time.monotonic(), time.time()
         robot_id = check_request_target(kind, robot_id, self.robot_ids)
         hold_id = check_id_text('hold_id', hold_id)
+        # 보내기 전에 C와 같은 규칙으로 막는다: 현장 종료 확인값 없음 → 400 (작업 10 R3)
+        args = check_args(kind, args)
         for name, value in (('operator', operator), ('mission_id', mission_id)):
             if value is not None and not isinstance(value, str):
                 raise ValueError(f'{name}는 문자열이어야 합니다: {value!r}')
@@ -309,7 +313,8 @@ class ConsoleNode(Node):
                 mission = self.shared.view(now)['mission']
                 if mission['status'] == 'ok' and isinstance(mission['value'], dict):
                     mission_id = str(mission['value'].get('mission_id') or '')
-            req = self.tracker.new(kind, mission_id, operator, now, wall, robot_id, hold_id)
+            req = self.tracker.new(kind, mission_id, operator, now, wall, robot_id, hold_id,
+                                   args)
             sent = self.link.submit(req, now)
             if not sent:
                 # 연결이 없을 때 누른 요청은 모아 두지 않는다 (R11 ③)
@@ -317,6 +322,7 @@ class ConsoleNode(Node):
             self.get_logger().info(
                 f'요청 {req.request_id} {kind} robot={robot_id or "전체"} '
                 f'mission={mission_id} hold={hold_id} operator={operator!r}'
+                f'{f" args={args}" if args else ""}'
                 f'{"" if sent else " — C 연결 없음, 보내지 않음"}')
             return req.view()
 

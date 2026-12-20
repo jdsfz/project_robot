@@ -19,6 +19,9 @@ D ↔ C 연결부의 모의(MockMissionLink).
 다만 흐름은 C 12-19 구현과 같게 둔다 (작업 09 R8·R10): approve는 hold_id로 대기 항목을
 가리키고 다르면 hold_mismatch로 거부하며, A 단계 없는 종류(NO_A_KINDS)는 C 수락에서
 상태를 바꾸고 A 결과를 보내지 않는다.
+D-10 복구 요청 4종도 받는다 (작업 10 R9): return_unreceived·resume은 C 수락 뒤 A 확인,
+recover·close_on_site는 C 수락으로 끝. close_on_site는 args.on_site_confirmed가 true가 아니면
+stop_evidence로 거부한다(C fixed_mission.close_on_site와 같은 사유 코드).
 """
 from robot_console.console_state import NO_A_KINDS
 
@@ -54,6 +57,9 @@ class MockMissionLink:
             # 배정은 C가 정한다. 모의는 C 배정 규칙을 흉내 내지 않으므로 늘 None이다.
             'assigned_robot': None,
             'candidates': None,
+            # C state의 복구 잠금 (작업 10 R6). 모의는 잠그지 않는다.
+            'recovering': False,
+            'reason': '',
         }
         self._hold = None
         if hold_since is not None:
@@ -84,6 +90,11 @@ class MockMissionLink:
                 and (self._hold is None or self._hold['hold_id'] != hold_id)):
             self._pending.append((c_at, ('c', rid, False, 'hold_mismatch',
                                          {'reasons': ['hold_mismatch']}), None))
+            return True
+        args = getattr(request, 'args', None) or {}
+        if request.kind == 'close_on_site' and args.get('on_site_confirmed') is not True:
+            self._pending.append((c_at, ('c', rid, False, 'stop_evidence',
+                                         {'reasons': ['stop_evidence']}), None))
             return True
         if request.kind in NO_A_KINDS:
             # A 단계 없는 종류: C 수락에서 상태를 바꾸고 끝난다 (C 14절 1)
@@ -122,6 +133,15 @@ class MockMissionLink:
             m['auto_mode'] = True
         elif kind == 'auto_off':
             m['auto_mode'] = False
+        elif kind == 'return_unreceived':
+            m['state'] = 'RETURNING'
+        elif kind == 'resume':
+            m['state'] = 'NAVIGATING'
+        elif kind == 'recover':
+            m['recovering'] = False
+        elif kind == 'close_on_site':
+            m['state'] = 'CLOSED'
+            m['recovering'] = False
 
     def snapshot(self):
         return dict(self._mission, source=self.source, mode=self.mode)

@@ -176,6 +176,8 @@
   .ops .ab.big small { color:#c9ccd2; }
   .ops .ag { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .ops .ag .ab { flex-direction:column; align-items:flex-start; justify-content:center; gap:1px; }
+  /* C 수락 조건 안내(작업 10 R5)는 두 칸 격자에서 줄바꿈한다 */
+  .ops .ag .ab small { white-space:normal; }
   .ops .ab.busy { border-style:dashed; border-color:#e3c77f; background:var(--wait-soft); color:var(--wait); }
   .ops .ab.busy small { color:var(--wait); }
   .ops .arow { display:flex; align-items:center; gap:6px; font-size:12px; padding-top:7px; border-top:1px solid #f0f1f3; white-space:nowrap; }
@@ -197,6 +199,16 @@
   #dlg .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
   #dlg button { padding:8px 14px; border-radius:9px; border:1px solid #c7cad0; background:#fff; font-weight:600; }
   #dlg button.dk { background:var(--navy); color:#fff; border-color:var(--navy); }
+  #dlg button.dk:disabled { background:#c7cad0; border-color:#c7cad0; cursor:not-allowed; }
+  /* 현장 종료 확인 창 (작업 10 R4) */
+  #dlg-extra { font-size:12.5px; }
+  #dlg-extra .ev { border:1px solid var(--line, #e3e5e9); border-radius:10px; padding:8px 10px; margin:0 0 8px; }
+  #dlg-extra .ev div { display:flex; justify-content:space-between; gap:8px; padding:1px 0; }
+  #dlg-extra .ev div > span:last-child { text-align:right; overflow-wrap:anywhere; min-width:0; }
+  #dlg-extra label.chk { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; border-radius:10px; background:var(--wait-soft); font-weight:700; color:var(--ink); cursor:pointer; }
+  #dlg-extra label.chk input { width:18px; height:18px; margin:1px 0 0; flex-shrink:0; }
+  #dlg-extra textarea { width:100%; box-sizing:border-box; min-height:44px; margin-top:4px; font:inherit; padding:6px 8px; border:1px solid #c7cad0; border-radius:8px; resize:vertical; }
+  .codes { display:block; font-size:11px; color:var(--sub); font-family:ui-monospace, monospace; overflow-wrap:break-word; }
 
   /* 1280×720: 조작 영역(오른쪽)을 먼저 줄이지 않는다 */
   @media (max-width:1600px) {
@@ -321,7 +333,8 @@
   <div class="box">
     <h3 id="dlg-title"></h3>
     <p id="dlg-body"></p>
-    <p>버튼은 C에 보내는 요청이며 즉시 실행되지 않습니다. A 확인이 와야 완료입니다. <b>취소는 비상 정지가 아닙니다.</b></p>
+    <div id="dlg-extra"></div>
+    <p><span id="dlg-note">버튼은 C에 보내는 요청이며 즉시 실행되지 않습니다.</span> <b>취소는 비상 정지가 아닙니다.</b></p>
     <div class="row"><button id="dlg-cancel">닫기</button><button class="dk" id="dlg-ok">요청 보내기</button></div>
   </div>
 </div>
@@ -428,7 +441,7 @@ function valueOf(inp, fmt) {
 function stageCells(s, r) {
   let c = r.c_accepted === null
     ? (r.stage === 'no_c_reply' ? '<b class="unk-t">◌ 확인 안 됨</b><em>C 무응답</em>' : '<b class="wait-t">◔ 대기</b>')
-    : (r.c_accepted ? `<b class="ok-t">✔ 수락</b><em>${hms(r.c_wall)}</em>` : `<b class="bad-t">✖ 거부</b><em>${esc(rejectText(r))}</em>`);
+    : (r.c_accepted ? `<b class="ok-t">✔ 수락</b><em>${hms(r.c_wall)}</em>` : `<b class="bad-t">✖ 거부</b><em>${esc(rejectText(r))}</em>${rejectCodes(r)}`);
   // 보내지 않음·C 재시작은 C 칸에, A 단계 없음·A 수락 전 끝남은 A 칸에 따로 적는다 (작업 09 R10~R12)
   if (r.stage === 'not_sent' || r.stage === 'c_restarted') {
     c = r.stage === 'not_sent' ? '<b class="bad-t">✖ 보내지 않음</b><em>C 연결 없음</em>' : '<b class="unk-t">◌ 결과 모름</b><em>C 재시작</em>';
@@ -446,6 +459,17 @@ function stageCells(s, r) {
 // C 거부 사유 문구. 서버(console_state.REASON_LABELS)가 만든 stage_label에서 「거부: 」 뒤를 쓴다.
 function rejectText(r) {
   return r.stage === 'c_rejected' && r.stage_label.startsWith('거부: ') ? r.stage_label.slice(4) : r.c_reason;
+}
+// 거부 칸에 원래 C 사유 코드와 C 문구를 작게 함께 보인다 (작업 10 R8). 한국어 문구와 같으면 되풀이하지 않는다.
+function rejectCodes(r) {
+  const parts = [];
+  if (r.c_reasons && r.c_reasons.length) parts.push(r.c_reasons.join(', '));
+  else if (r.c_reason) parts.push(r.c_reason);
+  // C 문구가 「refused: 코드들」로 코드를 되풀이할 뿐이면 빼고, 그 밖의 값(phase 등)이 있으면 함께 보인다
+  const same = r.c_detail === 'refused: ' + (r.c_reasons || []).join(',');
+  if (r.c_detail && !same && !parts.includes(r.c_detail)) parts.push(r.c_detail);
+  const text = parts.filter((p) => p && p !== rejectText(r)).join(' · ');
+  return text ? `<span class="codes">${esc(text)}</span>` : '';
 }
 function stagePill(r) {
   if (r.stage === 'no_c_reply' || r.stage === 'no_a_reply') return '<span class="pill p-unk">◌ 확인 안 됨 · 완료 아님</span>';
@@ -466,7 +490,7 @@ function requestCard(s, r, extra = '') {
 }
 
 // ---- 확인 필요 (F7 결과를 보여 줄 뿐, 분기는 kind ID로만) ----
-const ATT_GROUP = {mission_hold: 'hold', request_unconfirmed: 'unconfirmed', request_waiting_a: 'unconfirmed', input_stale: 'stale'};
+const ATT_GROUP = {mission_hold: 'hold', mission_recovering: 'lock', request_unconfirmed: 'unconfirmed', request_waiting_a: 'unconfirmed', input_stale: 'stale'};
 function attentionCard(s, it) {
   const ago = it.since ? secs(s.server_time - it.since) : '시각 제공 안 됨';
   if (it.kind === 'mission_hold') {
@@ -480,6 +504,16 @@ function attentionCard(s, it) {
       `<div><small>보류 사유</small><b>${esc(it.reason_text || it.reason)}</b></div></div>` +
       `<div class="why">ⓘ 이 승인 대기 항목(${esc(it.hold_id || '?')})을 승인 요청합니다. 배정은 C가 정하며 거부될 수 있습니다.</div>` +
       `<div class="acts"><button class="go" data-ask="approve" data-robot="" data-hold="${esc(it.hold_id ?? '')}">✓ 출동 승인 요청 (배정은 C)</button></div></div>`;
+  }
+  if (it.kind === 'mission_recovering') {
+    // C state.recovering이 참일 때만 서버가 만든다. reason은 C 값 그대로 (작업 10 R6)
+    const who = it.robot_id ? badge(s, it.robot_id) : '<span class="rb all">C 임무</span>';
+    const old = it.stale ? ' <span class="bad-t">(C 연결 단절, 마지막 값)</span>' : '';
+    return `<div class="nd hot${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">복구 잠금</span><b>${who} 운영자 복구 필요</b>` +
+      `<span class="due mono">${esc(it.phase || '')}</span></div><h3>${esc(it.mission_id || '임무 ID 없음')}${old}</h3>` +
+      `<div class="facts"><div><small>C 사유</small><b>${esc(it.reason || '제공 안 됨')}</b></div>` +
+      `<div><small>배정 로봇</small><b>${it.robot_id ? badge(s, it.robot_id) : '<span class="off-t">제공 안 됨</span>'}</b></div></div>` +
+      `<div class="why">ⓘ 로봇 카드에서 「복구 잠금 해제」(정지 근거 필요) 또는 「현장 종료」를 요청합니다. 판단은 C가 합니다.</div></div>`;
   }
   if (it.kind === 'request_unconfirmed' || it.kind === 'request_waiting_a') {
     const r = s.requests.find((q) => q.request_id === it.request_id);
@@ -506,14 +540,17 @@ function renderLeft(s) {
   $('att-count').textContent = att.length;
   $('att-count').className = 'cnt' + (att.length ? '' : ' zero');
   document.querySelectorAll('#left-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === ui.leftTab));
-  const segs = {all: att.length, hold: 0, unconfirmed: 0, stale: 0};
+  const segs = {all: att.length, hold: 0, lock: 0, unconfirmed: 0, stale: 0};
   att.forEach((it) => { segs[ATT_GROUP[it.kind]] = (segs[ATT_GROUP[it.kind]] || 0) + 1; });
   if (ui.leftTab === 'attention') {
-    $('att-seg').innerHTML = [['all', '전체'], ['hold', '승인'], ['unconfirmed', '미확인'], ['stale', '단절']].map(([k, l]) =>
+    // 복구 잠금 칸은 잠금 항목이 있을 때(또는 그 칸을 고른 동안)만 보인다 (작업 10 R6)
+    const segList = [['all', '전체'], ['hold', '승인'], ['lock', '잠금'], ['unconfirmed', '미확인'], ['stale', '단절']]
+      .filter(([k]) => k !== 'lock' || segs.lock || ui.attFilter === 'lock');
+    $('att-seg').innerHTML = segList.map(([k, l]) =>
       `<button data-seg="${k}" class="${ui.attFilter === k ? 'on' : ''}">${l} ${segs[k]}</button>`).join('');
     const shown = att.filter((it) => ui.attFilter === 'all' || ATT_GROUP[it.kind] === ui.attFilter);
     $('left-list').innerHTML = shown.map((it) => attentionCard(s, it)).join('') || '<div class="empty">확인할 일이 없습니다.</div>';
-    $('left-desc').textContent = 'C가 운영자 결정을 기다리거나, 완료가 확인되지 않았거나, 입력이 끊긴 일입니다. 원인이 풀리면 사라집니다.';
+    $('left-desc').textContent = 'C가 운영자 결정을 기다리거나(승인·복구 잠금), 완료가 확인되지 않았거나, 입력이 끊긴 일입니다. 원인이 풀리면 사라집니다.';
   } else if (ui.leftTab === 'history') {
     $('att-seg').innerHTML = '';
     $('left-list').innerHTML = s.requests.map((r) => requestCard(s, r)).join('') || '<div class="empty">요청 없음</div>';
@@ -535,6 +572,10 @@ function renderLeft(s) {
 }
 
 // ---- 로봇 카드 (F10) ----
+// 복구 잠금 항목. C가 배정 로봇을 주면 그 로봇만, 주지 않으면(C에 로봇 ID 없음) 모든 로봇 카드에 「C 임무」로 보인다 (작업 10 R6, J33)
+function recoveringFor(s, rid) {
+  return s.attention.find((it) => it.kind === 'mission_recovering' && (!it.robot_id || it.robot_id === rid));
+}
 function renderFleet(s) {
   $('fleet').innerHTML = s.robot_order.map((rid) => {
     const r = s.robots[rid];
@@ -552,9 +593,11 @@ function renderFleet(s) {
       return `<span class="${st === 'ok' ? 'ok' : st === 'stale' ? 'x' : 'n'}">${st === 'ok' ? '●' : st === 'stale' ? '⨯' : '—'} ${INPUT_SHORT[n]}</span>`;
     }).join('');
     const age = I.odom.age_s == null ? '—' : secs(I.odom.age_s);
+    const lock = recoveringFor(s, rid);
+    const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(lock.reason || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (C 임무, 배정 로봇 제공 안 됨)'}` : '';
     return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
       `${badge(s, rid)}<span class="nm">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
-      `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lastSeen}</span>` +
+      `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lockLine}${lastSeen}</span>` +
       `<span class="dots">${dots}<span class="t">위치 ${age}</span></span></button>`;
   }).join('');
 }
@@ -781,7 +824,9 @@ function renderDetail(s) {
     `<span style="text-align:right"><small>대상</small><br><b class="mono">${esc(mv.target_key)} · ${esc(mv.ppe)}</b></span></div>` +
     `<div class="row"><span><small>배정 로봇</small><br><b>${mv.assigned_robot ? badge(s, mv.assigned_robot) + (mine ? ' 이 로봇' : ' 다른 로봇') : '<span class="off-t">제공 안 됨</span>'}</b></span>` +
     `<span style="text-align:right"><small>도착 예상</small><br><b class="off-t">제공 안 됨</b></span></div>` +
-    (mv.hold_reason ? `<div class="row"><span><small>보류 사유</small><br><b>${esc(mv.hold_reason)}</b></span></div>` : '');
+    (mv.hold_reason ? `<div class="row"><span><small>보류 사유</small><br><b>${esc(mv.hold_reason)}</b></span></div>` : '') +
+    (mv.recovering === true ? `<div class="row"><span><small>복구 잠금 (C)</small><br><b class="bad-t">${esc(mv.reason || '사유 제공 안 됨')}</b></span>` +
+      `<span style="text-align:right"><small>단계</small><br><b class="mono">${esc(mv.phase || '제공 안 됨')}</b></span></div>` : '');
 
   const o = I.odom;
   $('tiles').innerHTML =
@@ -863,7 +908,7 @@ function renderButtons(s, rid, r) {
   h += `<div class="ag">${rest.map((k) => {
     const busy = activeRequest(s, rid, k);
     return `<button class="ab${busy ? ' busy' : ''}" data-ask="${esc(k)}" data-robot="${esc(rid)}"><span>${name} ${label(k)} 요청${busy ? ' — 진행 중' : ''}</span>` +
-      `<small>${busy ? stageNote(s, busy) : BUTTON_NOTES[k] || ''}</small></button>`;
+      `<small>${busy ? stageNote(s, busy) : esc(BUTTON_NOTES[k] || (s.request_hints || {})[k] || '')}</small></button>`;
   }).join('')}</div>`;
   $('robot-buttons').innerHTML = h;
   // 전체 자동 출동: 지금 상태는 C state.auto_mode로만 보인다 (c_reply로 정하지 않음, 14절 18).
@@ -919,10 +964,32 @@ function selectRobot(rid) {
   ui.selected = rid;
   render(ui.s);
 }
+// 현장 종료 확인 창 내용 (작업 10 R4). C 정지 근거·잠금 값은 받은 그대로, 없으면 「없음」으로 둔다.
+function closeOnSiteExtra(s) {
+  const m = s.shared.mission;
+  const mv = m.value || {};
+  const stop = typeof mv.stop_ms === 'number' && mv.stop_ms > 0
+    ? `${hms(mv.stop_ms / 1000)} · ${esc(mv.stop_source || '출처 제공 안 됨')}` : '<span class="off-t">C 정지 근거 없음</span>';
+  const lock = typeof mv.recovering === 'boolean' ? (mv.recovering ? '<b class="bad-t">잠금</b>' : '잠금 아님') : '<span class="off-t">제공 안 됨</span>';
+  const old = m.status === 'ok' ? '' : `<div><span class="bad-t">C 임무 ${m.status === 'never' ? '수신 전' : '단절 — 마지막 값'}</span><span></span></div>`;
+  return `<div class="ev">${old}<div><span>C 정지 근거</span><span>${stop}</span></div>` +
+    `<div><span>복구 잠금</span><span>${lock}</span></div>` +
+    `<div><span>C 사유</span><span>${esc(mv.reason || '—')}</span></div></div>` +
+    `<p>C가 로봇이 움직이는 중이라고 판단하면 거부될 수 있습니다 (<span class="mono">robot_moving</span>).</p>` +
+    `<label class="chk"><input type="checkbox" id="dlg-confirm">현장에서 로봇이 멈춘 것을 눈으로 확인함</label>` +
+    `<p style="margin-top:8px">사유 (선택, C 기록에 남음)<textarea id="dlg-reason" maxlength="512"></textarea></p>`;
+}
 function openDialog(kind, rid, mission, hold) {
   const s = ui.s;
   const robot = rid || null;
   const label = s.request_kinds[kind] || kind;
+  $('dlg-extra').innerHTML = '';
+  $('dlg-ok').disabled = false;
+  // 완료 기준 문구: A 단계 여부는 서버 표(no_a_kinds)를 따른다. 표가 없으면 완료 기준을 적지 않는다
+  const noA = s.no_a_kinds;
+  $('dlg-note').textContent = '버튼은 C에 보내는 요청이며 즉시 실행되지 않습니다.' +
+    (!Array.isArray(noA) ? '' : noA.includes(kind)
+      ? ' C가 받으면 끝납니다(A 단계 없음).' : ' C가 받은 뒤 A 확인이 와야 완료입니다.');
   if (kind === 'approve') {
     // 승인은 화면에 보인 승인 대기 항목(hold_id)을 가리킨다. 임무 ID는 보내지 않는다 (C 14절 5)
     ui.dialog = {kind, robot_id: null, mission_id: '', hold_id: hold || null};
@@ -933,15 +1000,35 @@ function openDialog(kind, rid, mission, hold) {
   }
   ui.dialog = {kind, robot_id: robot, mission_id: mission ?? $('mission-id').value};
   $('dlg-title').textContent = `${robotName(s, robot)} ${label} 요청`;
-  $('dlg-body').textContent = `대상: ${robot ? robotName(s, robot) + ' (' + robot + ')' : '전체'} · 임무 ID: ${ui.dialog.mission_id || '없음'} · 운영자: ${$('operator').value || '없음'}`;
+  const hint = (s.request_hints || {})[kind];
+  $('dlg-body').textContent = `대상: ${robot ? robotName(s, robot) + ' (' + robot + ')' : '전체'} · 임무 ID: ${ui.dialog.mission_id || '없음'} · 운영자: ${$('operator').value || '없음'}` +
+    (hint ? ` · C 수락 조건: ${hint}` : '');
+  if (kind === 'close_on_site') {
+    // 체크를 직접 해야 보내기가 켜진다. 기본값은 거짓 (사용자 결정 12-19)
+    $('dlg-extra').innerHTML = closeOnSiteExtra(s);
+    $('dlg-ok').disabled = true;
+    $('dlg-confirm').onchange = () => { $('dlg-ok').disabled = !$('dlg-confirm').checked; };
+  }
   $('dlg').classList.add('open');
 }
 function closeDialog() {
   ui.dialog = null;
   $('dlg').classList.remove('open');
+  $('dlg-extra').innerHTML = '';
+  $('dlg-ok').disabled = false;
 }
 $('dlg-cancel').onclick = closeDialog;
-$('dlg-ok').onclick = () => { const d = ui.dialog; closeDialog(); if (d) send(d); };
+$('dlg-ok').onclick = () => {
+  const d = ui.dialog;
+  if (d && d.kind === 'close_on_site') {
+    // 체크값을 그대로 on_site_confirmed로 보낸다. 사유는 적었을 때만 (작업 10 R4)
+    d.args = {on_site_confirmed: $('dlg-confirm').checked};
+    const reason = $('dlg-reason').value.trim();
+    if (reason) d.args.reason = reason;
+  }
+  closeDialog();
+  if (d) send(d);
+};
 $('operator').oninput = () => { $('operator').dataset.touched = '1'; renderWho(); };
 $('mission-id').oninput = () => { $('mission-id').dataset.touched = $('mission-id').value ? '1' : ''; renderWho(); };
 // 운영자·임무 ID 입력칸은 [변경]을 눌러야 열린다 (값과 기본값 처리는 그대로)
@@ -990,6 +1077,7 @@ async function send(d) {
   const body = {kind: d.kind, mission_id: d.mission_id, operator: $('operator').value};
   if (d.robot_id) body.robot_id = d.robot_id;
   if (d.hold_id) body.hold_id = d.hold_id;
+  if (d.args) body.args = d.args;
   try {
     const r = await fetchJson('/api/request', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     if (!r.ok) alert('요청 실패: ' + (r.data && r.data.error ? r.data.error : `HTTP ${r.status}`));

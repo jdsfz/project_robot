@@ -42,6 +42,13 @@ TYPES_FROM_C = ('hello', 'state', 'holds', 'c_reply', 'a_result', 'error')
 APPROVE = 'approve'
 NO_MISSION_KINDS = frozenset({'auto_on', 'auto_off'})   # mission_id 없이 보냄
 
+# 종류별로 받는 args (C d_link.py ARGS, C-D1.6 3·4절). 표에 없는 종류는 reason만.
+# C는 모르는 인자를 무시하지 않고 거부한다(오타 난 확인값이 통과하지 않게).
+ARGS = {'close_on_site': ('on_site_confirmed', 'reason')}
+DEFAULT_ARGS = ('reason',)
+MAX_REASON_CHARS = 512      # args.reason 자유 입력 상한 (C d_link.py MAX_REASON_CHARS)
+CLOSE_ON_SITE = 'close_on_site'
+
 
 def encode(msg, sent_ms):
     """전문 사전에 v·sent_ms를 넣어 한 줄 바이트로 만든다. msg에는 type이 있어야 한다."""
@@ -102,18 +109,50 @@ def check_id_text(name, value):
     return value
 
 
+def check_args(kind, args):
+    """
+    요청 종류별 args를 C와 같은 규칙으로 판정해 보낼 사전을 돌려준다. 잘못되면 ValueError.
+
+    C d_link.py parse와 같다: 허용 표(ARGS) 밖 인자는 거부, reason은 MAX_REASON_CHARS 이하 문자열,
+    close_on_site는 on_site_confirmed가 bool이어야 한다(없거나 bool 아니면 거부, R3).
+    C의 missing_field에 기대지 않고 D가 보내기 전에 막는다. None은 빈 인자.
+    """
+    if args is None:
+        args = {}
+    if not isinstance(args, dict):
+        raise ValueError(f'args는 JSON 객체여야 합니다: {args!r}')
+    allowed = ARGS.get(kind, DEFAULT_ARGS)
+    unknown = sorted(set(args) - set(allowed))
+    if unknown:
+        raise ValueError(f'{kind}에 보낼 수 없는 인자: {unknown} (받는 인자: {list(allowed)})')
+    out = dict(args)
+    reason = out.get('reason')
+    if reason is not None:
+        if not isinstance(reason, str) or len(reason) > MAX_REASON_CHARS:
+            raise ValueError(f'args.reason은 {MAX_REASON_CHARS}자 이하 문자열이어야 합니다')
+        try:
+            reason.encode('utf-8')
+        except UnicodeEncodeError as e:
+            raise ValueError(f'args.reason을 UTF-8로 바꿀 수 없습니다: {e}') from e
+        if reason == '':
+            out.pop('reason')   # 빈 사유는 사유 없음과 같다
+    if kind == CLOSE_ON_SITE and not isinstance(out.get('on_site_confirmed'), bool):
+        # 1·0·"true"를 확인으로 받지 않는다 (bool만, 사용자 결정 12-19 현장 확인)
+        raise ValueError('현장 종료에는 args.on_site_confirmed(true/false)가 필요합니다')
+    return out
+
+
 def request_message(request, args=None):
     """
     console_state.Request 하나를 request 전문 사전으로 만든다(v·sent_ms는 encode가 넣음).
 
     approve: hold_id와 mission_id ""(C holds의 mission_id는 늘 ""), 14절 5.
     auto_on·auto_off: mission_id 없음(13절 #25). 그 밖: 요청의 mission_id(13절 #1).
-    args: 종류별 허용 인자만(13절 #8). 지금 D 종류는 reason만 쓸 수 있고 없으면 {}.
+    args: 주지 않으면 요청에 저장된 args. 종류별 허용 인자만(check_args).
     """
-    args = dict(args or {})
-    unknown = set(args) - {'reason'}
-    if unknown:
-        raise ValueError(f'{request.kind}에 보낼 수 없는 인자: {sorted(unknown)}')
+    if args is None:
+        args = getattr(request, 'args', None)
+    args = check_args(request.kind, args)
     msg = {
         'type': 'request',
         'request_id': request.request_id,

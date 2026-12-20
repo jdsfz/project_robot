@@ -87,16 +87,16 @@ B 관측은 1차 범위에 따라 안전모 상태만 표시합니다.
 | GET | `/` | 관제 화면 |
 | GET | `/api/state` | 상태 (JSON, 아래 형태) |
 | GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
-| POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator"}` (아래 응답 코드) |
+| POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator", "hold_id", "args"}` (아래 응답 코드) |
 
-`/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`), `attention`(확인 필요 항목, 서버가 정렬), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `mock`. 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
+`/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`), `attention`(확인 필요 항목, 서버가 정렬), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `request_hints`(종류별 C 수락 조건 안내), `no_a_kinds`(C 수락에서 끝나는 종류, A 단계 없음), `mock`. 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
 
 `POST /api/request` 응답 코드:
 
 | 코드 | 경우 |
 |---|---|
 | 200 | 요청 생성. 본문은 생성된 요청 |
-| 400 | 본문이 JSON 객체가 아님(배열·문자열·숫자), 깨진 JSON·UTF-8, `Content-Length`가 0 이상의 정수가 아님, 본문이 선언 길이보다 짧음, `robot_id` 없음·목록 밖·전체 요청에 `robot_id` 있음, 잘못된 요청 종류 |
+| 400 | 본문이 JSON 객체가 아님(배열·문자열·숫자), 깨진 JSON·UTF-8, `Content-Length`가 0 이상의 정수가 아님, 본문이 선언 길이보다 짧음, `robot_id` 없음·목록 밖·전체 요청에 `robot_id` 있음, 잘못된 요청 종류, 종류별 `args` 위반(모르는 인자, `close_on_site`의 `on_site_confirmed`가 true/false가 아님, `reason`이 512자 초과) |
 | 408 | 선언한 길이만큼 본문이 `http_body_read_timeout` 안에 오지 않음 |
 | 411 | `Content-Length` 없음 |
 | 413 | `Content-Length`가 `http_max_body_bytes` 초과 |
@@ -107,7 +107,7 @@ B 관측은 1차 범위에 따라 안전모 상태만 표시합니다.
 
 화면은 모든 조회·요청에 `ui_fetch_timeout` 제한 시간을 두고, 앞 조회가 끝난 뒤 `ui_poll_interval`만큼 쉬고 다음 조회를 합니다. 서버가 연결만 받고 응답하지 않아도 제한 시간 뒤 "관제 서버 연결 끊김"을 표시합니다. 요청 버튼의 응답이 제한 시간을 넘으면 접수 여부가 확인되지 않았다고 알리고, 요청 이력에서 확인하게 합니다.
 
-요청 종류(`kind`)는 `approve`(출동 승인), `cancel`(취소), `auto_on`, `auto_off`(자동 모드 켜기·끄기), `pickup`(수령 확인)입니다. `auto_on`·`auto_off`는 전체 대상이라 `robot_id`를 넣지 않고, 나머지는 로봇 목록 안의 `robot_id`가 꼭 있어야 합니다.
+요청 종류(`kind`)는 `approve`(출동 승인), `cancel`(취소), `auto_on`, `auto_off`(자동 모드 켜기·끄기), `pickup`(수령 확인)과 D-10 복구 요청 `return_unreceived`(미수령 복귀), `resume`(재개), `recover`(복구 잠금 해제), `close_on_site`(현장 종료)입니다. `args`는 `reason`(선택, 512자 이하)만 받고, `close_on_site`는 `on_site_confirmed`(true/false, 필수)도 받습니다. `recover`·`close_on_site`는 C 처리로 끝나고 A 확인 단계가 없습니다. `auto_on`·`auto_off`는 전체 대상이라 `robot_id`를 넣지 않고, 나머지는 로봇 목록 안의 `robot_id`가 꼭 있어야 합니다.
 
 서버에는 인증이 없습니다. 기본으로 `127.0.0.1`에서만 열며, 다른 PC에서 보려면 시험망에서만 `http_host`를 `0.0.0.0`으로 바꿉니다.
 

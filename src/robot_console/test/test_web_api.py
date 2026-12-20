@@ -14,7 +14,8 @@ import threading
 
 import pytest
 
-from robot_console.console_state import check_request_target
+from robot_console.console_state import check_request_target, RequestTracker
+from robot_console.mission_protocol import check_args, request_message
 from robot_console.web_api import (
     check_request_headers, HttpError, make_handler, PAGE_CONFIG_MARK, parse_request_body,
     render_page)
@@ -43,6 +44,8 @@ class FakeNode:
         self.body_read_timeout = 0.5
         self.submitted = []
         self.hold_ids = []
+        self.messages = []   # 실제 함수로 만든 C 전문 (args가 전문까지 가는지 확인용)
+        self.tracker = RequestTracker(5.0, 30.0)
         self.logger = FakeLogger()
         self.fail_state = False
 
@@ -62,13 +65,16 @@ class FakeNode:
             raise KeyError(robot_id)
         return None
 
-    def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None):
-        """실제 노드와 같은 판정 함수로 대상 로봇을 확인하고 요청을 기록한다."""
+    def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None, args=None):
+        """실제 노드와 같은 판정 함수(대상 로봇·args)로 확인하고 요청과 C 전문을 기록한다."""
         self.hold_ids.append(hold_id)
-        if kind not in ('approve', 'cancel', 'auto_on'):
+        if kind not in ('approve', 'cancel', 'auto_on', 'close_on_site', 'recover'):
             raise ValueError(f'알 수 없는 요청 종류: {kind}')
         robot_id = check_request_target(kind, robot_id, ['r1', 'r2'])
+        args = check_args(kind, args)
         self.submitted.append((kind, mission_id, operator, robot_id))
+        req = self.tracker.new(kind, mission_id, operator, 0.0, 0.0, robot_id, hold_id, args)
+        self.messages.append(request_message(req))
         return {'request_id': 'R1', 'kind': kind, 'robot_id': robot_id}
 
 
@@ -319,3 +325,54 @@ def test_shipped_page_has_no_external_resources_and_required_notes():
     assert '확인 안 됨 · 완료 아님' in html
     # 선택 로봇이 바뀌면 확인 창을 닫는다 (F14, M4)
     assert re.search(r'function selectRobot[\s\S]*?closeDialog\(\)', html)
+
+
+# ---- 작업 10 R3: 현장 종료 확인값 ----
+
+@pytest.mark.parametrize('args', [
+    None,                               # args 없음
+    {},                                 # 확인값 없음
+    {'on_site_confirmed': 'true'},      # 문자열은 bool 아님
+    {'on_site_confirmed': 1},           # 1은 bool 아님
+    {'on_site_confirmed': None},
+])
+def test_close_on_site_without_bool_confirm_is_400(server, args):
+    """현장 종료에 on_site_confirmed(bool)가 없으면 C에 보내지 않고 400 (작업 10 R3)."""
+    node, port = server
+    req = {'kind': 'close_on_site', 'robot_id': 'r1', 'mission_id': 'M1'}
+    if args is not None:
+        req['args'] = args
+    body = json.dumps(req).encode()
+    status, data = post(port, body, json_headers(body))
+    assert status == 400 and 'on_site_confirmed' in data['error']
+    assert node.messages == []
+
+
+def test_close_on_site_confirmed_true_reaches_message(server):
+    """확인값 true면 200이고 C 전문 args에 on_site_confirmed: true와 사유가 그대로 실린다."""
+    node, port = server
+    body = json.dumps({'kind': 'close_on_site', 'robot_id': 'r1', 'mission_id': 'M1',
+                       'args': {'on_site_confirmed': True, 'reason': '현장 확인'}}).encode()
+    status, _ = post(port, body, json_headers(body))
+    assert status == 200
+    msg = node.messages[-1]
+    assert msg['kind'] == 'close_on_site' and msg['mission_id'] == 'M1'
+    assert msg['args'] == {'on_site_confirmed': True, 'reason': '현장 확인'}
+
+
+def test_close_on_site_confirmed_false_is_sent(server):
+    """false는 운영자가 확인하지 않았다는 값으로 그대로 보낸다(판단은 C, C-D1.6 4절)."""
+    node, port = server
+    body = json.dumps({'kind': 'close_on_site', 'robot_id': 'r1', 'mission_id': 'M1',
+                       'args': {'on_site_confirmed': False}}).encode()
+    status, _ = post(port, body, json_headers(body))
+    assert status == 200 and node.messages[-1]['args'] == {'on_site_confirmed': False}
+
+
+@pytest.mark.parametrize('args', [{'on_site_confirmed': True}, {'force': 1}, ['reason']])
+def test_recover_rejects_unknown_args(server, args):
+    """recover는 reason만 받는다. 모르는 인자·객체 아닌 args는 400 (C d_link ARGS와 같음)."""
+    node, port = server
+    body = json.dumps({'kind': 'recover', 'robot_id': 'r1', 'args': args}).encode()
+    status, _ = post(port, body, json_headers(body))
+    assert status == 400 and node.messages == []
