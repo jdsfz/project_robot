@@ -14,6 +14,7 @@ import uuid
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from project_robot_interfaces.msg import RobotStatus
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
@@ -65,7 +66,8 @@ class RobotStatusNode(Node):
         self.create_subscription(UInt8, 'safety/stop_reason', self.on_stop, 10)
         self.create_subscription(BatteryState, 'battery_state', self.on_battery, 10)
         self.pub = self.create_publisher(RobotStatus, 'robot/status', 10)
-        self.create_timer(0.2, self.tick)
+        # 벽시계가 뒤로 튀면(이 WSL PC는 ~30 s마다 ~2 s) 시스템 시계 타이머가 그만큼 멈춤 → 단조 시계로 돈다
+        self.create_timer(0.2, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
         self.get_logger().info(f'session {self.msg.session}')
 
     def on_nav(self, m):

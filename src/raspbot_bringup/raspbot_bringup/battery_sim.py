@@ -10,6 +10,7 @@ import time
 
 from geometry_msgs.msg import Twist
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
@@ -40,7 +41,8 @@ class BatterySim(Node):
         self.pub = self.create_publisher(BatteryState, 'battery_state', 10)
         # shortcut: 벽시계로 닳게 함(/clock 1 kHz 는 CPU 를 많이 씀). 시뮬을 멈춰도 닳는다, 시연엔 충분
         self.last = time.monotonic()
-        self.create_timer(1.0, self.tick)
+        # 벽시계가 뒤로 튀어도 1 Hz 유지
+        self.create_timer(1.0, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def on_cmd(self, m):
         self.moving = any(abs(v) > 1e-3 for v in (m.linear.x, m.linear.y, m.angular.z))
