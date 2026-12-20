@@ -9,6 +9,7 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
@@ -33,6 +34,8 @@ def generate_launch_description():
         DeclareLaunchArgument('start_x', default_value='0.0'),
         DeclareLaunchArgument('start_y', default_value='-3.2'),
         DeclareLaunchArgument('start_yaw', default_value='1.5708'),
+        # C 생존 신호 감시 (T-C-15). C 가 신호를 아직 안 보내므로 기본은 끔
+        DeclareLaunchArgument('mission_watchdog', default_value='false'),
 
         # shortcut: 위치 추정 없이 map→odom 을 시작 위치로 고정. 시뮬 odom 은 거의 정확해서 충분,
         #           실물은 바퀴가 미끄러져 오차가 쌓이므로 위치 보정 방법이 필요 (실습 09)
@@ -54,4 +57,7 @@ def generate_launch_description():
         Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
              name='lifecycle_manager_navigation', output='screen',
              parameters=[{'autostart': True, 'node_names': NAV_NODES}, sim]),
+        Node(package='raspbot_bringup', executable='mission_watchdog', output='screen',
+             parameters=[str(PKG / 'config' / 'mission_watchdog.yaml')],
+             condition=IfCondition(LaunchConfiguration('mission_watchdog'))),
     ])
