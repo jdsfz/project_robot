@@ -1,4 +1,4 @@
-from raspbot_bringup.mission_watchdog import MissionWatch, parse_beat
+from raspbot_bringup.mission_watchdog import MissionWatch, NavStall, parse_beat
 
 
 def test_parse_beat():
@@ -66,3 +66,51 @@ def test_on_canceled_survives_failed_call():
     g.cancel()
     MissionWatchdog.on_canceled(me, g)
     assert len(logs) == 2 and all('취소 호출 실패' in m for m in logs)
+
+
+def test_stall_feedback_keeps_alive():
+    s = NavStall(1.0, 1.0)
+    s.on_status(True, 0.0)
+    for t in (0.5, 1.0, 1.5):
+        s.on_feedback(t)
+        assert s.check(t + 0.9, True) is None
+
+
+def test_stall_when_feedback_stops_once():
+    s = NavStall(1.0, 1.0)
+    s.on_status(True, 0.0)
+    s.on_feedback(0.5)
+    assert s.check(1.5, True) is None  # 딱 시한까지는 살아 있음
+    assert s.check(1.51, True).startswith('feedback')
+    assert s.check(5.0, True) is None
+    assert s.stalled
+
+
+def test_stall_never_without_goal():
+    s = NavStall(1.0, 1.0)
+    assert s.check(100.0, False) is None
+    s.on_status(False, 100.0)
+    assert s.check(200.0, False) is None
+
+
+def test_stall_when_cancel_unanswered():
+    s = NavStall(1.0, 1.0)
+    s.on_cancel_sent(10.0)
+    s.on_cancel_sent(10.5)  # 다시 보내도 처음 보낸 시각으로 잼
+    assert s.check(11.0, False) is None
+    assert s.check(11.01, False).startswith('취소')
+    s2 = NavStall(1.0, 1.0)
+    s2.on_cancel_sent(10.0)
+    s2.on_cancel_answered()
+    assert s2.check(20.0, False) is None
+
+
+def test_stall_recovers_only_when_no_goal():
+    s = NavStall(1.0, 1.0)
+    s.on_status(True, 0.0)
+    assert s.check(1.1, True)
+    s.on_feedback(2.0)  # 되살아나도 목표가 남아 있으면 풀지 않음
+    assert s.check(2.1, True) is None and s.stalled
+    s.on_status(False, 3.0)
+    assert s.check(3.1, False) == 'recovered'
+    assert not s.stalled
