@@ -10,7 +10,10 @@
   validity_sec    관측 유효시간 (기본 1.0, 합의 전 임시값)
   camera_id       입력원 이름 (기본 fake_cctv_0)
   frame_id        위치 좌표계 (기본 map)
+  session_tag     session_id에 넣는 꼬리표 (기본: 시작마다 무작위, 시험용 고정값 가능)
 """
+
+import secrets
 
 from builtin_interfaces.msg import Time
 from project_robot_interfaces.msg import (
@@ -49,6 +52,9 @@ class FakeObservationPublisher(Node):
         self.camera_id = self.declare_parameter(
             'camera_id', 'fake_cctv_0').value
         self.frame_id = self.declare_parameter('frame_id', 'map').value
+        # C-B2 #8: 실제 B 노드처럼 다시 띄우면 session_id가 달라지게 한다
+        self.session_tag = (self.declare_parameter('session_tag', '').value
+                            or secrets.token_hex(3))
 
         if self.scenario not in fake_scenarios.SCENARIOS:
             raise ValueError(
@@ -67,10 +73,13 @@ class FakeObservationPublisher(Node):
             f'scenario={self.scenario} rate={rate}Hz '
             f'validity={self.validity}s -> /perception/observations')
 
+    def session_id(self, index):
+        return f'{self.camera_id}-{self.session_tag}-s{index}'
+
     def on_timer(self):
         now = self.get_clock().now().nanoseconds * 1e-9
         frame = self.make_frame(now - self.start, self.dt, self.validity)
-        session_id = f'{self.camera_id}-s{frame.session_index}'
+        session_id = self.session_id(frame.session_index)
 
         msg = TargetObservationArray()
         msg.header.stamp = _to_time(self.start + frame.stamp)
