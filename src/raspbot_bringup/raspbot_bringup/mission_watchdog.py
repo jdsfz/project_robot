@@ -107,7 +107,11 @@ class MissionWatchdog(Node):
         self.cancel.call_async(CancelGoal.Request()).add_done_callback(self.on_canceled)
 
     def on_canceled(self, f):
-        r = f.result()
+        # result() 는 예외가 있으면 다시 던지고, 취소된 future 면 None
+        r = None if f.exception() else f.result()
+        if r is None:
+            self.get_logger().error(f'취소 호출 실패: {f.exception()!r}')
+            return
         self.get_logger().warn(f'취소 응답: 코드 {r.return_code}, 취소된 목표 {len(r.goals_canceling)}개')
 
 

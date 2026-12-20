@@ -50,3 +50,19 @@ def test_two_c_alternating_cancels_every_switch():
     w = MissionWatch(1.0)
     w.beat('a', 1, 10.0)
     assert [w.beat(s, 2, 10.1 + k * 0.1) for k, s in enumerate('baba')] == ['session_changed'] * 4
+
+
+def test_on_canceled_survives_failed_call():
+    from types import SimpleNamespace
+    from rclpy.task import Future
+    from raspbot_bringup.mission_watchdog import MissionWatchdog
+    logs = []
+    log = SimpleNamespace(error=logs.append, warn=logs.append)
+    me = SimpleNamespace(get_logger=lambda: log)
+    f = Future()
+    f.set_exception(RuntimeError('service gone'))
+    MissionWatchdog.on_canceled(me, f)  # AttributeError 없이 오류 로그만
+    g = Future()
+    g.cancel()
+    MissionWatchdog.on_canceled(me, g)
+    assert len(logs) == 2 and all('취소 호출 실패' in m for m in logs)
