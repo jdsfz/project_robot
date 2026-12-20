@@ -1,14 +1,14 @@
 """
-D ↔ C 연결부. 지금은 모의(MockMissionLink)만 있다.
+D ↔ C 연결부의 모의(MockMissionLink).
 
-C의 D용 상태·조회 계약과 승인·취소 창구가 정해지면 같은 메서드를 가진
-실제 연결부(ROS 서비스·토픽 또는 DB 읽기)를 추가하고 console_node의
-mission_link 파라미터로 고른다. 화면 쪽 코드는 아래 세 메서드만 쓴다.
+실제 연결부는 mission_tcp.TcpMissionLink다
+(console_node의 mission_link 파라미터: mock | tcp). 화면 쪽 코드는 아래 메서드만 쓴다.
 
-    submit(request, now)   요청 전달 (Request: console_state.Request)
+    submit(request, now)   요청 전달 (Request: console_state.Request). 보냈으면 True
     poll(now)              도착한 응답 목록
-                           ('c', request_id, accepted, reason)
-                           ('a', request_id, ok, detail)
+                           ('c', request_id, accepted, reason[, extra])
+                           ('a', request_id, ok, detail[, extra])
+                           tcp는 'hello'·'state'·'lost'·'log' 사건도 준다 (mission_tcp 참고)
     snapshot()             현재 임무 상태 사전 (화면 표시용). 배정 로봇
                            assigned_robot과 배정 후보 candidates는 C가 준 값만
                            담고, 없으면 None이다 (D는 배정을 추정하지 않는다, UI 설계 M7)
@@ -16,7 +16,11 @@ mission_link 파라미터로 고른다. 화면 쪽 코드는 아래 세 메서�
 
 모의 연결부는 C 판단 규칙을 흉내 내지 않는다. 화면이 세 단계와 무응답을
 제대로 보여 주는지 확인하기 위한 대역이며, 화면에 '모의'로 표시한다.
+다만 흐름은 C 12-19 구현과 같게 둔다 (작업 09 R8·R10): approve는 hold_id로 대기 항목을
+가리키고 다르면 hold_mismatch로 거부하며, A 단계 없는 종류(NO_A_KINDS)는 C 수락에서
+상태를 바꾸고 A 결과를 보내지 않는다.
 """
+from robot_console.console_state import NO_A_KINDS
 
 MOCK_NORMAL = 'normal'      # C 수락 → A 확인
 MOCK_C_REJECT = 'c_reject'  # C가 항상 거부
@@ -67,20 +71,33 @@ class MockMissionLink:
             }
 
     def submit(self, request, now):
+        """모의는 같은 프로세스 안이라 늘 보낸 것으로 본다 (True)."""
         rid = request.request_id
+        c_at = now + self.c_delay
         if self.mode == MOCK_C_SILENT:
-            return
+            return True
         if self.mode == MOCK_C_REJECT:
-            self._pending.append((now + self.c_delay, ('c', rid, False, '모의 거부'), None))
-            return
-        self._pending.append((now + self.c_delay, ('c', rid, True, ''), None))
+            self._pending.append((c_at, ('c', rid, False, '모의 거부'), None))
+            return True
+        hold_id = getattr(request, 'hold_id', None)
+        if (request.kind == 'approve' and hold_id is not None
+                and (self._hold is None or self._hold['hold_id'] != hold_id)):
+            self._pending.append((c_at, ('c', rid, False, 'hold_mismatch',
+                                         {'reasons': ['hold_mismatch']}), None))
+            return True
+        if request.kind in NO_A_KINDS:
+            # A 단계 없는 종류: C 수락에서 상태를 바꾸고 끝난다 (C 14절 1)
+            self._pending.append((c_at, ('c', rid, True, ''), request.kind))
+            return True
+        self._pending.append((c_at, ('c', rid, True, ''), None))
         if self.mode == MOCK_A_SILENT:
-            return
-        a_at = now + self.c_delay + self.a_delay
+            return True
+        a_at = c_at + self.a_delay
         if self.mode == MOCK_A_FAIL:
             self._pending.append((a_at, ('a', rid, False, '모의 실패'), None))
-            return
+            return True
         self._pending.append((a_at, ('a', rid, True, '모의 확인'), request.kind))
+        return True
 
     def poll(self, now):
         due = [p for p in self._pending if p[0] <= now]
@@ -111,3 +128,12 @@ class MockMissionLink:
 
     def holds(self):
         return [dict(self._hold)] if self._hold else []
+
+    def view(self):
+        """연결 상태 (화면 표시용). 모의는 늘 같은 프로세스 안이다."""
+        return {'kind': 'mock', 'status': 'connected', 'status_label': '모의 (연결 없음)',
+                'mode': self.mode, 'holds_provided': True}
+
+    def close(self, timeout=0.0):
+        """모의는 정리할 것이 없다."""
+        return True

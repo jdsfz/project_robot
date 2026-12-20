@@ -18,7 +18,11 @@ D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3
   GET  /                화면
   GET  /api/state       전체 상태 JSON
   GET  /api/camera.jpg?robot=r1  그 로봇의 마지막 카메라 영상 (없으면 404)
-  POST /api/request     {"kind", "robot_id", "mission_id", "operator"} → 요청 생성
+  POST /api/request     {"kind", "robot_id", "mission_id", "operator", "hold_id"} → 요청 생성
+
+C 임무 연결(mission_link): mock(모의, 기본) 또는 tcp(C 임무 노드의 TCP 서버에 붙음, C-D1.6).
+tcp에서는 C state 전문을 실제로 받은 때만 C 임무 입력의 수신 시각을 갱신하고,
+소켓이 끊기면 기한과 관계없이 바로 단절로 둔다 (작업 09 R6).
 
 파라미터는 config/console.yaml 참고. 기한 값은 팀 합의 전 잠정값이다.
 """
@@ -40,9 +44,12 @@ from rclpy.qos import HistoryPolicy, qos_profile_sensor_data, QoSProfile, Reliab
 from robot_console.camera_image import (
     check_transport, compressed_to_jpeg, compressed_value, raw_value)
 from robot_console.console_state import (
-    build_state, check_request_target, FLEET_KINDS, InputMonitor, KIND_LABELS, odom_value,
-    parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
+    apply_link_event, AutoOffWatch, build_state, check_request_target, FLEET_KINDS,
+    InputMonitor, KIND_LABELS, odom_value, parse_robots, RequestTracker, ROBOT_INPUTS,
+    SHARED_INPUTS)
 from robot_console.mission_link import MockMissionLink
+from robot_console.mission_protocol import check_id_text, NO_MISSION_KINDS
+from robot_console.mission_tcp import TcpMissionLink
 from robot_console.robot_status import SessionWatch, status_value, stop_reason_value
 from robot_console.web_api import make_handler, render_page
 from robot_perception.video_input import image_msg_to_array, stamp_to_sec
@@ -123,7 +130,7 @@ class ConsoleNode(Node):
         # TODO(미확정: OPEN-08) 단절 기한은 잠정값. 로봇 입력은 모든 로봇에 같은 값을 쓴다.
         t = {name: p(f'timeouts.{name}', default).value for name, default in (
             ('observations', 2.0), ('camera', 2.0), ('odom', 1.0), ('stop_reason', 1.0),
-            ('robot_status', 2.0), ('map', 10.0), ('battery', 2.0), ('mission', 2.0),
+            ('robot_status', 2.0), ('map', 10.0), ('battery', 2.0), ('mission', 5.0),
             ('cctv', 2.0), ('errors', 10.0))}
         self.shared = InputMonitor({n: (label, t[n]) for n, label in SHARED_INPUTS.items()})
         self.robot_monitors = {
@@ -131,13 +138,23 @@ class ConsoleNode(Node):
             for r in self.robots}
         self.tracker = RequestTracker(p('c_reply_timeout', 3.0).value,
                                       p('a_reply_timeout', 10.0).value)
+        self.auto_watch = AutoOffWatch()
+        # 모르는 값이면 시작을 거부한다 (조용히 mock으로 바꾸지 않음, 작업 09 R1).
         link = p('mission_link', 'mock').value
-        if link != 'mock':
-            raise ValueError(f'mission_link={link}: C 계약 확정 전에는 mock만 지원')
-        self.link = MockMissionLink(p('mock_mode', 'normal').value,
-                                    p('mock_c_delay', 0.5).value,
-                                    p('mock_a_delay', 1.5).value,
-                                    time.time() if p('mock_hold', False).value else None)
+        # TODO(미확정: C-D1.6 2절 C 제안·D 미합의) TCP 주소·간격 기본값은 C 12-19 구현과 같게 둔 것.
+        tcp = (p('mission_tcp_host', '127.0.0.1').value, p('mission_tcp_port', 8765).value,
+               p('mission_tcp_reconnect_sec', 1.0).value, p('mission_tcp_ping_sec', 1.0).value)
+        mock = (p('mock_mode', 'normal').value, p('mock_c_delay', 0.5).value,
+                p('mock_a_delay', 1.5).value, p('mock_hold', False).value)
+        if link == 'mock':
+            self.link = MockMissionLink(mock[0], mock[1], mock[2],
+                                        time.time() if mock[3] else None)
+        elif link == 'tcp':
+            self.link = TcpMissionLink(*tcp)
+        else:
+            msg = f'mission_link={link!r}: mock 또는 tcp만 받습니다'
+            self.get_logger().error(msg)
+            raise ValueError(msg)
 
         self.lock = threading.Lock()
         self.last_image = {r.robot_id: None for r in self.robots}
@@ -170,10 +187,15 @@ class ConsoleNode(Node):
         self.server = ThreadingHTTPServer((self.http_host, self.http_port), make_handler(self))
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        if isinstance(self.link, TcpMissionLink):
+            self.link.start()
+            link_text = f'TCP {self.link.host}:{self.link.port}'
+        else:
+            link_text = f'모의 {self.link.mode}'
         robots = ', '.join(f'{r.robot_id}({r.prefix or "접두어 없음"})' for r in self.robots)
         self.get_logger().info(
             f'관제 화면 http://{self.http_host}:{self.http_port}/ '
-            f'(임무 연결: 모의 {self.link.mode}, 로봇: {robots}, 카메라: {self.camera_transport})')
+            f'(임무 연결: {link_text}, 로봇: {robots}, 카메라: {self.camera_transport})')
 
     def _received(self, robot_id, name, value):
         """robot_id가 None이면 공통 입력, 아니면 그 로봇의 입력으로 기록한다."""
@@ -219,38 +241,83 @@ class ConsoleNode(Node):
 
     def tick(self):
         now, wall = time.monotonic(), time.time()
+        logs = []
         with self.lock:
             for event in self.link.poll(now):
-                kind, rid, ok, text = event
-                if kind == 'c':
-                    self.tracker.on_c_result(rid, ok, text, now, wall)
-                else:
-                    self.tracker.on_a_result(rid, ok, text, now, wall)
+                logs += apply_link_event(event, self.tracker, self.link, now, wall,
+                                         self._on_mission_state, self.shared)
             self.tracker.tick(now)
-            # 모의 연결은 같은 프로세스 안이라 늘 '수신'이다. 실제 연결은 응답을 받을 때 갱신한다.
-            self.shared.received('mission', now, wall, self.link.snapshot())
+            if self.link.source == 'mock':
+                # 모의 연결은 같은 프로세스 안이라 늘 '수신'이다. tcp는 state 전문을 받을 때만 갱신한다.
+                self._on_mission_state(self.link.snapshot(), now, wall)
+        # rclpy 로거는 한 호출 위치에서 심각도를 바꿀 수 없어 수준마다 따로 부른다.
+        log = self.get_logger()
+        for level, text in logs:
+            if level == 'error':
+                log.error(text)
+            elif level == 'warning':
+                log.warning(text)
+            else:
+                log.info(text)
+
+    def _on_mission_state(self, value, now, wall):
+        """C 임무 state 한 건을 기록하고 자동 모드가 요청 없이 꺼졌는지 본다."""
+        self.shared.received('mission', now, wall, value)
+        if isinstance(value, dict):
+            self.auto_watch.observe(value.get('auto_mode'), value.get('auto_off_reasons'),
+                                    wall, self.tracker.auto_off_since)
 
     # 아래는 웹 서버 스레드에서 불린다.
 
     def state(self):
         now = time.monotonic()
         with self.lock:
-            return build_state(
+            holds = self.link.holds()
+            state = build_state(
                 self.robots, self.shared, self.robot_monitors, self.tracker,
-                self.link.holds(), now, time.time(),
+                holds, now, time.time(),
                 request_kinds=KIND_LABELS, fleet_kinds=sorted(FLEET_KINDS),
                 operator_default=self.operator_default,
-                mock={'mission_link': self.link.source == 'mock', 'mode': self.link.mode})
+                mock={'mission_link': self.link.source == 'mock', 'mode': self.link.mode},
+                # 아래는 작업 09에서 추가한 키 (기존 키는 그대로, R16)
+                mission_link=self.link.view(),
+                auto_off_unrequested=self.auto_watch.event)
+            # 승인 대기 항목 원본. None이면 C 제공 안 됨 (R7). build_state 인자와 이름이 같아 따로 넣는다.
+            state['holds'] = holds
+            return state
 
-    def submit(self, kind, mission_id, operator, robot_id=None):
+    def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None):
         now, wall = time.monotonic(), time.time()
         robot_id = check_request_target(kind, robot_id, self.robot_ids)
+        hold_id = check_id_text('hold_id', hold_id)
+        for name, value in (('operator', operator), ('mission_id', mission_id)):
+            if value is not None and not isinstance(value, str):
+                raise ValueError(f'{name}는 문자열이어야 합니다: {value!r}')
+            try:
+                (value or '').encode('utf-8')
+            except UnicodeEncodeError as e:
+                # 짝 없는 대리 문자: C에 UTF-8로 보낼 수 없다 (C 14절 19)
+                raise ValueError(f'{name}를 UTF-8로 바꿀 수 없습니다: {e}') from e
+        if kind == 'approve':
+            mission_id = ''
+            if self.link.source == 'tcp' and hold_id is None:
+                # 운영자가 본 대상과 다른 대상이 승인되지 않게 한다 (C 14절 5, J24)
+                raise ValueError('승인 요청에는 화면에 보인 승인 대기 항목의 hold_id가 필요합니다')
         with self.lock:
-            req = self.tracker.new(kind, mission_id, operator, now, wall, robot_id)
-            self.link.submit(req, now)
+            if not mission_id and kind != 'approve' and kind not in NO_MISSION_KINDS:
+                # 비어 있으면 지금 C state의 mission_id를 쓴다 (R8, J25)
+                mission = self.shared.view(now)['mission']
+                if mission['status'] == 'ok' and isinstance(mission['value'], dict):
+                    mission_id = str(mission['value'].get('mission_id') or '')
+            req = self.tracker.new(kind, mission_id, operator, now, wall, robot_id, hold_id)
+            sent = self.link.submit(req, now)
+            if not sent:
+                # 연결이 없을 때 누른 요청은 모아 두지 않는다 (R11 ③)
+                self.tracker.not_sent(req.request_id)
             self.get_logger().info(
                 f'요청 {req.request_id} {kind} robot={robot_id or "전체"} '
-                f'mission={mission_id} operator={operator}')
+                f'mission={mission_id} hold={hold_id} operator={operator!r}'
+                f'{"" if sent else " — C 연결 없음, 보내지 않음"}')
             return req.view()
 
     def camera_jpeg(self, robot_id):
@@ -295,6 +362,8 @@ def main():
     finally:
         # launch가 SIGINT를 한 번 더 보내도 정리 도중 끊기지 않게 한다.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if not node.link.close(2.0):
+            node.get_logger().warning('C 임무 연결 스레드가 2 s 안에 끝나지 않음')
         node.server.shutdown()
         node.server.server_close()
         node.destroy_node()

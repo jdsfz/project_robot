@@ -42,6 +42,7 @@ class FakeNode:
         self.max_body_bytes = MAX
         self.body_read_timeout = 0.5
         self.submitted = []
+        self.hold_ids = []
         self.logger = FakeLogger()
         self.fail_state = False
 
@@ -61,8 +62,9 @@ class FakeNode:
             raise KeyError(robot_id)
         return None
 
-    def submit(self, kind, mission_id, operator, robot_id=None):
+    def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None):
         """실제 노드와 같은 판정 함수로 대상 로봇을 확인하고 요청을 기록한다."""
+        self.hold_ids.append(hold_id)
         if kind not in ('approve', 'cancel', 'auto_on'):
             raise ValueError(f'알 수 없는 요청 종류: {kind}')
         robot_id = check_request_target(kind, robot_id, ['r1', 'r2'])
