@@ -31,7 +31,7 @@ robot_console:
       robot_status: 2.0
       map: 10.0
       battery: 2.0           # robot_status와 같은 메시지로 기록 (A 문서: 2초 넘게 안 오면 끊김)
-      mission: 2.0
+      mission: 5.0           # C state 1 s 주기, C의 5 s 무수신 종료와 맞춤 (D 답 2절 1번). TODO(미확정: 실측 전)
       cctv: 2.0              # 영상원 미정(U4): 지금은 늘 '수신 전'
       errors: 10.0           # 오류 계약 전: 지금은 늘 '수신 전'
 
@@ -39,8 +39,13 @@ robot_console:
     c_reply_timeout: 3.0    # 요청 → C 수락·거부
     a_reply_timeout: 10.0   # C 수락 → A 실행 결과
 
-    # C 연결. C 계약 확정 전에는 mock만 있다.
+    # C 연결: mock(모의) | tcp(C 임무 노드의 TCP 서버, C-D1.6). 다른 값이면 노드가 시작하지 않는다.
     mission_link: mock
+    # tcp 설정. TODO(미확정: C-D1.6 2절 C 제안, 시험망 주소·간격은 팀 합의 전) 잠정값이다.
+    mission_tcp_host: 127.0.0.1
+    mission_tcp_port: 8765
+    mission_tcp_reconnect_sec: 1.0   # 접속 실패·끊김 뒤 다시 시도할 간격
+    mission_tcp_ping_sec: 1.0        # 보낼 요청이 없을 때 ping 간격 (C는 5 s 무수신이면 끊음)
     mock_mode: normal       # normal | c_reject | c_silent | a_silent | a_fail
     mock_c_delay: 0.5
     mock_a_delay: 1.5

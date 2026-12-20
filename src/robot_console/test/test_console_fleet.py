@@ -96,13 +96,27 @@ def test_state_shape_with_one_robot():
 
 # --- F4 요청 대상 로봇 ---
 
-@pytest.mark.parametrize('kind', ['approve', 'cancel', 'pickup'])
+@pytest.mark.parametrize('kind', ['cancel', 'pickup'])
 def test_robot_request_needs_known_robot(kind):
     """로봇 요청은 목록 안의 robot_id가 있어야 한다 (F4)."""
     assert check_request_target(kind, 'r2', ['r1', 'r2']) == 'r2'
     for bad in (None, '', 'r9', 1, ['r1']):
         with pytest.raises(ValueError):
             check_request_target(kind, bad, ['r1', 'r2'])
+
+
+def test_approve_target_is_hold_not_robot():
+    """
+    승인은 hold_id로 대상을 가리켜 robot_id 없이 받되, 주면 목록 안의 ID여야 한다.
+
+    작업 09 R8·C 14절 5: approve의 robot_id 필수 검사를 뺀다 (예전 F4 시험에서 approve를 분리).
+    """
+    assert check_request_target('approve', None, ['r1', 'r2']) is None
+    assert check_request_target('approve', '', ['r1', 'r2']) is None
+    assert check_request_target('approve', 'r2', ['r1', 'r2']) == 'r2'
+    for bad in ('r9', 1, ['r1']):
+        with pytest.raises(ValueError):
+            check_request_target('approve', bad, ['r1', 'r2'])
 
 
 @pytest.mark.parametrize('kind', ['auto_on', 'auto_off'])

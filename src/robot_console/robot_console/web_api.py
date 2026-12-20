@@ -159,7 +159,8 @@ def make_handler(node):
                     raise HttpError(400, f'본문이 선언한 길이보다 짧습니다 ({len(raw)} < {length})')
                 body = parse_request_body(raw)
                 req = node.submit(body.get('kind', ''), body.get('mission_id', ''),
-                                  body.get('operator', ''), body.get('robot_id'))
+                                  body.get('operator', ''), body.get('robot_id'),
+                                  body.get('hold_id'))
             except HttpError as e:
                 self._fail(e.code, e.reason)
                 return
