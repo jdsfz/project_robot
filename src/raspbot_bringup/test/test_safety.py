@@ -83,3 +83,18 @@ def test_teleop_zero_releases():  # 수동은 키를 떼면(0 명령) 풀림
     assert still_held(10.2, {'teleop'}, False, zero, 0.5) == set()
     fwd = {'teleop': (10.2, FWD), 'nav': None}
     assert still_held(10.2, {'teleop'}, False, fwd, 0.5) == {'teleop'}
+
+
+def test_cancel_done_survives_failed_call():  # 취소 호출이 실패해도 안전 노드가 죽지 않음
+    from types import SimpleNamespace
+    from rclpy.task import Future
+    from raspbot_bringup.safety_monitor import SafetyMonitor
+    logs = []
+    me = SimpleNamespace(get_logger=lambda: SimpleNamespace(error=logs.append, warn=logs.append))
+    f = Future()
+    f.set_exception(RuntimeError('service gone'))
+    SafetyMonitor.on_cancel_done(me, f)
+    g = Future()
+    g.cancel()
+    SafetyMonitor.on_cancel_done(me, g)
+    assert len(logs) == 2 and all('취소 실패' in m for m in logs)

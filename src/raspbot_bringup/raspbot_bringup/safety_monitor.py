@@ -137,7 +137,8 @@ class SafetyMonitor(Node):
         self.get_logger().warn('비상 정지: Nav2 목표 전체 취소 요청')
 
     def on_cancel_done(self, future):
-        r = future.result()
+        # result() 는 예외가 있으면 다시 던지고(노드가 죽음), 취소된 future 면 None
+        r = None if future.exception() else future.result()
         if r is None:
             self.get_logger().error(f'Nav2 목표 취소 실패: {future.exception()}')
         else:
