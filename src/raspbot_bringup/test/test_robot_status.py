@@ -32,3 +32,19 @@ def test_pose_goes_stale_when_tf_stops():
     assert f.valid(200, 1.5)        # 0.9 s 에 마지막으로 바뀜
     assert not f.valid(200, 2.0)
     assert f.valid(300, 2.1)        # 다시 들어오면 살아남
+
+
+def test_timers_ignore_wall_clock_jumps():
+    """C-A8 #5: 벽시계가 뒤로 가도 5 Hz 상태·1 Hz 배터리가 끊기지 않게 단조 시계 타이머."""
+    import rclpy
+    from rclpy.clock import ClockType
+
+    from raspbot_bringup.battery_sim import BatterySim
+    from raspbot_bringup.robot_status import RobotStatusNode
+    rclpy.init()
+    try:
+        for node in (RobotStatusNode(), BatterySim()):
+            assert [t.clock.clock_type for t in node.timers] == [ClockType.STEADY_TIME]
+            node.destroy_node()
+    finally:
+        rclpy.shutdown()
