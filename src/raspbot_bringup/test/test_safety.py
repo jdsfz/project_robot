@@ -58,7 +58,7 @@ def test_estop_release_does_not_resume():  # 설계 7장: 자동 재개 금지
 
 
 def test_timer_and_ages_use_steady_clock():
-    """벽시계가 뒤로 튀어도 정지 반영이 늦지 않게 (4번 fx30 실측 1.12 s, safe_gaps.log ~2 s)."""
+    """벽시계가 뒤로 튀어도 정지 반영이 늦지 않게 (12-20 safe_gaps.log: 점프마다 ~2 s 멈춤)."""
     import rclpy
     from rclpy.clock import ClockType
 
