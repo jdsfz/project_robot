@@ -2,6 +2,8 @@
 <!--
   raspbot_bringup: Nav2 기본 트리(navigate_to_pose_w_replanning_and_recovery.xml)에서 최상위 회복 횟수만 6 → 2.
   길이 막혔을 때 실패까지 159 s 걸려 C 의 이동 시간 제한보다 늦게 끝나는 문제 (A-OBS-03, 12-18 시험).
+  회복 순서도 지도 비우기 → BackUp → Spin → Wait 로 바꿈: 2회 안에 BackUp 까지 가야 앞이 막힌 근접 출현에서 빠져나옴 (12-20 시험 2, 3/3 ABORTED).
+  주의: 실물은 뒤쪽 센서가 없음 (초음파는 앞만, 안전 계층도 전진만 막음) → 12-28 실물 전에 BackUp 재검토.
 
   This Behavior Tree replans the global path periodically at 1 Hz and it also has
   recovery actions specific to planning / control as well as general system issues.
@@ -42,9 +44,9 @@
               <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
               <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
             </Sequence>
+            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
             <Spin spin_dist="1.57" error_code_id="{spin_error_code}"/>
             <Wait wait_duration="5.0"/>
-            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_code_id}"/>
           </RoundRobin>
         </ReactiveFallback>
       </Sequence>
