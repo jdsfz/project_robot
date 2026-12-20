@@ -6,6 +6,7 @@ C·D 파트에 로봇 상태를 알린다 (A-NAV-05).
 
 /clock(1 kHz)을 받으면 파이썬 노드가 CPU 를 많이 써서 시뮬 시간을 쓰지 않는다.
 위치가 살아 있는지는 TF 시각이 벽시계로 max_pose_age 초 안에 앞으로 갔는지로 본다.
+/battery_state 를 max_battery_age 초 넘게 못 받으면 배터리 NaN·charging false (C-A6 #4).
 """
 import math
 import time
@@ -25,7 +26,7 @@ from tf2_ros import Buffer, TransformException, TransformListener
 NAV_STATE = {
     GoalStatus.STATUS_ACCEPTED: RobotStatus.NAV_MOVING,
     GoalStatus.STATUS_EXECUTING: RobotStatus.NAV_MOVING,
-    GoalStatus.STATUS_CANCELING: RobotStatus.NAV_CANCELED,
+    GoalStatus.STATUS_CANCELING: RobotStatus.NAV_MOVING,  # 아직 서는 중 (C-A1 #4), 끝나면 CANCELED
     GoalStatus.STATUS_SUCCEEDED: RobotStatus.NAV_SUCCEEDED,
     GoalStatus.STATUS_CANCELED: RobotStatus.NAV_CANCELED,
     GoalStatus.STATUS_ABORTED: RobotStatus.NAV_FAILED,
@@ -38,6 +39,13 @@ def latest_goal(statuses):
         return RobotStatus.NAV_IDLE, ''
     s = max(statuses, key=lambda g: (g.goal_info.stamp.sec, g.goal_info.stamp.nanosec))
     return NAV_STATE.get(s.status, RobotStatus.NAV_IDLE), bytes(s.goal_info.goal_id.uuid).hex()
+
+
+def battery_report(last, now, max_age):
+    """last=(받은 단조 시각, %, 충전 중) 또는 None → (%, 충전 중). 끊겼으면 모름(NaN, False)."""
+    if last is None or now - last[0] > max_age:
+        return math.nan, False
+    return last[1], last[2]
 
 
 class PoseFreshness:
@@ -58,6 +66,8 @@ class RobotStatusNode(Node):
     def __init__(self):
         super().__init__('robot_status')
         self.fresh = PoseFreshness(self.declare_parameter('max_pose_age', 1.0).value)
+        self.max_battery_age = self.declare_parameter('max_battery_age', 3.0).value  # 1 Hz의 3배
+        self.battery = None
         self.msg = RobotStatus(session=uuid.uuid4().hex, battery_percent=math.nan)
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
@@ -77,8 +87,8 @@ class RobotStatusNode(Node):
         self.msg.stop_reason = m.data
 
     def on_battery(self, m):
-        self.msg.battery_percent = m.percentage * 100.0
-        self.msg.charging = m.power_supply_status == BatteryState.POWER_SUPPLY_STATUS_CHARGING
+        self.battery = (time.monotonic(), m.percentage * 100.0,
+                        m.power_supply_status == BatteryState.POWER_SUPPLY_STATUS_CHARGING)
 
     def tick(self):
         try:
@@ -90,6 +100,8 @@ class RobotStatusNode(Node):
             p.orientation = t.transform.rotation
         except TransformException:
             self.msg.pose_valid = False
+        self.msg.battery_percent, self.msg.charging = battery_report(
+            self.battery, time.monotonic(), self.max_battery_age)
         self.msg.header.stamp = self.get_clock().now().to_msg()
         self.msg.header.frame_id = 'map'
         self.pub.publish(self.msg)

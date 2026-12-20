@@ -1,7 +1,9 @@
+import math
+
 from action_msgs.msg import GoalInfo, GoalStatus
 from project_robot_interfaces.msg import RobotStatus
 
-from raspbot_bringup.robot_status import latest_goal, PoseFreshness
+from raspbot_bringup.robot_status import battery_report, latest_goal, PoseFreshness
 
 
 def goal(sec, status, byte):
@@ -48,3 +50,18 @@ def test_timers_ignore_wall_clock_jumps():
             node.destroy_node()
     finally:
         rclpy.shutdown()
+
+
+def test_canceling_is_still_moving():
+    """C-A1 #4: 취소 처리 중은 아직 서지 않았으니 CANCELED가 아니다."""
+    assert latest_goal([goal(1, GoalStatus.STATUS_CANCELING, 4)])[0] == RobotStatus.NAV_MOVING
+    assert latest_goal([goal(1, GoalStatus.STATUS_CANCELED, 4)])[0] == RobotStatus.NAV_CANCELED
+
+
+def test_battery_unknown_when_stale():
+    """C-A6 #4: 배터리 노드가 끊기면 마지막 값을 계속 내지 않는다."""
+    p, c = battery_report(None, 0.0, 3.0)
+    assert math.isnan(p) and c is False
+    assert battery_report((10.0, 80.0, True), 13.0, 3.0) == (80.0, True)
+    p, c = battery_report((10.0, 80.0, True), 13.1, 3.0)
+    assert math.isnan(p) and c is False
