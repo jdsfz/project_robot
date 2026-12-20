@@ -12,6 +12,7 @@ import math
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
@@ -77,20 +78,22 @@ class RaspbotDriver(Node):
         self.cmd = (0.0, 0.0, 0.0)
         self.last_cmd = None
         self.pose = (0.0, 0.0, 0.0)
-        self.last_tick = self.get_clock().now()
+        # 명령 만료·적분 간격은 단조 시계 (벽시계 건너뜀에 안 걸리게). 메시지 stamp 은 ROS 시각 그대로
+        self.steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.last_tick = self.steady.now()
         self.last_powers = None
 
         self.create_subscription(Twist, 'cmd_vel_safe', self.on_cmd, 10)
         self.odom_pub = self.create_publisher(Odometry, 'odom', 10)
         self.scan_pub = self.create_publisher(LaserScan, 'ultrasonic', 10)
         self.tfb = TransformBroadcaster(self)
-        self.create_timer(0.05, self.tick)
+        self.create_timer(0.05, self.tick, clock=self.steady)
         if self.use_ultrasonic:
-            self.create_timer(0.1, self.read_ultrasonic)
+            self.create_timer(0.1, self.read_ultrasonic, clock=self.steady)
 
     def on_cmd(self, m):
         self.cmd = (m.linear.x, m.linear.y, m.angular.z)
-        self.last_cmd = self.get_clock().now()
+        self.last_cmd = self.steady.now()
 
     def drive(self, vx, vy, wz):
         w = wheel_speeds(vx, vy, wz, self.r, self.lx, self.ly)
@@ -103,7 +106,7 @@ class RaspbotDriver(Node):
                 self.bot.Ctrl_Muto(self.motor_id[k], powers[k])
 
     def tick(self):
-        now = self.get_clock().now()
+        now = self.steady.now()
         dt = (now - self.last_tick).nanoseconds * 1e-9
         self.last_tick = now
         age = (now - self.last_cmd).nanoseconds * 1e-9 if self.last_cmd else None
@@ -115,7 +118,7 @@ class RaspbotDriver(Node):
         # shortcut: 엔코더가 없어 명령 속도를 적분함. 미끄러짐·속도 오차가 그대로 쌓임 → 실측 보정(T-A-08) 필요
         self.pose = integrate(*self.pose, vx, vy, wz, dt)
         x, y, th = self.pose
-        stamp = now.to_msg()
+        stamp = self.get_clock().now().to_msg()
         t = TransformStamped()
         t.header.stamp, t.header.frame_id, t.child_frame_id = stamp, 'odom', 'base_link'
         t.transform.translation.x, t.transform.translation.y = x, y

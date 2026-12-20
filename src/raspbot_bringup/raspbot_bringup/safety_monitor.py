@@ -11,6 +11,7 @@ import math
 
 from geometry_msgs.msg import Twist
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
@@ -100,10 +101,12 @@ class SafetyMonitor(Node):
         self.create_subscription(LaserScan, 'ultrasonic', self.on_scan, 10)
         self.out = self.create_publisher(Twist, 'cmd_vel_safe', 10)
         self.reason_pub = self.create_publisher(UInt8, 'safety/stop_reason', 10)
-        self.create_timer(0.05, self.tick)
+        # 벽시계가 뒤로 튀면(이 WSL PC는 ~32 s마다 ~1.9 s) 정지 반영이 그만큼 늦음 → 판정·타이머 모두 단조 시계
+        self.steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.create_timer(0.05, self.tick, clock=self.steady)
 
     def now(self):
-        return self.get_clock().now().nanoseconds * 1e-9
+        return self.steady.now().nanoseconds * 1e-9
 
     def on_cmd(self, m, source):
         setattr(self, source, (self.now(), (m.linear.x, m.linear.y, m.angular.z)))
