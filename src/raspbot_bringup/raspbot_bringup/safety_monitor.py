@@ -9,6 +9,7 @@
 """
 import math
 
+from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import Twist
 import rclpy
 from rclpy.clock import Clock, ClockType
@@ -32,15 +33,21 @@ def still_held(now, held, estop, sources, timeout):
     """
     비상 정지를 풀어도 바로 움직이지 않게 붙잡아 둘 입력 이름들 (설계 7장: 자동 재개 금지).
 
-    비상 정지 중에는 모든 입력을 붙잡는다. 풀린 뒤에는 입력이 0 명령을 보내거나
-    끊길 때까지(= 사람이 키를 떼거나 Nav2 목표를 취소할 때까지) 계속 붙잡는다.
+    비상 정지 중에는 모든 입력을 붙잡는다. 풀린 뒤 수동(teleop)은 0 명령이나 끊김으로,
+    Nav2(nav)는 끊김으로만 푼다. Nav2는 회복 동작 중에도 0 명령을 내므로
+    0 명령을 목표 취소로 볼 수 없다 (C-A9).
     sources: {이름: (보낸 시각, (vx, vy, wz)) 또는 None}
     """
     if estop:
         return set(sources)
-    return {name for name in held
-            if sources[name] is not None and now - sources[name][0] <= timeout
-            and any(abs(v) > 1e-6 for v in sources[name][1])}
+
+    def keep(name):
+        src = sources[name]
+        if src is None or now - src[0] > timeout:
+            return False
+        return name == 'nav' or any(abs(v) > 1e-6 for v in src[1])
+
+    return {name for name in held if keep(name)}
 
 
 def decide(now, teleop, nav, estop, front, p):
@@ -101,6 +108,7 @@ class SafetyMonitor(Node):
         self.create_subscription(LaserScan, 'ultrasonic', self.on_scan, 10)
         self.out = self.create_publisher(Twist, 'cmd_vel_safe', 10)
         self.reason_pub = self.create_publisher(UInt8, 'safety/stop_reason', 10)
+        self.nav_cancel = self.create_client(CancelGoal, 'navigate_to_pose/_action/cancel_goal')
         # 벽시계가 뒤로 튀면(이 WSL PC는 ~32 s마다 ~1.9 s) 정지 반영이 그만큼 늦음 → 판정·타이머 모두 단조 시계
         self.steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.create_timer(0.05, self.tick, clock=self.steady)
@@ -112,9 +120,29 @@ class SafetyMonitor(Node):
         setattr(self, source, (self.now(), (m.linear.x, m.linear.y, m.angular.z)))
 
     def on_estop(self, m):
+        if m.data and not self.estop:
+            self.cancel_nav()
         self.estop = m.data
-        msg = '켜짐' if m.data else '해제 (이동 중이던 입력은 0 명령·취소 뒤에 다시 받음)'
+        msg = '켜짐' if m.data else '해제 (Nav2는 명령이 끊긴 뒤, 수동은 0 명령 뒤에 다시 받음)'
         self.get_logger().warn(f'비상 정지 {msg}')
+
+    def cancel_nav(self):
+        """비상 정지가 켜지는 순간 Nav2 목표를 모두 끝낸다. 풀어도 같은 목표로 다시 가지 않게 (C-A9)."""
+        if not self.nav_cancel.service_is_ready():
+            self.get_logger().error('Nav2 목표 취소 못 함: navigate_to_pose 취소 서비스 없음')
+            return
+        # goal_id 0·stamp 0 = 모든 목표 취소 (action_msgs/srv/CancelGoal)
+        future = self.nav_cancel.call_async(CancelGoal.Request())
+        future.add_done_callback(self.on_cancel_done)
+        self.get_logger().warn('비상 정지: Nav2 목표 전체 취소 요청')
+
+    def on_cancel_done(self, future):
+        r = future.result()
+        if r is None:
+            self.get_logger().error(f'Nav2 목표 취소 실패: {future.exception()}')
+        else:
+            self.get_logger().warn(
+                f'Nav2 목표 취소 응답: return_code {r.return_code}, 취소 {len(r.goals_canceling)}개')
 
     def on_scan(self, m):
         ranges = [r for r in m.ranges if math.isfinite(r) and m.range_min <= r <= m.range_max]
