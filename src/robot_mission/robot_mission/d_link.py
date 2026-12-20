@@ -15,7 +15,8 @@ clock, UTC milliseconds). Unknown fields are ignored.
 Three parts, so that the protocol can be tested without sockets:
 
 - Protocol: parsing, validation, the request_id table (a resent request gets its
-  first answers again, never a second execution) and message building. Pure.
+  first answers again, never a second execution) and message building. Pure. Console
+  also keeps the answers in the mission DB, so this holds across a restart of C.
 - d_state(): C's mission_state dict to the D snapshot field names (C-D1.6 5-6).
 - Server: the listening socket and one request connection, in its own thread. It
   only moves lines: complete lines and connection events go to inbox, messages to
@@ -30,6 +31,7 @@ import json
 import queue
 import select
 import socket
+import sqlite3
 import threading
 import time
 
@@ -40,7 +42,7 @@ PROTOCOL_VERSION = 1
 MAX_LINE = 64 * 1024            # bytes per line, newline excluded
 STATE_PERIOD_SEC = 1.0          # state is also C's heartbeat to D
 IDLE_TIMEOUT_SEC = 5.0          # no line from D for this long closes the connection
-KEEP_REQUESTS = 256             # request_id answers kept for resent requests (memory only)
+KEEP_REQUESTS = 256             # request_id answers kept in memory; the DB keeps all
 SERVER_NAME = 'robot_mission'
 MAX_PENDING_LINES = 100         # lines waiting for the executor; more closes the connection
 REQUESTS_PER_TICK = 5           # lines handled per 0.1 s timer tick, so A supervision keeps
@@ -66,6 +68,9 @@ NOT_IMPLEMENTED_REASON = 'not_implemented'
 MISSION_MISMATCH = 'mission_mismatch'
 SHUTTING_DOWN = 'shutting_down'
 HOLD_MISMATCH = 'hold_mismatch'     # approve named a hold that is not open any more
+# C stopped while this request was running: it may or may not have taken effect
+OUTCOME_UNKNOWN = 'outcome_unknown'
+STORAGE_FAILURE = 'storage_failure'     # same code as the bridge's
 # a_result detail when A's answer never came
 NO_A_RESULT = 'no_a_result'
 
@@ -79,6 +84,9 @@ GLOBAL_KINDS = ('approve', 'auto_on', 'auto_off')
 # Kinds whose result A confirms (a_result); the others end with c_reply (C-D1.6 4).
 A_GOAL_KINDS = ('approve', 'resume', 'return_unreceived')   # A accepts the new goal
 A_CANCEL_KINDS = ('cancel',)                                # A ends the canceled goal
+# Kinds that only take motion away. Trouble with the stored answers never blocks them;
+# every other kind is refused then, so it cannot run twice.
+SAFE_KINDS = ('cancel', 'auto_off')
 
 # Accepted args per kind; reason is free text for every kind (C-D1.6 3).
 ARGS = {'close_on_site': ('on_site_confirmed', 'reason')}
@@ -234,6 +242,9 @@ def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
         'dock_contact': c.get('dock_contact', NOT_PROVIDED),
         'dock_charging': c.get('dock_charging', NO_EVIDENCE),
         'closed_on_site': bool(c.get('closed_on_site', False)),
+        # [C proposal], asked for by D on 12-20: true if C itself saw the robot still at the
+        # on-site close, false if only the operator confirmed it, null if not closed so.
+        'close_stop_checked': c.get('close_stop_checked'),
         'a_ready': bool(c.get('a_ready', False)), 'a_session': c.get('a_session', ''),
         'storage_alarm': c.get('storage_alarm', ''),
         # Why auto mode is off ('default_off', 'operator_off', 'restart', 'source_lost'...),
@@ -390,28 +401,52 @@ class Protocol:
         if entry is None:
             return None
         if entry['key'] != self.key(msg):
-            return [self.error(REQUEST_ID_REUSED, 'request_id already used for another '
-                                                  'request', msg['request_id'])]
+            return [self.reused(msg)]
         return [m for m in (entry['c_reply'], entry['a_result']) if m is not None]
 
-    def reply(self, msg, accepted, reasons, mission_id, detail=''):
-        """Record and return the c_reply of a new request."""
+    def reused(self, msg):
+        return self.error(REQUEST_ID_REUSED, 'request_id already used for another request',
+                          msg['request_id'])
+
+    def restore(self, msg, stored):
+        """
+        Take a stored request back into the table; seen() then answers the resend.
+
+        msg must be that same request (equal key), not another one under its ID.
+        """
+        if stored['c_reply'] is None:
+            self.reply(msg, False, [OUTCOME_UNKNOWN], '',
+                       'C stopped while this request was running; check the mission state '
+                       'and send a new request if needed')
+            return
+        self._keep(msg['request_id'], {k: stored[k] for k in ('key', 'c_reply', 'a_result')})
+
+    def _keep(self, request_id, entry):
+        self.requests[request_id] = entry
+        while len(self.requests) > self.keep:
+            self.requests.pop(next(iter(self.requests)))
+
+    def reply(self, msg, accepted, reasons, mission_id, detail='', a_expected=False):
+        """
+        Record and return the c_reply of a new request.
+
+        a_expected ([C proposal], asked for by D on 12-20) tells whether an a_result
+        follows; never after a refusal.
+        """
         reasons = [] if accepted else list(reasons)
         out = self.message('c_reply', request_id=msg['request_id'], kind=msg['kind'],
                            accepted=bool(accepted), reasons=reasons,
                            reason=','.join(reasons), mission_id=mission_id or '',
-                           detail=detail)
-        self.requests[msg['request_id']] = {'key': self.key(msg), 'c_reply': out,
-                                            'a_result': None}
-        while len(self.requests) > self.keep:
-            self.requests.pop(next(iter(self.requests)))
+                           detail=detail, a_expected=bool(accepted and a_expected))
+        self._keep(msg['request_id'], {'key': self.key(msg), 'c_reply': out,
+                                       'a_result': None})
         return out
 
-    def a_result(self, request_id, ok, detail, goal_id=''):
+    def a_result(self, request_id, ok, detail, goal_id='', **extra):
         """Record and return the a_result of an accepted request (once)."""
         entry = self.requests.get(request_id)
         out = self.message('a_result', request_id=request_id, ok=bool(ok), detail=detail,
-                           goal_id=goal_id)
+                           goal_id=goal_id, **extra)
         if entry is not None:
             if entry['a_result'] is not None:
                 return None
@@ -746,13 +781,56 @@ class Console:
         again = self.protocol.seen(msg)
         if again is not None:
             return again
-        return [self._run(msg, now, mono)]
+        return self._stored(msg, now, mono) or [self._run(msg, now, mono)]
+
+    def _stored(self, msg, now, mono):
+        """
+        Answer a request_id this run does not remember from the mission DB, else None.
+
+        Nothing runs again, with one exception on the safe side: an accepted cancel of
+        the open mission is handed to the bridge once more, which repeats the stop request
+        only while that goal is still live (a cancel may be lost in a restart of C).
+        """
+        rid, kind = msg['request_id'], msg['kind']
+        try:
+            stored = self.bridge.stored_request(rid)
+        except (sqlite3.Error, ValueError) as error:
+            self.log('error', f'D link: stored answer of {rid} unreadable: {error}')
+            if kind in SAFE_KINDS:
+                return None
+            reply = self.protocol.reply(msg, False, [STORAGE_FAILURE], '',
+                                        'not run: cannot tell whether it ran before')
+            self.protocol.requests.pop(rid)     # a resend reads the DB again
+            self._audit(msg, reply, now, store=False)
+            return [reply]
+        if stored is None:
+            return None
+        if stored['key'] != self.protocol.key(msg):
+            # Not remembered: the resend of the original must still come through here, for
+            # its outcome_unknown, its a_result watch or its repeated cancel.
+            return [self.protocol.reused(msg)]
+        self.protocol.restore(msg, stored)
+        out = self.protocol.seen(msg)
+        if out[0]['type'] != 'c_reply' or not out[0]['accepted']:
+            return out
+        self.log('info', f'D link: request {rid} kind={kind} answered from the DB, not run')
+        if stored['watch'] and stored['a_result'] is None:
+            self.watches.setdefault(rid, (*stored['watch'], self.clock()))
+        if kind == 'cancel':
+            current = self.snapshot(now, mono)
+            if current.get('open') and current.get('mission_id') == msg.get('mission_id'):
+                self._call(kind, msg, now, mono, rid, self._operator(msg))
+        return out
+
+    @staticmethod
+    def _operator(msg):
+        """Operator name, or None if blank (e.g. one full-width space) or not given."""
+        operator = msg.get('operator') or ''
+        return operator if operator.strip() else None
 
     def _run(self, msg, now, mono):
         kind, rid = msg['kind'], msg['request_id']
-        operator = msg.get('operator') or None
-        if operator and not operator.strip():
-            operator = None   # blank, e.g. one full-width space: same as no name given
+        operator = self._operator(msg)
         if self.shutting_down:
             # Never a false accept: nothing runs once the node is shutting down.
             reply = self.protocol.reply(msg, False, [SHUTTING_DOWN], '',
@@ -780,18 +858,33 @@ class Console:
                                         f'hold {msg["hold_id"]!r} is not open')
             self._audit(msg, reply, now)
             return reply
+        if kind not in SAFE_KINDS:
+            # Committed before it runs: if C dies half way, a resend is not run again.
+            try:
+                self.bridge.begin_request(now, rid, self.protocol.key(msg))
+            except sqlite3.Error as error:
+                self.log('error', f'D link: request {rid} not recorded, not run: {error}')
+                reply = self.protocol.reply(msg, False, [STORAGE_FAILURE], mid,
+                                            'not run: the request cannot be recorded')
+                self._audit(msg, reply, now, store=False)
+                return reply
         seq = self.bridge.last_event_seq()
         ok, detail = self._call(kind, msg, now, mono, rid, operator)
         after = self.snapshot(now, mono)
         mission = after.get('mission_id', '')
-        reply = self.protocol.reply(msg, ok, reasons_of(detail), mission, detail)
-        self._audit(msg, reply, now)
         # Watch the exact goal, so a late result of an earlier goal is not credited.
+        watch = None
         if ok and kind in A_GOAL_KINDS and after.get('goal'):
-            self.watches[rid] = ('goal', after['goal'], mission, seq, self.clock())
+            watch = ('goal', after['goal'], mission, seq)
         elif (ok and kind in A_CANCEL_KINDS and detail in ('requested', 'repeated')
-              and current.get('goal')):
-            self.watches[rid] = ('cancel', current['goal'], mid, seq, self.clock())
+              and current.get('goal') and not current.get('a_result')):
+            # With a_result set A has ended the goal already: no further answer comes.
+            watch = ('cancel', current['goal'], mid, seq)
+        reply = self.protocol.reply(msg, ok, reasons_of(detail), mission, detail,
+                                    a_expected=watch is not None)
+        self._audit(msg, reply, now, watch)
+        if watch:
+            self.watches[rid] = (*watch, self.clock())
         return reply
 
     def _call(self, kind, msg, now, mono, rid, operator):
@@ -818,7 +911,19 @@ class Console:
         confirmed = args.get('on_site_confirmed') is True
         return b.close_on_site(confirmed, now, mono, **who)
 
-    def _audit(self, msg, reply, now):
+    def _audit(self, msg, reply, now, watch=None, store=True):
+        """
+        Record the request for the audit trail and, with store, its answer for resends.
+
+        A refused cancel is not stored: after a restart it is judged again, so a cancel
+        refused as shutting_down is never lost.
+        """
+        if store and (reply['accepted'] or msg['kind'] != 'cancel'):
+            try:
+                self.bridge.store_reply(now, msg['request_id'], self.protocol.key(msg),
+                                        reply, watch)
+            except sqlite3.Error as error:
+                self.log('error', f'D link: answer of {msg["request_id"]} not stored: {error}')
         self.bridge.audit(now, msg['request_id'], {
             'kind': msg['kind'], 'operator': msg.get('operator') or '',
             'mission_id': msg.get('mission_id') or '', 'hold_id': msg.get('hold_id') or '',
@@ -851,10 +956,7 @@ class Console:
                 if closed or late:
                     del self.watches[rid]
                     cause = 'mission_closed' if closed else 'timeout'
-                    out = self.protocol.a_result(rid, False, NO_A_RESULT, goal)
-                    if out is not None:
-                        out['cause'] = cause
-                    self._send(out)
+                    self._send_a_result(rid, False, NO_A_RESULT, goal, cause=cause)
                 continue
             del self.watches[rid]
             event = found[1]
@@ -863,7 +965,18 @@ class Console:
             else:
                 ok = event == 'canceled'
                 detail = 'cancel_accepted' if ok else f'goal_ended_{event}'
-            self._send(self.protocol.a_result(rid, ok, detail, goal))
+            self._send_a_result(rid, ok, detail, goal)
+
+    def _send_a_result(self, rid, ok, detail, goal, **extra):
+        """Record an a_result in memory and in the DB, then send it."""
+        out = self.protocol.a_result(rid, ok, detail, goal, **extra)
+        if out is None:
+            return
+        try:
+            self.bridge.store_a_result(rid, out)
+        except sqlite3.Error as error:
+            self.log('error', f'D link: a_result of {rid} not stored: {error}')
+        self._send(out)
 
     def publish_state(self, now, mono, force=False):
         """Send state and holds, each on a real change and otherwise once per period."""

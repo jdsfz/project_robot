@@ -21,7 +21,7 @@ TcpMissionLink는 D의 mission_link(origin/main src/robot_console/robot_console/
 명령행:
 
   # state·holds·응답을 받는 대로 출력 (Ctrl+C로 끝냄)
-  python3 test/C/d_tcp_client.py watch [--port 8765]
+  python3 test/C/d_tcp_client.py [--port 8765] watch   # --host·--port는 하위 명령 앞에
 
   # 요청 하나를 보내고 c_reply·a_result를 기다려 출력
   python3 test/C/d_tcp_client.py send approve
@@ -42,6 +42,7 @@ import threading
 import time
 
 VERSION = 1
+STATE_WAIT = 1.5            # a_result가 없는 요청 뒤 새 state를 기다리는 상한 (state는 약 1 s마다)
 MAX_LINE = 64 * 1024        # C-D1.6 제안: 한 줄 최대 64 KiB
 PING_SEC = 1.0              # C-D1.6 제안: 요청이 없을 때 1 s마다 ping
 KINDS = ('approve', 'cancel', 'auto_on', 'auto_off', 'pickup', 'return_unreceived',
@@ -89,6 +90,7 @@ class TcpMissionLink:
         self.mode = 'tcp'
         self.hello = None
         self.errors = []
+        self.no_a = set()                 # c_reply가 a_expected=false로 온 request_id
         self._lock = threading.Lock()
         self._sock = None
         self._events = []
@@ -137,6 +139,19 @@ class TcpMissionLink:
             time.sleep(0.02)
         return False
 
+    def wait_hello(self, timeout):
+        """C가 연결을 받아들였는지 (hello 수신). 소켓만 열리고 busy로 닫힌 것과 구분한다."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            if self.hello is not None and self.connected:
+                return True
+            time.sleep(0.02)
+        return False
+
+    def refused_busy(self):
+        """다른 연결(D 화면 등)이 이미 있어 C가 거절한 적이 있는지."""
+        return any(isinstance(e, dict) and e.get('code') == 'busy' for e in list(self.errors))
+
     def close(self):
         self._stop.set()
         sock, self._sock = self._sock, None
@@ -167,6 +182,8 @@ class TcpMissionLink:
                 self._stop.wait(self.retry_sec)
                 continue
             sock.settimeout(0.2)
+            # 접속 직후에는 ping을 보내지 않는다: C가 busy로 닫은 소켓에 쓰면 busy 줄을 못 읽을 수 있다.
+            self._last_tx = time.monotonic()
             self._sock = sock
             try:
                 self._read(sock)
@@ -216,6 +233,8 @@ class TcpMissionLink:
                 reason = msg.get('reason')
                 if reason is None:
                     reason = ','.join(msg.get('reasons') or [])
+                if msg.get('a_expected') is False:   # 필드가 없으면(옛 C) 모름으로 둔다
+                    self.no_a.add(msg.get('request_id'))
                 self._events.append(('c', msg.get('request_id'), bool(msg.get('accepted')),
                                      reason))
             elif kind == 'a_result':
@@ -297,8 +316,15 @@ def main(argv=None):
 
     link = TcpMissionLink(a.host, a.port, on_message=None)
     try:
-        if not link.wait_connected(3.0):
-            print(f'no C TCP server at {a.host}:{a.port}', file=sys.stderr)
+        if not link.wait_hello(3.0):
+            if link.refused_busy():
+                print(f'busy: {a.host}:{a.port}에 다른 연결(D 화면이나 watch)이 이미 있음. '
+                      '요청을 보내지 않았음. 그 연결을 닫거나 ROS 서비스로 조작', file=sys.stderr)
+            elif link.connected:
+                print(f'connected to {a.host}:{a.port} but no hello, request not sent',
+                      file=sys.stderr)
+            else:
+                print(f'no C TCP server at {a.host}:{a.port}', file=sys.stderr)
             return 2
         args = {}
         if a.kind == 'close_on_site':
@@ -310,8 +336,11 @@ def main(argv=None):
         _print({'sent': request_message(req)})
         link.submit(req)
         got_c = got_a = None
+        seen_state = None                 # a_result가 없는 요청의 답을 받은 때의 state 시각
         end = time.monotonic() + a.wait
         while time.monotonic() < end and got_a is None:
+            if seen_state is not None and link.snapshot().get('sent_ms', 0) != seen_state:
+                break                     # 답 뒤의 새 state까지 받았다
             for ev in link.poll():
                 if ev[1] != req.request_id:
                     continue
@@ -320,6 +349,9 @@ def main(argv=None):
                     got_c = ev
                     if not ev[2]:
                         end = 0   # rejected: no A step follows
+                    elif req.request_id in link.no_a:
+                        seen_state = link.snapshot().get('sent_ms', 0)
+                        end = min(end, time.monotonic() + STATE_WAIT)
                 else:
                     got_a = ev
             for err in link.errors:
@@ -329,7 +361,7 @@ def main(argv=None):
         if got_c is None:
             print('no c_reply (C 무응답)', file=sys.stderr)
             return 1
-        if got_c[2] and got_a is None:
+        if got_c[2] and got_a is None and req.request_id not in link.no_a:
             print('no a_result within --wait (A 단계가 없는 kind이거나 A 무응답)',
                   file=sys.stderr)
         st = link.snapshot()

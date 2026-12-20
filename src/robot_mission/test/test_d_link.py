@@ -3,6 +3,7 @@
 from contextlib import contextmanager
 import json
 import socket
+import sqlite3
 import time
 
 import pytest
@@ -166,15 +167,24 @@ def test_d_state_uses_d_names_and_nulls_unknowns():
 class Glue:
     """Console over a mock-A MissionBridge (Run); sent messages are collected."""
 
-    def __init__(self):
-        self.r = Run()
-        self.out = []
+    def __init__(self, path=':memory:'):
+        self.r = Run(path)
+        self.out, self.logs = [], []
+        self.connect()
+
+    def restart(self):
+        """C restarts on the same DB; D connects to the new process."""
+        self.r.restart()
+        self.connect()
+
+    def connect(self):
         self.console = Console(
             self.r.bridge, Protocol(env='mock', run_id='t'),
             lambda cid, msg: self.out.append(msg),
             snapshot=lambda now, mono: self.r.bridge.mission_state(now, mono) | {
                 'env': 'mock', 'stop_source': 'mock_a'},
-            goal_pose=lambda point: (0.0, 2.8, 1.571, 'map'))
+            goal_pose=lambda point: (0.0, 2.8, 1.571, 'map'),
+            log=lambda level, text: self.logs.append(text))
         self.console.on_event(('connected', 1), self.r.now, self.r.mono)
 
     def send(self, raw):
@@ -449,6 +459,225 @@ def test_events_of_another_connection_are_ignored(glue):
     glue.console.on_event(('line', 7, request('r1', 'approve')), glue.r.now, glue.r.mono)
     glue.console.on_event(('closed', 7, 'x'), glue.r.now, glue.r.mono)
     assert glue.out[start:] == [] and glue.console.cid == 1
+
+
+# --------------------------- answers kept in the DB, a_expected, close_stop_checked (12-20)
+
+@pytest.fixture
+def filed(tmp_path):
+    g = Glue(str(tmp_path / 'm.db'))
+    yield g
+    g.r.bridge.close()
+
+
+def _moving(g):
+    g.r.step()
+    [reply] = g.send(request('r1', 'approve'))
+    g.r.reply('accepted')
+    g.step()
+    return reply, g.mid
+
+
+def _closed_and_restarted(g):
+    """Approve r1, cancel it to the end, restart C: ready for a new approval."""
+    reply, mid = _moving(g)
+    g.send(request('r2', 'cancel', mid))
+    g.r.reply('canceled')
+    g.r.reply('stopped')
+    g.step()
+    assert g.r.state.phase == 'cancelled'
+    g.restart()
+    g.r.step()
+    return reply, mid
+
+
+def test_an_old_approve_never_starts_a_new_mission_after_a_restart(filed):
+    reply, mid = _closed_and_restarted(filed)
+    moves = filed.r.kinds()
+    out = filed.send(request('r1', 'approve'))
+    assert out[0] == reply and [m['type'] for m in out] == ['c_reply', 'a_result']
+    assert out[1]['detail'] == 'goal_accepted'
+    filed.step()
+    assert filed.r.kinds() == moves and filed.mid == mid
+    assert filed.send(request('r1', 'cancel', mid))[0]['code'] == 'request_id_reused'
+    # The situation did allow an approval: only the old request_id was the obstacle.
+    assert filed.send(request('r9', 'approve'))[0]['accepted'] and filed.mid != mid
+
+
+def test_an_approve_older_than_the_memory_table_is_not_run_again(glue):
+    _, mid = _moving(glue)
+    glue.send(request('r2', 'cancel', mid))
+    glue.r.reply('canceled')
+    glue.r.reply('stopped')
+    glue.step()
+    glue.r.step()
+    glue.console.protocol.requests.clear()      # what KEEP_REQUESTS later requests do
+    moves = glue.r.kinds()
+    assert glue.send(request('r1', 'approve'))[0]['accepted']
+    assert glue.r.kinds() == moves and glue.mid == mid
+
+
+def test_a_refused_approve_stays_refused_after_a_restart(filed):
+    [first] = filed.send(request('r1', 'approve'))
+    assert first['reasons'] == ['no_heartbeat']
+    filed.restart()
+    filed.r.step()
+    assert filed.send(request('r1', 'approve')) == [first] and filed.r.state is None
+
+
+def test_an_approve_interrupted_by_a_crash_is_not_run_again(filed, monkeypatch):
+    filed.r.step()
+
+    def crash(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(filed.r.bridge, 'approve', crash)
+    with pytest.raises(KeyboardInterrupt):
+        filed.send(request('r1', 'approve'))
+    filed.restart()
+    filed.r.step()
+    for _ in range(2):
+        [reply] = filed.send(request('r1', 'approve'))
+        assert not reply['accepted'] and reply['reasons'] == ['outcome_unknown']
+        assert reply['a_expected'] is False
+    assert filed.r.kinds() == [] and filed.r.state is None
+
+
+def test_a_reused_id_after_a_restart_does_not_hide_an_interrupted_approve(filed, monkeypatch):
+    filed.r.step()
+
+    def crash(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(filed.r.bridge, 'approve', crash)
+    with pytest.raises(KeyboardInterrupt):
+        filed.send(request('r1', 'approve'))
+    filed.restart()
+    filed.r.step()
+    for _ in range(2):      # another request under the ID first, then the original
+        [error] = filed.send(request('r1', 'auto_on'))
+        assert (error['type'], error['code']) == ('error', 'request_id_reused')
+        [reply] = filed.send(request('r1', 'approve'))
+        assert not reply['accepted'] and reply['reasons'] == ['outcome_unknown']
+    assert filed.r.kinds() == [] and filed.r.state is None
+    assert not filed.r.bridge.controller.auto['on']
+
+
+def test_a_cancel_resent_after_a_restart_still_stops_a_live_goal(filed):
+    _, mid = _moving(filed)
+    [first] = filed.send(request('r2', 'cancel', mid))
+    assert first['a_expected'] is True
+    filed.restart()
+    filed.r.step()
+    before = filed.r.kinds().count('cancel')
+    assert filed.send(request('r2', 'cancel', mid)) == [first]
+    assert filed.r.kinds().count('cancel') == before + 1
+    assert filed.r.kinds().count('move') == 1
+    filed.r.reply('canceled')                   # the promised a_result still comes
+    [a] = filed.of('a_result', filed.step())
+    assert a['request_id'] == 'r2' and a['ok'] and a['detail'] == 'cancel_accepted'
+
+
+def test_a_resent_old_cancel_does_not_touch_the_next_mission(filed):
+    _, mid = _closed_and_restarted(filed)
+    assert filed.send(request('r3', 'approve'))[0]['accepted'] and filed.mid != mid
+    sent = filed.r.kinds()
+    assert filed.send(request('r2', 'cancel', mid))[0]['accepted']
+    assert filed.r.kinds() == sent and filed.r.state.phase != 'cancelling'
+
+
+def test_a_cancel_refused_while_shutting_down_runs_after_the_restart(filed):
+    _, mid = _moving(filed)
+    filed.console.shutting_down = True
+    assert filed.send(request('r2', 'cancel', mid))[0]['reasons'] == ['shutting_down']
+    assert filed.send(request('r3', 'approve'))[0]['reasons'] == ['shutting_down']
+    filed.restart()
+    filed.r.step()
+    assert filed.send(request('r2', 'cancel', mid))[0]['accepted']
+    assert filed.send(request('r3', 'approve'))[0]['reasons'] == ['shutting_down']
+
+
+@pytest.mark.parametrize('broken', ['stored_request', 'begin_request'])
+def test_without_the_record_only_cancel_and_auto_off_run(glue, monkeypatch, broken):
+    _, mid = _moving(glue)
+
+    def fail(*args):
+        raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr(glue.r.bridge, broken, fail)
+    sent = glue.r.kinds()
+    for i, kind in enumerate(('approve', 'resume', 'return_unreceived', 'pickup', 'auto_on')):
+        [reply] = glue.send(request(f'x{i}', kind, mid))
+        assert not reply['accepted'] and reply['reasons'] == ['storage_failure'], reply
+    assert glue.r.kinds() == sent
+    assert glue.send(request('y1', 'auto_off'))[0]['accepted']
+    assert glue.send(request('y2', 'cancel', mid))[0]['accepted']
+    assert glue.r.kinds() == sent + ['cancel']
+
+
+def test_a_failed_store_after_the_run_is_logged_and_still_answered(glue, monkeypatch):
+    def fail(*args):
+        raise sqlite3.OperationalError('disk full')
+
+    monkeypatch.setattr(glue.r.bridge, 'store_reply', fail)
+    monkeypatch.setattr(glue.r.bridge, 'store_a_result', fail)
+    reply, _ = _moving(glue)
+    assert reply['accepted'] and glue.of('a_result')[0]['detail'] == 'goal_accepted'
+    assert sum('not stored: disk full' in text for text in glue.logs) == 2
+
+
+def test_a_expected_says_whether_an_a_result_follows(glue):
+    """D waits 10 s for A after an accepted request unless a_expected is false."""
+    r = glue.r
+    [reply] = glue.send(request('a0', 'approve'))
+    assert not reply['accepted'] and reply['a_expected'] is False
+    reply, mid = _moving(glue)
+    assert reply['a_expected'] is True
+    assert glue.send(request('a1', 'pickup', 'other'))[0]['a_expected'] is False
+    assert glue.send(request('a2', 'manual_handover'))[0]['a_expected'] is False
+    assert glue.send(request('a3', 'auto_off'))[0]['a_expected'] is False
+    _receipt(r)
+    [reply] = glue.send(request('a4', 'pickup', mid))
+    assert reply['accepted'] and reply['a_expected'] is False
+
+
+def test_a_cancel_without_a_live_goal_expects_no_a_result(glue):
+    _, mid = _moving(glue)
+    _receipt(glue.r)
+    [reply] = glue.send(request('c1', 'cancel', mid))       # receipt -> operator_wait
+    assert reply['accepted'] and reply['detail'] == 'recorded'
+    assert reply['a_expected'] is False and glue.console.watches == {}
+    [reply] = glue.send(request('c2', 'return_unreceived', mid))
+    assert reply['accepted'] and reply['a_expected'] is True
+
+
+def test_a_second_cancel_after_the_goal_ended_expects_no_a_result(glue):
+    _, mid = _moving(glue)
+    assert glue.send(request('c1', 'cancel', mid))[0]['a_expected'] is True
+    assert glue.send(request('c2', 'cancel', mid))[0]['a_expected'] is True
+    glue.r.reply('canceled')                                # ended, stop not seen yet
+    assert len(glue.of('a_result', glue.step())) == 2
+    [reply] = glue.send(request('c3', 'cancel', mid))
+    assert reply['detail'] == 'repeated' and reply['a_expected'] is False
+    glue.r.reply('stopped')
+    assert glue.of('a_result', glue.step()) == []
+
+
+@pytest.mark.parametrize('moving, checked', [(False, True), (None, False)])
+def test_close_stop_checked_tells_c_evidence_from_the_operators_word(filed, moving, checked):
+    """None is /odom lost: only the operator saw the robot stand still."""
+    _, mid = _moving(filed)
+    _a_restarted(filed.r)
+    filed.step()
+    assert filed.of('state')[-1]['close_stop_checked'] is None
+    filed.r.bridge.robot_moving = lambda mono: moving
+    [reply] = filed.send(line(request_id='z1', kind='close_on_site', mission_id=mid,
+                              args={'on_site_confirmed': True}))
+    assert reply['accepted'] and reply['a_expected'] is False
+    state = filed.of('state', filed.step())[-1]
+    assert state['closed_on_site'] is True and state['close_stop_checked'] is checked
+    filed.restart()                                         # read from the mission record
+    assert filed.of('state')[-1]['close_stop_checked'] is checked
 
 
 # ------------------------------------------------------------------ real sockets

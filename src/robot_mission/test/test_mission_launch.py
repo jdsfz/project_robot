@@ -2,7 +2,9 @@
 
 from dataclasses import fields
 import importlib.util
+import math
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -69,7 +71,8 @@ def test_gazebo_yaml_has_required_values():
     for key in ('point_base', 'point_handover'):
         assert len(p[key]) == 3 and all(isinstance(v, float) for v in p[key]), key
     assert p['point_base'] == [0.0, -3.2, 1.5708]
-    assert p['point_handover'][:2] == [0.0, 2.8]
+    assert p['point_handover'] == [0.0, 2.8, -0.70]  # yaw: see the camera test below
+    assert p['sim_config_version'] == 'mission.gazebo.yaml_2026-12-20'
     for key in SIM_KEYS:
         assert p[key] and p[key] not in SIM_DEFAULTS, key
     for key in REQUIRED_SIM:
@@ -83,6 +86,47 @@ def test_gazebo_yaml_has_required_values():
     assert p['nav_action'] == '/navigate_to_pose'
     assert p['robot_status_topic'] == '/robot/status'
     assert p['map_frame'] == 'map'
+
+
+def test_gazebo_handover_yaw_keeps_worker4_in_camera_view():
+    # Geometry only: worker4's centre is in the horizontal view at sampled stops on the edge
+    # of Nav2's tolerance (16 directions x 3 yaw errors). This does not prove every accepted
+    # stop. Vertical view and rack occlusion are not checked here either.
+    world = PKG.parents[1] / 'simulation/examples/classroom/classroom.sdf'
+    nav = PKG.parent / 'raspbot_bringup/config/nav2.yaml'
+    if not (world.exists() and nav.exists()):
+        pytest.skip('A world or nav2 config is not next to this package')
+    # The file uses the gz: prefix without declaring it, which ElementTree refuses.
+    sdf = ElementTree.fromstring(world.read_text(encoding='utf-8').replace(
+        '<sdf ', '<sdf xmlns:gz="http://gazebosim.org/schema" ', 1)).find('world')
+
+    def numbers(path):
+        [element] = sdf.findall(path)  # exactly one, so no other model can match
+        return [float(v) for v in element.text.split()]
+    worker = numbers("model[@name='worker4_no_helmet']/pose")
+    sensor = "model[@name='raspbot']/link[@name='base_link']/sensor[@name='camera']"
+    camera = numbers(sensor + '/pose')
+    half_fov = numbers(sensor + '/camera/horizontal_fov')[0] / 2
+    goal = yaml.safe_load(nav.read_text(encoding='utf-8'))[
+        'controller_server']['ros__parameters']['goal_checker']
+    xy, turn = goal['xy_goal_tolerance'], goal['yaw_goal_tolerance']
+    assert (xy, turn) == (0.10, 0.25)  # yaw was chosen for these; recheck it if A changes them
+
+    def off_axis(point):
+        x, y, yaw = point
+        worst = 0.0
+        for k in range(16):
+            for err in (-turn, 0.0, turn):
+                a = yaw + err
+                dx = worker[0] - x - xy * math.cos(k * math.pi / 8)
+                dy = worker[1] - y - xy * math.sin(k * math.pi / 8)
+                ahead = dx * math.cos(a) + dy * math.sin(a) - camera[0]
+                left = -dx * math.sin(a) + dy * math.cos(a)
+                worst = max(worst, abs(math.atan2(left, ahead)))
+        return worst
+    x, y, yaw = params('gazebo')['point_handover']
+    assert off_axis((x, y, yaw)) < half_fov - 0.08  # about half a head at 2.4 m
+    assert off_axis((x, y, 1.5708)) > half_fov  # the old yaw faced the front wall
 
 
 def test_real_yaml_holds_no_mock_or_gazebo_values():
