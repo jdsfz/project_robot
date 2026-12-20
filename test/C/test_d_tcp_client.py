@@ -19,7 +19,8 @@ import d_tcp_client as dc  # noqa: E402
 class FakeServer:
     """요청마다 c_reply를, approve·cancel에는 a_result도 보낸다. 같은 request_id는 처음 답."""
 
-    def __init__(self):
+    def __init__(self, a_expected=None):
+        self.a_expected = a_expected    # None: 필드가 없는 옛 C
         self.srv = socket.socket()
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind(('127.0.0.1', 0))
@@ -69,7 +70,10 @@ class FakeServer:
             out = [{'type': 'c_reply', 'request_id': rid, 'accepted': ok,
                     'reasons': [] if ok else ['not_implemented'],
                     'reason': '' if ok else 'not_implemented'}]
-            if ok and msg['kind'] in ('approve', 'cancel'):
+            has_a = ok and msg['kind'] in ('approve', 'cancel')
+            if self.a_expected is not None:
+                out[0]['a_expected'] = has_a if self.a_expected == 'real' else self.a_expected
+            if has_a:
                 out.append({'type': 'a_result', 'request_id': rid, 'ok': True,
                             'detail': 'goal_accepted'})
             self.answers[rid] = out
@@ -204,3 +208,86 @@ def test_cli_close_on_site_sends_on_site_flag():
         assert req['mission_id'] == 'demo-x'
     finally:
         srv.close()
+
+
+def _busy_server():
+    """실제 C처럼 두 번째 연결에 busy 한 줄을 보내고 바로 닫는 서버."""
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(('127.0.0.1', 0))
+    srv.listen(5)
+
+    def run():
+        while True:
+            try:
+                conn, _ = srv.accept()
+            except OSError:
+                return
+            conn.sendall(b'{"v":1,"type":"error","code":"busy","detail":"x"}\n')
+            conn.close()
+    threading.Thread(target=run, daemon=True).start()
+    return srv
+
+
+def test_cli_send_reports_busy_not_missing_server(capsys):
+    srv = _busy_server()
+    try:
+        code = dc.main(['--port', str(srv.getsockname()[1]), 'send', 'cancel',
+                        '--mission-id', 'demo-x'])
+        got = capsys.readouterr()
+        assert code == 2
+        assert got.err.startswith('busy:') and 'no C TCP server' not in got.err
+        assert '"sent"' not in got.out
+    finally:
+        srv.close()
+
+
+def test_cli_send_without_server_still_says_missing(capsys):
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        port = s.getsockname()[1]
+    assert dc.main(['--port', str(port), 'send', 'approve']) == 2
+    assert 'no C TCP server' in capsys.readouterr().err
+
+
+def _timed_send(srv, capsys, *args):
+    t0 = time.monotonic()
+    code = dc.main(['--port', str(srv.port), 'send', *args])
+    return code, time.monotonic() - t0, capsys.readouterr()
+
+
+def test_cli_send_does_not_wait_when_c_expects_no_a_result(capsys):
+    srv = FakeServer(a_expected='real')
+    try:
+        code, took, got = _timed_send(srv, capsys, 'pickup', '--mission-id', 'demo-x',
+                                      '--wait', '10')
+        assert code == 0 and took < 5
+        assert '"event": "c"' in got.out and 'no a_result' not in got.err
+        # a_expected=true: a_result까지 기다려 출력한다
+        code, _, got = _timed_send(srv, capsys, 'approve', '--wait', '10')
+        assert code == 0 and '"event": "a"' in got.out
+    finally:
+        srv.close()
+
+
+def test_cli_send_keeps_waiting_when_a_expected_is_missing_or_true(capsys):
+    for value in (None, True):
+        srv = FakeServer(a_expected=value)
+        try:
+            code, took, got = _timed_send(srv, capsys, 'pickup', '--mission-id', 'demo-x',
+                                          '--wait', '2.5')
+            assert code == 0 and took >= 2.5
+            assert 'no a_result within --wait' in got.err
+        finally:
+            srv.close()
+
+
+def test_cli_port_goes_before_the_subcommand(capsys):
+    assert 'd_tcp_client.py [--port 8765] watch' in dc.__doc__
+    try:
+        dc.main(['watch', '--port', '1'])
+    except SystemExit as e:
+        assert e.code == 2
+    else:
+        raise AssertionError('watch --port was accepted')
+    assert 'unrecognized arguments' in capsys.readouterr().err

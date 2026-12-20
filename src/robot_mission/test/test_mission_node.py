@@ -1860,3 +1860,143 @@ def test_node_escapes_a_bridge_line_only_once(ros, monkeypatch):
     node = make([])
     node.bridge.log('info', 'a\nb\\c')
     assert logger.lines[-1][1] == 'a\\nb\\\\c'
+
+
+# ------------------------------------- inputs behind a refusal or a wait (T-C-02, T-C-16)
+
+def _inputs(r):
+    """Rows of hold_inputs as (kind, reasons, causes, captured_ns, now, data)."""
+    return [(k, json.loads(a), json.loads(b), c, n, json.loads(d)) for k, a, b, c, n, d in
+            r.bridge.controller.db.execute('SELECT kind,reasons,causes,captured_ns,now,data '
+                                           'FROM hold_inputs ORDER BY seq')]
+
+
+def _raw_frame(r, status=1, frame_id='map', observations=()):
+    r.bridge.on_frame(NS(header=NS(stamp=stamp(r.now), frame_id=frame_id),
+                         camera_id='fake_cctv_0', session_id='s0', source_status=status,
+                         observations=list(observations)), r.now, r.mono)
+
+
+BLURRED = [({'state': 0, 'confirmed': 0}, 'helmet_unknown'), ({'state': 1}, 'helmet_worn'),
+           ({'position_valid': False}, 'invalid_position'), ({'tracks': ()}, 'no_target'),
+           ({'track_state': 2}, 'temporarily_lost'), ({'track_state': 3}, 'track_expired'),
+           ({'valid_until': 'now'}, 'expired'), ({'tracks': (1, 1)}, 'duplicate_track')]
+
+
+def _case(r, case):
+    return {k: stamp(r.now + 100 * MS) if v == 'now' else v for k, v in case.items()}
+
+
+@pytest.mark.parametrize('case,cause', BLURRED)
+def test_a_refused_approval_records_its_cause_and_input_times(make, case, cause):
+    r = make()
+    r.step(**_case(r, case))
+    assert r.approve() == (False, 'no_valid_candidate')      # the answer stays as it was
+    (kind, reasons, causes, captured, now, data), = _inputs(r)
+    assert (kind, reasons, causes) == ('approve', ['no_valid_candidate'], [cause])
+    assert captured == now == r.now and data['input']['received_ns'] == r.now
+    assert data['robot_session'] == 'a1' and data['robot_stamp_ns'] == r.now
+    for ob in data['input'].get('observations', []):
+        assert ob['cause'] == cause and ob['last_seen_ns'] == r.now and ob['valid_until_ns']
+    assert any(f'approve refused causes={cause}' in text for text in r.logs)
+    assert r.sent == []
+
+
+@pytest.mark.parametrize('how,cause', [
+    ('frame', 'wrong_frame'), ('stale', 'stale'), ('gone', 'disconnected')])
+def test_a_refused_approval_names_a_frame_wide_cause(make, how, cause):
+    r = make()
+    r.step()
+    good = r.bridge.frame.observations
+    if how == 'frame':
+        _raw_frame(r, frame_id='odom', observations=good)
+    else:
+        _raw_frame(r, status={'stale': 2, 'gone': 3}[how])
+    assert r.approve() == (False, 'no_valid_candidate') and _inputs(r)[0][2] == [cause]
+
+
+def test_a_silent_b_is_told_from_an_expired_observation(make):
+    r = make()
+    assert r.approve() == (False, 'no_heartbeat') and _inputs(r)[0][2] == ['no_frame']
+    r.step()
+    captured = r.now
+    r.now += 2 * 10**9
+    r.status('heartbeat')
+    assert r.approve() == (False, 'no_valid_candidate')
+    row = _inputs(r)[-1]
+    assert row[2] == ['expired', 'source_silent'] and row[3] == captured < row[4]
+
+
+def test_other_refusals_record_their_inputs_once(make):
+    r = make()
+    r.step(confirmed=0)
+    assert r.approve() == (False, 'confirmed_state')
+    r.step(tracks=(1, 2))
+    assert r.approve() == (False, 'ambiguous_target')
+    r.bridge.config = replace(r.bridge.config, loaded=False)
+    r.step()
+    assert r.approve() == (False, 'load')                    # held by the Controller
+    rows = _inputs(r)
+    assert [(k, a, b) for k, a, b, *_ in rows] == [
+        ('approve', ['confirmed_state'], ['helmet_unconfirmed']),
+        ('approve', ['ambiguous_target'], []), ('hold', ['load'], [])]
+    assert rows[-1][3] == r.now
+    seq, = r.bridge.controller.db.execute(
+        "SELECT h.log_seq FROM hold_inputs h JOIN dispatch_log d ON d.seq=h.log_seq "
+        "WHERE d.kind='hold'").fetchone()
+    assert seq
+
+
+def test_auto_wait_records_each_cause_once_not_once_per_frame(auto):
+    before = len(_inputs(auto))
+    for case, _ in BLURRED:
+        for _ in range(5):
+            auto.step(**_case(auto, case))
+            assert _auto_state(auto)[2] == ['no_valid_candidate']
+    rows = _inputs(auto)[before:]
+    assert [b for _, _, b, *_ in rows] == [[cause] for _, cause in BLURRED]
+    assert all(k == 'auto_wait' and c == n for k, _, _, c, n, _ in rows)
+    assert auto.sent == [] and _auto_rows(auto, 'hold') == []
+
+
+def test_a_flickering_auto_wait_does_not_flood_the_db(auto):
+    before = len(_inputs(auto))
+    for i in range(600):                                     # 60 s, changes every frame
+        auto.step(**({'state': 1} if i % 2 else {'position_valid': False}))
+    assert 2 <= len(_inputs(auto)) - before <= 14
+    for _ in range(600):                                     # 60 s of one cause
+        auto.step(state=1)
+    assert len(_inputs(auto)) - before <= 15 and auto.sent == []
+
+
+def test_a_failed_input_record_changes_no_decision(auto):
+    auto.bridge.controller.db.execute('DROP TABLE hold_inputs')
+    auto.step(state=1)
+    assert auto.approve() == (False, 'no_valid_candidate') and auto.sent == []
+    auto.step()
+    assert auto.kinds() == ['move'] and auto.state.mode == 'auto'
+
+
+def test_a_malformed_frame_is_recorded_without_an_exception(make):
+    r = make()
+    r.step()
+    r.bridge.on_frame(NS(header=NS(stamp=stamp(r.now), frame_id='map'), camera_id='',
+                         session_id='', source_status=1, observations=[]), r.now, r.mono)
+    assert r.approve()[0] is False
+    r.bridge.on_frame(NS(header=NS(stamp=stamp(r.now), frame_id='map'), camera_id='c',
+                         session_id='s', source_status=1, observations=[NS(track_id=[1])]),
+                      r.now, r.mono)
+    assert r.approve() == (False, 'no_valid_candidate')
+    assert [b for _, _, b, *_ in _inputs(r)] == [['invalid_source_id'], ['invalid_id']]
+
+
+def test_a_failed_description_changes_no_decision(auto, monkeypatch):
+    def broken(*_):
+        raise RuntimeError('broken')
+    monkeypatch.setattr('robot_mission.hold_inputs.describe', broken)
+    auto.step(state=1)
+    assert auto.approve() == (False, 'no_valid_candidate') and auto.sent == []
+    assert _inputs(auto)[-1][2] == ['describe_failed']
+    for _ in range(5):
+        auto.step()
+    assert auto.kinds() == ['move'] and auto.state.mode == 'auto'

@@ -17,7 +17,7 @@ import json
 import sqlite3
 import uuid
 
-from . import dispatch, dock_evidence, ppe_recheck
+from . import dispatch, dock_evidence, hold_inputs, ppe_recheck
 from .fixed_mission import candidate, CLOSED, Command, Controller, Mission, RESULTS
 from .observation_intake import DEFAULT_MAX_FUTURE_NS, SOURCE_CAMERA_OK, time_to_ns
 
@@ -51,6 +51,9 @@ MAX_ID_CHARS = 256
 # one flickering B frame does not void the item on the console. C provisional, not
 # agreed with B or D.
 HOLD_KEEP_NS = 2_000_000_000
+# Auto mode: the same wait for an input is recorded again in hold_inputs at most this
+# often, as the Controller does for its hold rows. C provisional, no request.
+WAIT_REPEAT_NS = 10_000_000_000
 # Least time between two dock_evidence rows. C provisional, no request.
 DOCK_RECORD_NS = 1_000_000_000
 # Operator requests come over std_srvs services, which carry no request ID, operator or
@@ -171,6 +174,8 @@ class MissionBridge:
                 redispatch_ns=config.redispatch_ns,
                 cooldown_ns=config.auto_cooldown_ns))
         self.frame, self.frame_mono = None, 0
+        self._frame_ns = 0      # ROS time at which self.frame arrived
+        self._wait_last, self._wait_seen = None, {}   # see _record_wait
         self.session, self.heartbeat_ns, self.heartbeat_mono = None, None, None
         m = self.controller.state
         # Any history, open or closed, uses up the one demo approval.
@@ -184,6 +189,16 @@ class MissionBridge:
         self._recheck = None   # newest ppe_rechecks row as a dict, see _recheck_ppe
         self._load_recheck()
         self._load_dock()
+        # Answers to console requests, see stored_request. C provisional, not agreed with D.
+        self.controller.db.execute(
+            'CREATE TABLE IF NOT EXISTS d_replies(request TEXT PRIMARY KEY, now INTEGER, '
+            'key TEXT, c_reply TEXT, a_result TEXT, watch TEXT)')
+        # What each refused or waiting dispatch rested on. Nothing reads it to decide; the
+        # layout is C provisional, not agreed with B or D.
+        self.controller.db.execute(
+            'CREATE TABLE IF NOT EXISTS hold_inputs(seq INTEGER PRIMARY KEY AUTOINCREMENT, '
+            'now INTEGER, kind TEXT, request TEXT, log_seq INTEGER, reasons TEXT, '
+            'causes TEXT, captured_ns INTEGER, data TEXT)')
         self._log_seq = self.controller.db.execute(
             'SELECT coalesce(max(seq), 0) FROM dispatch_log').fetchone()[0]
         self._report()
@@ -218,33 +233,87 @@ class MissionBridge:
             self.log('info', text)
 
     def _report(self):
-        """Log new hold reasons and any change of goal or phase."""
-        db = self.controller.db
+        """
+        Log new hold reasons and any change of goal or phase.
+
+        Return how many hold or refusal rows of the Controller were new; their inputs are
+        recorded here.
+        """
+        db, held = self.controller.db, 0
         try:
             rows = db.execute(
-                'SELECT seq,kind,data FROM dispatch_log WHERE seq>? ORDER BY seq',
+                'SELECT seq,kind,data,now,request FROM dispatch_log WHERE seq>? ORDER BY seq',
                 (self._log_seq,)).fetchall()
             m = self.controller.state
         except sqlite3.Error as error:
             self.log('error', f'storage_failure {error}')
-            return
-        for seq, kind, data in rows:
+            return held
+        for seq, kind, data, at, request in rows:
             self._log_seq = seq
             if kind in ('hold', 'refused'):
-                self.log('warn', f'held reasons={",".join(json.loads(data)["reasons"])}')
+                held += 1
+                reasons = json.loads(data)['reasons']
+                self.log('warn', f'held reasons={",".join(reasons)}')
+                self._record_inputs(at, kind, reasons, request, seq)
             elif kind == 'on':
                 self.log('warn', 'auto mode on: C may dispatch without an approval')
             elif kind == 'off':
                 self.log('warn', f'auto mode off '
                                  f'reasons={",".join(json.loads(data)["reasons"])}')
         if m is None:
-            return
+            return held
         trace = (f'trace observation_id={m.basis.get("observation_id", "")} '
                  f'mission_id={m.mid} goal={m.goal} phase={m.phase} '
                  f'recovering={str(m.recovering).lower()} reason={m.reason}')
         if trace != self._last_trace:
             self._last_trace = trace
             self.log('info', trace)
+        return held
+
+    def _describe(self, now):
+        """Return hold_inputs.describe() of the newest frame; it must never stop a decision."""
+        try:
+            return hold_inputs.describe(self.frame, self._frame_ns, now,
+                                        self.config.frame_timeout_ns)
+        except Exception as error:  # noqa: B902 - an explanation only
+            self.log('error', f'cannot describe the inputs: {error!r}')
+            return ['describe_failed'], None
+
+    def _record_inputs(self, now, kind, reasons, request=None, log_seq=None):
+        """
+        Record the inputs behind a refusal in hold_inputs; a failure changes nothing else.
+
+        log_seq is the dispatch_log row it explains, None if the selection ended it before
+        the Controller saw a target.
+        """
+        causes, data = self._describe(now)
+        try:
+            self.controller.db.execute(
+                'INSERT INTO hold_inputs(now,kind,request,log_seq,reasons,causes,'
+                'captured_ns,data) VALUES (?,?,?,?,?,?,?,?)',
+                (now, kind, request, log_seq, json.dumps(reasons), json.dumps(causes),
+                 data and data['captured_ns'],
+                 json.dumps({'input': data, 'robot_session': self.session,
+                             'robot_stamp_ns': self.heartbeat_ns})))
+        except (sqlite3.Error, OverflowError) as error:
+            self.log('error', f'storage_failure recording the inputs of a {kind}: {error}')
+
+    def _record_wait(self, now, reasons):
+        """
+        Record why auto mode found nobody to dispatch to: once per change, not per frame.
+
+        A reason that comes back within WAIT_REPEAT_NS (flickering input) adds no row.
+        """
+        key = (tuple(reasons), tuple(self._describe(now)[0]))
+        if key == self._wait_last:
+            return
+        self._wait_seen = {k: at for k, at in self._wait_seen.items()
+                           if 0 <= now - at < WAIT_REPEAT_NS}
+        if key in self._wait_seen:
+            return
+        self._wait_last, self._wait_seen[key] = key, now
+        self.log('warn', f'auto wait reasons={",".join(reasons)} causes={",".join(key[1])}')
+        self._record_inputs(now, 'auto_wait', reasons)
 
     def _send(self, command):
         if command is None:
@@ -329,7 +398,7 @@ class MissionBridge:
         """
         try:
             if not self.controller.auto['on']:
-                self._auto_wait = []
+                self._auto_wait, self._wait_last = [], None
                 return
             m = self.controller.state
             target = None
@@ -340,6 +409,10 @@ class MissionBridge:
             else:
                 target, reason = self._select(now)
                 reasons = [reason]
+            if target is None:
+                self._record_wait(now, reasons)
+            else:
+                self._wait_last = None
             if target is not None:
                 # C provisional format like an approved mission's (C-D1); mode says auto.
                 self._auto_mid = self._auto_mid or 'demo-' + uuid.uuid4().hex
@@ -444,7 +517,7 @@ class MissionBridge:
     def on_frame(self, frame, now, mono):
         if now <= 0:
             return
-        self.frame, self.frame_mono = frame, mono
+        self.frame, self.frame_mono, self._frame_ns = frame, mono, now
         self._step(now, mono, frame)
         self._recheck_ppe(frame, now)
 
@@ -701,7 +774,10 @@ class MissionBridge:
             self._claim(now, mono)
         else:
             self.log('warn', f'approve refused reasons={detail}')
-        self._report()
+        held = self._report()
+        if not ok and not held and now > 0:
+            self.log('warn', f'approve refused causes={",".join(self._describe(now)[0])}')
+            self._record_inputs(now, 'approve', detail.split(','), request_id)
         return ok, detail
 
     def recover(self, now, mono, *, request_id=None, operator=None):
@@ -813,6 +889,36 @@ class MissionBridge:
         except sqlite3.Error as error:
             self.log('error', f'storage_failure recording console request {request_id}: '
                               f'{error}')
+
+    # Answers to console requests (table d_replies), kept so that a request_id resent after
+    # a restart of C, or after d_link.KEEP_REQUESTS later ones, never runs again. The user
+    # asked for it on 12-20 (D's answer to C-D1.6 #5); the layout, and keeping every row,
+    # are C provisional, not agreed with D. All four raise sqlite3.Error.
+    def begin_request(self, now, request_id, key):
+        """Commit that a request is about to run: a row without an answer."""
+        self.controller.db.execute('INSERT INTO d_replies(request,now,key) VALUES (?,?,?)',
+                                   (request_id, now, key))
+
+    def store_reply(self, now, request_id, key, c_reply, watch):
+        """Store the c_reply, and what its a_result waits for (or None)."""
+        self.controller.db.execute(
+            'INSERT OR REPLACE INTO d_replies(request,now,key,c_reply,watch) '
+            'VALUES (?,?,?,?,?)',
+            (request_id, now, key, json.dumps(c_reply), json.dumps(watch)))
+
+    def store_a_result(self, request_id, a_result):
+        self.controller.db.execute('UPDATE d_replies SET a_result=? WHERE request=?',
+                                   (json.dumps(a_result), request_id))
+
+    def stored_request(self, request_id):
+        """Return {'key', 'c_reply', 'a_result', 'watch'} or None; c_reply None: unfinished."""
+        row = self.controller.db.execute(
+            'SELECT key,c_reply,a_result,watch FROM d_replies WHERE request=?',
+            (request_id,)).fetchone()
+        if row is None:
+            return None
+        return {'key': row[0], **{name: json.loads(text) if text else None for name, text
+                                  in zip(('c_reply', 'a_result', 'watch'), row[1:])}}
 
     def _start(self, now, mono):
         """Start an operator request: return (inputs, mission) after a watch."""
@@ -992,6 +1098,11 @@ class MissionBridge:
                  'ppe_recheck_observation_id': recheck.get('observation', ''),
                  'a_session_changed': (m.phase not in CLOSED and self.session is not None
                                        and self.session != m.session)}
+        closed = m.basis.get('closed_on_site')
+        # [C proposal]; D asked for it on 12-20, name not agreed. Whether C's own odometry
+        # judgement saw the robot still when the operator closed on site; False: C could
+        # not tell (no fresh /odom, or mock). None: not closed on site.
+        data['close_stop_checked'] = closed.get('robot_moving') is False if closed else None
         return data | {
             'mission_id': m.mid, 'phase': m.phase, 'open': m.phase not in CLOSED,
             'point': m.point, 'recovering': m.recovering, 'reason': m.reason,
