@@ -2,6 +2,7 @@
 실물 라즈봇: 드라이버 + 안전 계층 + 상태 보고 (+ 카메라). Raspberry Pi 에서 실행.
 
 실행: ros2 launch raspbot_bringup real.launch.py
+PC 에서 모터 없이 시험: ... real.launch.py mock:=true (안 주면 Raspbot_Lib 가 없을 때 전체 종료)
 """
 import math
 from pathlib import Path
@@ -9,10 +10,11 @@ import sys
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, Shutdown
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 PKG = Path(get_package_share_directory('raspbot_bringup'))
 # install/raspbot_bringup 의 두 단계 위 = 워크스페이스(저장소) 루트
@@ -33,8 +35,14 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'camera', default_value='false',
             description='true 면 usb_cam 으로 /camera/image_raw 발행 (Pi 에 설치 필요)'),
+        DeclareLaunchArgument(
+            'mock', default_value='false',
+            description='true 면 모터 없이 모의 모드 (PC 시험용). 실물에서는 켜지 말 것'),
+        # 드라이버가 끝나면(모터 연결 실패 포함) 나머지도 끝냄 → 모터 없이 정상처럼 보이지 않게
         Node(package='raspbot_bringup', executable='raspbot_driver',
-             parameters=[str(PKG / 'config' / 'raspbot.yaml')], output='screen'),
+             parameters=[str(PKG / 'config' / 'raspbot.yaml'),
+                         {'mock': ParameterValue(LaunchConfiguration('mock'), value_type=bool)}],
+             output='screen', on_exit=Shutdown(reason='raspbot_driver 종료')),
         Node(package='raspbot_bringup', executable='safety_monitor',
              parameters=[str(PKG / 'config' / 'safety.yaml')], output='screen'),
         Node(package='raspbot_bringup', executable='robot_status', output='screen'),

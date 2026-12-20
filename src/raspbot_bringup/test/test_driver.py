@@ -1,6 +1,8 @@
 import math
 
-from raspbot_bringup.raspbot_driver import integrate, to_power, wheel_speeds
+import pytest
+from raspbot_bringup.raspbot_driver import integrate, RaspbotDriver, to_power, wheel_speeds
+from rclpy.parameter import Parameter
 
 R, LX, LY = 0.03, 0.0586, 0.0679
 
@@ -41,3 +43,17 @@ def test_all_flask_patterns():  # manual_jiy.py MOVES (FL, RL, FR, RR) 와 같�
                               (0, 1.0): (-1, -1, 1, 1), (0, -1.0): (1, 1, -1, -1)}.items():
         s = signs(wheel_speeds(vx, 0, wz, R, LX, LY))
         assert tuple(s[k] for k in order) == pattern
+
+
+def test_no_lib_fails_unless_mock():
+    """C-A4 #9: Raspbot_Lib 가 없는 PC 에서 mock 을 안 켜면 조용히 모의로 돌지 않고 실패."""
+    import rclpy
+    rclpy.init()
+    try:
+        with pytest.raises(RuntimeError, match='mock:=true'):
+            RaspbotDriver()
+        node = RaspbotDriver(parameter_overrides=[Parameter('mock', value=True)])
+        assert node.bot is None
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()
