@@ -59,6 +59,7 @@ else
   echo "준비됨. 다른 터미널(export ROS_DOMAIN_ID=$ROS_DOMAIN_ID)에서:"
   echo "  ros2 service call /mission_demo/approve std_srvs/srv/Trigger"
   echo "  ros2 service call /mission_demo/receive std_srvs/srv/Trigger   # 도착 뒤"
+  echo "  python3 tools/demo_front/swap.py   # 도착 뒤, receive 전: 안전모 착용 (off를 붙이면 미착용. 이 터미널도 source 필요)"
   echo "  ros2 service call /mission_demo/recover std_srvs/srv/Trigger   # 잠겼을 때, 로봇 정지 확인 뒤"
   echo "끝내려면 Ctrl+C"
   wait

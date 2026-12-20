@@ -15,6 +15,7 @@ bash tools/demo_front/run.sh          # 화면과 함께 띄우고 서비스는 
 GZ_FLAGS="-r -s" bash tools/demo_front/run.sh auto   # 화면 없이 승인→수령→복귀 자동 점검
 ```
 
+- 손으로 시연할 때는 도착 뒤, 수령 전에 `python3 tools/demo_front/swap.py`로 작업자를 착용 모델로 바꿉니다(`off`를 붙이면 되돌림). 그 터미널에도 `source /opt/ros/jazzy/setup.bash && source install/setup.bash`가 필요합니다.
 - `auto swap`은 도착 뒤 작업자를 착용 모델로 바꾼 뒤 수령합니다. `BAG=1`을 붙이면 B 관측·C 임무 상태·TF·odom을 `bag`으로 남깁니다.
 - 같은 터미널의 `Ctrl+C`로 끝냅니다. 이 스크립트가 띄운 프로세스만 종료합니다.
 - A·C 파일은 바꾸지 않습니다. 시작 위치는 `nav.launch.py` 인자, 지점은 `mission.gazebo.yaml` 사본으로 넘깁니다.
