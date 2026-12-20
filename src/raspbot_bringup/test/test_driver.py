@@ -57,3 +57,16 @@ def test_no_lib_fails_unless_mock():
         node.destroy_node()
     finally:
         rclpy.shutdown()
+
+
+def test_driver_timers_use_steady_clock():
+    """명령 만료(마지막 방어선)가 벽시계 건너뜀에 늦지 않게."""
+    import rclpy
+    from rclpy.clock import ClockType
+    rclpy.init()
+    try:
+        node = RaspbotDriver(parameter_overrides=[Parameter('mock', value=True)])
+        assert [t.clock.clock_type for t in node.timers] == [ClockType.STEADY_TIME] * 2  # tick·초음파
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()

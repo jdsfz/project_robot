@@ -55,3 +55,19 @@ def test_estop_release_does_not_resume():  # 설계 7장: 자동 재개 금지
     zero = {'teleop': None, 'nav': (10.2, (0, 0, 0))}  # 목표 취소 → 0 명령
     assert still_held(10.2, held, False, zero, 0.5) == set()
     assert still_held(10.7, held, False, both, 0.5) == set()  # 명령이 끊겨도 풀림
+
+
+def test_timer_and_ages_use_steady_clock():
+    """벽시계가 뒤로 튀어도 정지 반영이 늦지 않게 (12-20 safe_gaps.log: 점프마다 ~2 s 멈춤)."""
+    import rclpy
+    from rclpy.clock import ClockType
+
+    from raspbot_bringup.safety_monitor import SafetyMonitor
+    rclpy.init()
+    try:
+        node = SafetyMonitor()
+        assert [t.clock.clock_type for t in node.timers] == [ClockType.STEADY_TIME]
+        assert node.steady.clock_type == ClockType.STEADY_TIME  # now() 이 쓰는 시계
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()
