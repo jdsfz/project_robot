@@ -107,12 +107,26 @@ KIND_LABELS = {
     'auto_on': '자동 모드 켜기',
     'auto_off': '자동 모드 끄기',
     'pickup': '수령 확인',
+    # D-10 복구 요청 (C d_link.py KINDS, 작업 10 R1). 로봇별 요청이고 mission_id를 싣는다.
+    'return_unreceived': '미수령 복귀',
+    'resume': '재개',
+    'recover': '복구 잠금 해제',
+    'close_on_site': '현장 종료',
+}
+
+# 버튼 옆 안내: C가 받는 조건 (작업 10 R5). D는 이 조건으로 버튼을 막지 않고 C 거부로 판단을 받는다.
+KIND_HINTS = {
+    'return_unreceived': '운영자 대기(OPERATOR_WAIT)에서만',
+    'resume': '운영자 대기(OPERATOR_WAIT)에서만',
+    'recover': '복구 잠금(recovering) 중, 정지 근거 필요',
+    'close_on_site': '현장에서 로봇 정지를 눈으로 확인한 뒤',
 }
 
 
 # C 수락으로 끝나고 a_result가 오지 않는 종류 (C 14절 1, 13절 #25). 표는 여기 한 곳에만 둔다.
 # c_reply에 a_expected 같은 필드가 오면 그것을 따른다 (D 답 3절 1, 작업 09 R10).
-NO_A_KINDS = frozenset({'pickup', 'auto_on', 'auto_off'})
+# recover·close_on_site는 C 안에서 잠금을 풀거나 임무를 닫고 끝난다 (C d_link.py A_GOAL_KINDS 밖, 작업 10 R2).
+NO_A_KINDS = frozenset({'pickup', 'auto_on', 'auto_off', 'recover', 'close_on_site'})
 
 # C 사유 코드의 한국어 문구. 12-21에는 이 7개만 붙이고 나머지는 코드 그대로 보인다 (D 답 2절 7번).
 # TODO(미확정: C-D1.6 8절 사유 코드는 C 임의, 고정 계약 아님) mission_mismatch·not_implemented·
@@ -125,14 +139,46 @@ REASON_LABELS = {
     'not_implemented': 'C에 아직 없는 요청',
     'shutting_down': 'C 종료 중',
     'already_on': '자동 모드가 이미 켜져 있음',
+    # 작업 10 R7: D-10 복구 요청 거부 사유 (C mission_bridge.py·fixed_mission.py 코드). builder 문구.
+    'clock_unset': 'C 시계가 아직 맞춰지지 않음',
+    'no_open_mission': '열린 임무 없음',
+    'not_locked': '복구 잠금 상태가 아님',
+    'result_pending': 'A 결과를 아직 기다리는 중',
+    'stop_evidence': '정지 근거 없음 — 현장 확인 또는 C 정지 기록 필요',
+    'robot_not_ready': '로봇 준비 안 됨',
+    'refused_by_controller': 'C 임무 규칙이 거부',
+    'storage_failure': 'C 임무 기록 저장 실패',
+    # C 모의 통합에서 확인한 fixed_mission.py 거부 코드(재개·미수령 복귀·현장 종료). builder 문구.
+    'not_waiting': '운영자 대기(OPERATOR_WAIT) 상태가 아님',
+    'operator_required': '운영자 이름 필요',
+    'duplicate_request': '이미 처리한 요청 ID',
+    'clock_reversed': 'C 시계가 거꾸로 감',
+    'cancel_required': '먼저 취소 요청이 필요함',
+    'response_timeout_unset': 'C 응답 기한 미설정 — 현장 종료 근거 부족',
+    'evidence_required': '현장 확인 근거(운영자·확인 내용) 필요',
 }
+
+
+def reason_label(code):
+    """
+    사유 코드 하나를 화면 문구로. 모르는 코드는 그대로 둔다.
+
+    C는 'not_locked phase=OPERATOR_WAIT'처럼 뒤에 값을 붙일 수 있다. 통째로 표에 없으면 앞 단어로
+    찾고, 붙은 값을 버리지 않게 원문을 괄호로 함께 보인다 (작업 10 R7).
+    """
+    if code in REASON_LABELS:
+        return REASON_LABELS[code]
+    head, _, _ = code.partition(' ')
+    if head != code and head in REASON_LABELS:
+        return f'{REASON_LABELS[head]} ({code})'
+    return code
 
 
 def reasons_text(reasons, fallback=''):
     """사유 코드 목록을 화면 문구로. 모르는 코드는 그대로 둔다."""
     if not reasons:
         return fallback
-    return ', '.join(REASON_LABELS.get(r, r) for r in reasons)
+    return ', '.join(reason_label(r) for r in reasons)
 
 
 def stage_label(kind, stage, reason='', a_cause=''):
@@ -166,6 +212,7 @@ class Request:
     operator: str
     robot_id: Optional[str] = None   # 대상 로봇. 전체 요청(자동 켜기·끄기)은 None
     hold_id: Optional[str] = None    # approve가 가리키는 승인 대기 항목 (C 14절 5)
+    args: dict = field(default_factory=dict)   # C에 함께 보낸 args (재전송도 같은 값, 작업 10 R3)
     stage: str = STAGE_REQUESTED
     sent_now: float = 0.0
     sent_wall: float = 0.0
@@ -206,12 +253,13 @@ class RequestTracker:
         self._requests = {}   # request_id → Request (삽입 순서 유지)
         self._c_now = {}      # C 수락 시각(단조), A 기한 계산용
 
-    def new(self, kind, mission_id, operator, now, wall, robot_id=None, hold_id=None):
+    def new(self, kind, mission_id, operator, now, wall, robot_id=None, hold_id=None,
+            args=None):
         if kind not in KIND_LABELS:
             raise ValueError(f'알 수 없는 요청 종류: {kind}')
         rid = f'{self._prefix}-{int(wall)}-{next(self._seq)}'
         req = Request(rid, kind, mission_id or '', operator or '', robot_id, hold_id,
-                      sent_now=now, sent_wall=wall)
+                      args=dict(args or {}), sent_now=now, sent_wall=wall)
         self._requests[rid] = req
         while len(self._requests) > self.keep:
             old = next(iter(self._requests))
@@ -427,9 +475,10 @@ ATT_HOLD = 'mission_hold'                 # C가 운영자 승인을 기다림 (
 ATT_UNCONFIRMED = 'request_unconfirmed'   # C 또는 A 무응답
 ATT_WAITING_A = 'request_waiting_a'       # C 수락, A 확인 대기
 ATT_INPUT_STALE = 'input_stale'           # 단절된 입력 (로봇별 또는 공통)
+ATT_RECOVERING = 'mission_recovering'     # C 임무가 복구 잠금 중 (C state.recovering, 작업 10 R6)
 
 # 급한 순서. 같은 종류 안에서는 오래된 것이 먼저다.
-ATT_ORDER = (ATT_HOLD, ATT_UNCONFIRMED, ATT_WAITING_A, ATT_INPUT_STALE)
+ATT_ORDER = (ATT_HOLD, ATT_RECOVERING, ATT_UNCONFIRMED, ATT_WAITING_A, ATT_INPUT_STALE)
 
 
 def _stale_item(robot_id, inputs_view):
@@ -443,6 +492,25 @@ def _stale_item(robot_id, inputs_view):
     }
 
 
+def _recovering_item(mission):
+    """
+    C state가 복구 잠금(recovering 참)이면 확인 필요 항목 하나를 만든다. 아니면 None.
+
+    recovering이 없거나 bool 참이 아니면 만들지 않는다(지어내지 않음, R6). 단절이면 마지막 값이라고
+    stale로 표시한다. C에는 잠금 시작 시각이 없어 since는 None, 로봇은 assigned_robot(C 값 그대로).
+    """
+    if not mission or mission.get('status') == LINK_NEVER:
+        return None
+    value = mission.get('value')
+    if not isinstance(value, dict) or value.get('recovering') is not True:
+        return None
+    robot = value.get('assigned_robot')
+    return {'kind': ATT_RECOVERING, 'robot_id': robot if isinstance(robot, str) else None,
+            'since': None, 'request_id': None, 'mission_id': value.get('mission_id'),
+            'phase': value.get('phase'), 'reason': value.get('reason'),
+            'stale': mission.get('status') != LINK_OK}
+
+
 def build_attention(requests, shared_inputs, robot_inputs, holds):
     """
     확인 필요 항목 목록을 만든다. 원인이 풀리면 다음 호출에서 빠진다.
@@ -454,6 +522,9 @@ def build_attention(requests, shared_inputs, robot_inputs, holds):
     항목: kind, robot_id(없으면 None), since(근거 벽시계 시각), request_id(없으면 None)와 근거 값
     """
     items = []
+    item = _recovering_item(shared_inputs.get('mission'))
+    if item:
+        items.append(item)
     for h in holds or ():
         items.append(dict(h, kind=ATT_HOLD, robot_id=h.get('robot_id'),
                           since=h.get('since'), request_id=h.get('request_id')))

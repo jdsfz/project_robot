@@ -10,7 +10,8 @@ ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰�
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
   200 요청 생성
   400 본문이 JSON 객체가 아님, 깨진 JSON·UTF-8, 길이 값이 숫자가 아님, 잘못된 요청 종류,
-      robot_id 없음·목록 밖 (자동 켜기·끄기는 robot_id를 받지 않음)
+      robot_id 없음·목록 밖 (자동 켜기·끄기는 robot_id를 받지 않음),
+      종류별 args 위반 (모르는 인자, 현장 종료의 on_site_confirmed가 true/false가 아님)
   408 선언한 길이만큼 본문이 오지 않음 (읽기 제한 시간 초과)
   411 Content-Length 없음
   413 Content-Length가 상한(max_body_bytes) 초과
@@ -160,7 +161,7 @@ def make_handler(node):
                 body = parse_request_body(raw)
                 req = node.submit(body.get('kind', ''), body.get('mission_id', ''),
                                   body.get('operator', ''), body.get('robot_id'),
-                                  body.get('hold_id'))
+                                  body.get('hold_id'), body.get('args'))
             except HttpError as e:
                 self._fail(e.code, e.reason)
                 return
