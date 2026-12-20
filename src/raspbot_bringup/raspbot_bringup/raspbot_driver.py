@@ -4,7 +4,8 @@
 입력  /cmd_vel_safe (Twist)  ← safety_monitor 가 거른 명령만 받는다
 출력  모터(Raspbot_Lib Ctrl_Muto), /odom + TF odom→base_link, /ultrasonic (LaserScan)
 
-Raspbot_Lib 가 없는 PC 에서는 모의 모드로 돈다(모터 값만 로그) → 노트북에서 미리 시험 가능.
+모의 모드(모터 값만 로그)는 mock:=true 로 켰을 때만. 안 켰는데 Raspbot_Lib 를 못 쓰면
+오류를 남기고 종료 코드 1로 끝난다 (C-A4 #9: 모터가 안 붙었는데 정상처럼 보이면 안 됨).
 """
 import math
 
@@ -42,8 +43,8 @@ def integrate(x, y, th, vx, vy, wz, dt):
 
 
 class RaspbotDriver(Node):
-    def __init__(self):
-        super().__init__('raspbot_driver')
+    def __init__(self, **kwargs):
+        super().__init__('raspbot_driver', **kwargs)
         d = self.declare_parameter
         self.r = d('wheel_radius', 0.030).value
         self.lx = d('half_wheelbase', 0.0586).value
@@ -57,17 +58,21 @@ class RaspbotDriver(Node):
         self.use_ultrasonic = d('ultrasonic', True).value
         self.camera_tilt = d('camera_tilt', 70).value
 
-        try:
-            from Raspbot_Lib import Raspbot
-            self.bot = Raspbot()
-            self.bot.Ctrl_Servo(1, 90)  # 카메라 좌우 정면 (manual_jiy.py 와 같은 서보 번호)
-            self.bot.Ctrl_Servo(2, self.camera_tilt)
-            if self.use_ultrasonic:
-                self.bot.Ctrl_Ulatist_Switch(1)
+        self.bot = None
+        if d('mock', False).value:
+            self.get_logger().warn('모의 모드 (mock:=true): 모터를 움직이지 않음')
+        else:
+            try:
+                from Raspbot_Lib import Raspbot
+                self.bot = Raspbot()
+                self.bot.Ctrl_Servo(1, 90)  # 카메라 좌우 정면 (manual_jiy.py 와 같은 서보 번호)
+                self.bot.Ctrl_Servo(2, self.camera_tilt)
+                if self.use_ultrasonic:
+                    self.bot.Ctrl_Ulatist_Switch(1)
+            except Exception as e:  # noqa: BLE001  라이브러리 없음·I2C 오류 모두
+                raise RuntimeError(
+                    f'Raspbot_Lib 연결 실패 ({e}). PC 시험이면 mock:=true') from e
             self.get_logger().info('Raspbot_Lib 연결됨')
-        except Exception as e:  # noqa: BLE001  PC 에는 Raspbot_Lib 가 없음
-            self.bot = None
-            self.get_logger().warn(f'Raspbot_Lib 없음 ({e}) → 모의 모드')
 
         self.cmd = (0.0, 0.0, 0.0)
         self.last_cmd = None
@@ -147,7 +152,12 @@ class RaspbotDriver(Node):
 
 def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl+C 를 직접 받아 정리한 뒤 끝냄
-    node = RaspbotDriver()
+    try:
+        node = RaspbotDriver()
+    except RuntimeError as e:
+        rclpy.logging.get_logger('raspbot_driver').error(str(e))
+        rclpy.shutdown()
+        return 1
     try:
         rclpy.spin(node)
     except KeyboardInterrupt:
