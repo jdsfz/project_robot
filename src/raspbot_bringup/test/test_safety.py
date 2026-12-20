@@ -52,9 +52,7 @@ def test_estop_release_does_not_resume():  # 설계 7장: 자동 재개 금지
     assert held == {'teleop', 'nav'}
     held = still_held(10.1, held, False, both, 0.5)  # 해제됐지만 Nav2가 계속 보냄
     assert held == {'nav'}
-    zero = {'teleop': None, 'nav': (10.2, (0, 0, 0))}  # 목표 취소 → 0 명령
-    assert still_held(10.2, held, False, zero, 0.5) == set()
-    assert still_held(10.7, held, False, both, 0.5) == set()  # 명령이 끊겨도 풀림
+    assert still_held(10.7, held, False, both, 0.5) == set()  # 명령이 끊기면 풀림
 
 
 def test_timer_and_ages_use_steady_clock():
@@ -71,3 +69,32 @@ def test_timer_and_ages_use_steady_clock():
         node.destroy_node()
     finally:
         rclpy.shutdown()
+
+
+def test_nav_zero_does_not_release():  # C-A9: Nav2 회복 동작의 0 명령은 취소가 아님
+    zero = {'teleop': None, 'nav': (10.2, (0, 0, 0))}
+    assert still_held(10.2, {'nav'}, False, zero, 0.5) == {'nav'}
+    moving = {'teleop': None, 'nav': (10.4, FWD)}  # 0 뒤에 다시 움직이는 명령
+    assert still_held(10.4, {'nav'}, False, moving, 0.5) == {'nav'}
+
+
+def test_teleop_zero_releases():  # 수동은 키를 떼면(0 명령) 풀림
+    zero = {'teleop': (10.2, (0, 0, 0)), 'nav': None}
+    assert still_held(10.2, {'teleop'}, False, zero, 0.5) == set()
+    fwd = {'teleop': (10.2, FWD), 'nav': None}
+    assert still_held(10.2, {'teleop'}, False, fwd, 0.5) == {'teleop'}
+
+
+def test_cancel_done_survives_failed_call():  # 취소 호출이 실패해도 안전 노드가 죽지 않음
+    from types import SimpleNamespace
+    from rclpy.task import Future
+    from raspbot_bringup.safety_monitor import SafetyMonitor
+    logs = []
+    me = SimpleNamespace(get_logger=lambda: SimpleNamespace(error=logs.append, warn=logs.append))
+    f = Future()
+    f.set_exception(RuntimeError('service gone'))
+    SafetyMonitor.on_cancel_done(me, f)
+    g = Future()
+    g.cancel()
+    SafetyMonitor.on_cancel_done(me, g)
+    assert len(logs) == 2 and all('취소 실패' in m for m in logs)
