@@ -168,7 +168,9 @@ NEW_CODES = ('clock_unset', 'no_open_mission', 'not_locked', 'result_pending', '
              'not_waiting', 'operator_required', 'duplicate_request', 'clock_reversed',
              'cancel_required', 'response_timeout_unset', 'evidence_required',
              # 작업 11 R4
-             'outcome_unknown')
+             'outcome_unknown',
+             # 작업 14 R1
+             'estop', 'estop_return', 'estop_active', 'estop_unknown')
 
 
 def test_new_reason_codes_have_korean_and_old_seven_kept():

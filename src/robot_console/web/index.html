@@ -369,7 +369,7 @@
         <div class="who" id="who-edit" hidden><label>운영자 <input id="operator"></label><label>임무 ID <input id="mission-id"></label></div>
         <div id="robot-buttons"></div>
         <div id="fleet-buttons"></div>
-        <div class="note">버튼은 C에 보내는 요청입니다 · 취소는 비상 정지가 아닙니다 · 비상 시에는 화면 위 비상 정지 버튼</div>
+        <div class="note">버튼은 C에 보내는 요청입니다 · 취소는 비상 정지가 아닙니다 · 비상 시에는 화면 위 비상 정지 버튼 · 비상 정지 중이면 승인·자동 켜기·미수령 복귀·재개는 C가 거부(<span class="mono">estop_active</span>)</div>
       </div>
     </section>
   </div>
@@ -551,7 +551,7 @@ function attentionCard(s, it) {
       `<h3>${esc(it.target_key)} ${esc(it.ppe)} → 출동 승인</h3>` +
       `<div class="facts"><div><small>승인 대기 ID</small><b class="mono">${esc(it.hold_id || '제공 안 됨')}</b></div>` +
       `<div><small>배정 후보</small><b>${cand}</b><em>C 값만 표시</em></div>` +
-      `<div><small>보류 사유</small><b>${esc(it.reason_text || it.reason)}</b></div></div>` +
+      `<div><small>보류 사유</small><b>${esc(it.reason_text || reasonText(it.reason))}</b></div></div>` +
       `<div class="why">ⓘ 이 승인 대기 항목(${esc(it.hold_id || '?')})을 승인 요청합니다. 배정은 C가 정하며 거부될 수 있습니다.</div>` +
       `<div class="acts"><button class="go" data-ask="approve" data-robot="" data-hold="${esc(it.hold_id ?? '')}">✓ 출동 승인 요청 (배정은 C)</button></div></div>`;
   }
@@ -561,7 +561,7 @@ function attentionCard(s, it) {
     const old = it.stale ? ' <span class="bad-t">(C 연결 단절, 마지막 값)</span>' : '';
     return `<div class="nd hot${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">복구 잠금</span><b>${who} 운영자 복구 필요</b>` +
       `<span class="due mono">${esc(it.phase || '')}</span></div><h3>${esc(it.mission_id || '임무 ID 없음')}${old}</h3>` +
-      `<div class="facts"><div><small>C 사유</small><b>${esc(it.reason || '제공 안 됨')}</b></div>` +
+      `<div class="facts"><div><small>C 사유</small><b>${esc(reasonText(it.reason) || '제공 안 됨')}</b></div>` +
       `<div><small>배정 로봇</small><b>${it.robot_id ? badge(s, it.robot_id) : '<span class="off-t">제공 안 됨</span>'}</b></div></div>` +
       `<div class="why">ⓘ 로봇 카드에서 「복구 잠금 해제」(정지 근거 필요) 또는 「현장 종료」를 요청합니다. 판단은 C가 합니다.</div></div>`;
   }
@@ -647,12 +647,37 @@ function renderFleet(s) {
     }).join('');
     const age = I.odom.age_s == null ? '—' : secs(I.odom.age_s);
     const lock = recoveringFor(s, rid);
-    const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(lock.reason || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (C 임무, 배정 로봇 제공 안 됨)'}` : '';
+    const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(reasonText(lock.reason) || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (C 임무, 배정 로봇 제공 안 됨)'}` : '';
     return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
       `${badge(s, rid)}<span class="nm">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
       `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lockLine}${lastSeen}</span>` +
       `<span class="dots">${dots}<span class="t">위치 ${age}</span></span></button>`;
   }).join('');
+}
+
+// ---- C 사유 코드 문구 (작업 14 R2) ----
+// 서버가 준 표(state.reason_labels = console_state.REASON_LABELS)로 바꾼다. 표에 없으면 코드 그대로,
+// 「estop_active phase=…」처럼 값이 붙으면 앞 단어 문구 + 원문을 괄호로 보인다 (서버 reason_label과 같은 규칙).
+function reasonText(code) {
+  if (typeof code !== 'string' || code === '') return '';
+  const labels = (ui.s && ui.s.reason_labels) || {};
+  if (labels[code]) return labels[code];
+  const head = code.split(' ')[0];
+  return head !== code && labels[head] ? `${labels[head]} (${code})` : code;
+}
+// C가 판단한 비상 정지 (mission_state.estop). A 값이 아니므로 「C 판단」으로만 쓴다 (작업 14 R3)
+function cEstopView(v) {
+  const e = v && v.estop;
+  if (e === 'active') return {text: '켜짐', cls: 'bad-t'};
+  if (e === 'released') return {text: '풀림', cls: ''};
+  if (e === 'unknown') return {text: '모름 (C가 A 상태를 모름)', cls: 'bad-t'};
+  return {text: '제공 안 됨', cls: 'off-t'};
+}
+// 운영자 대기 사유가 estop_return이면 재개 창에 붙이는 안내 (작업 14 R5). 아니면 빈 문자열
+function resumeEstopNote(v) {
+  const r = v && typeof v.reason === 'string' ? v.reason.split(' ')[0] : '';
+  return r === 'estop_return'
+    ? '<p><b>비상 정지를 해제한 뒤 재개하세요.</b> C가 새 복귀 목표를 보냅니다 (해제·A 준비·해제 뒤 정지 근거가 필요하면 C가 거부).</p>' : '';
 }
 
 // ---- 지도 (F11): 받은 값만 그린다 ----
@@ -907,10 +932,12 @@ function renderDetail(s) {
     `<span style="text-align:right"><small>대상</small><br><b class="mono">${esc(mv.target_key)} · ${esc(mv.ppe)}</b></span></div>` +
     `<div class="row"><span><small>배정 로봇</small><br><b>${mv.assigned_robot ? badge(s, mv.assigned_robot) + (mine ? ' 이 로봇' : ' 다른 로봇') : '<span class="off-t">제공 안 됨</span>'}</b></span>` +
     `<span style="text-align:right"><small>도착 예상</small><br><b class="off-t">제공 안 됨</b></span></div>` +
+    (() => { const c = cEstopView(mv); return `<div class="row"><span><small>C 비상 정지 판단 (A 값 아님)</small><br><b class="${c.cls}">${esc(c.text)}</b></span></div>`; })() +
     (goalText(mv.goal) ? `<div class="row"><span><small>목표</small><br><b class="mono">${esc(goalText(mv.goal))}</b></span></div>` : '') +
     (closeStopHtml(mv) ? `<div class="row"><span><small>현장 종료 정지 확인</small><br><b>${closeStopHtml(mv)}</b></span></div>` : '') +
-    (mv.hold_reason ? `<div class="row"><span><small>보류 사유</small><br><b>${esc(mv.hold_reason)}</b></span></div>` : '') +
-    (mv.recovering === true ? `<div class="row"><span><small>복구 잠금 (C)</small><br><b class="bad-t">${esc(mv.reason || '사유 제공 안 됨')}</b></span>` +
+    (mv.hold_reason ? `<div class="row"><span><small>보류 사유</small><br><b>${esc(reasonText(mv.hold_reason))}</b></span></div>` : '') +
+    (mv.recovering !== true && typeof mv.reason === 'string' && mv.reason ? `<div class="row"><span><small>C 단계 사유</small><br><b>${esc(reasonText(mv.reason))}</b></span></div>` : '') +
+    (mv.recovering === true ? `<div class="row"><span><small>복구 잠금 (C)</small><br><b class="bad-t">${esc(reasonText(mv.reason) || '사유 제공 안 됨')}</b></span>` +
       `<span style="text-align:right"><small>단계</small><br><b class="mono">${esc(mv.phase || '제공 안 됨')}</b></span></div>` : '');
 
   const o = I.odom;
@@ -1007,10 +1034,13 @@ function renderButtons(s, rid, r) {
     : ms.status !== 'ok' ? `<span class="pill p-bad">${am ? '켜짐' : '꺼짐'} (단절, ${hms(ms.last_received)} 값)</span>`
       : am ? '<span class="pill p-ok">● 켜짐 (C 상태)</span>' : '<span class="pill p-off">꺼짐 (C 상태)</span>';
   const off = s.auto_off_unrequested;
-  const offNote = off ? `<div class="asub bad-t"><b>⚠ 자동 모드 꺼짐 (요청 없음)</b> ${hms(off.wall)} · 사유 ${esc(off.reasons.length ? off.reasons.join(', ') : '제공 안 됨')}</div>` : '';
+  const offNote = off ? `<div class="asub bad-t"><b>⚠ 자동 모드 꺼짐 (요청 없음)</b> ${hms(off.wall)} · 사유 ${esc(off.reasons.length ? off.reasons.map(reasonText).join(', ') : '제공 안 됨')}</div>` : '';
+  // 켜져 있는데 출동하지 않는 사유 (C state.auto_hold_reasons). 코드는 문구표로 바꿔 보인다 (작업 14 R7)
+  const autoHold = ms.value && Array.isArray(ms.value.auto_hold_reasons) ? ms.value.auto_hold_reasons.filter((x) => typeof x === 'string' && x) : [];
+  const holdNote = am === true && autoHold.length ? `<div class="asub bad-t">자동 출동 보류 사유: ${esc(autoHold.map(reasonText).join(', '))}</div>` : '';
   $('fleet-buttons').innerHTML = `<div class="arow"><b>전체 자동 출동</b>${autoPill}<span class="sw">` +
     fleet.map((k) => `<button class="${activeRequest(s, null, k) ? 'busy' : ''}" data-ask="${esc(k)}" data-robot="">${esc(short[k] || s.request_kinds[k])} 요청</button>`).join('') +
-    `</span></div>` + offNote + busyFleet.map(([k, q]) => `<div class="asub">전체 ${label(k)} 요청 진행 중 · ${stageNote(s, q)}</div>`).join('');
+    `</span></div>` + offNote + holdNote + busyFleet.map(([k, q]) => `<div class="asub">전체 ${label(k)} 요청 진행 중 · ${stageNote(s, q)}</div>`).join('');
   renderWho();
 }
 
@@ -1083,7 +1113,9 @@ function renderEstop(s) {
   const e = s.estop;
   if (!e) { $('es-txt').textContent = '비상 정지 상태 제공 안 됨'; return; }
   $('estop').classList.toggle('es-alarm', e.confirmation === 'unconfirmed' || e.confirmation === 'other');
-  $('es-txt').innerHTML = `<b>${esc(estopSentText(e))}</b><br>${estopAText(s, e)}<br>C를 거치지 않고 A 안전 감시에 바로 보냄`;
+  const cv = s.shared.mission.status === 'never' ? null : s.shared.mission.value;
+  const cj = cv && ['active', 'released', 'unknown'].includes(cv.estop) ? ` · C 판단 ${cEstopView(cv).text.split(' ')[0]}` : '';
+  $('es-txt').innerHTML = `<b>${esc(estopSentText(e))}</b><br>${estopAText(s, e)}${cj}<br>C를 거치지 않고 A 안전 감시에 바로 보냄`;
 }
 async function sendEstop(on) {
   try {
@@ -1145,7 +1177,7 @@ function closeOnSiteExtra(s) {
   const old = m.status === 'ok' ? '' : `<div><span class="bad-t">C 임무 ${m.status === 'never' ? '수신 전' : '단절 — 마지막 값'}</span><span></span></div>`;
   return `<div class="ev">${old}<div><span>C 정지 근거</span><span>${stop}</span></div>` +
     `<div><span>복구 잠금</span><span>${lock}</span></div>` +
-    `<div><span>C 사유</span><span>${esc(mv.reason || '—')}</span></div></div>` +
+    `<div><span>C 사유</span><span>${esc(reasonText(mv.reason) || '—')}</span></div></div>` +
     `<p>C가 로봇이 움직이는 중이라고 판단하면 거부될 수 있습니다 (<span class="mono">robot_moving</span>).</p>` +
     `<label class="chk"><input type="checkbox" id="dlg-confirm">현장에서 로봇이 멈춘 것을 눈으로 확인함</label>` +
     `<p style="margin-top:8px">사유 (선택, C 기록에 남음)<textarea id="dlg-reason" maxlength="512"></textarea></p>`;
@@ -1161,6 +1193,10 @@ function openDialog(kind, rid, mission, hold) {
   $('dlg-note').textContent = '버튼은 C에 보내는 요청이며 즉시 실행되지 않습니다.' +
     (!Array.isArray(noA) ? '' : noA.includes(kind)
       ? ' C가 받으면 끝납니다(A 단계 없음).' : ' C가 받은 뒤 A 확인이 와야 완료입니다.');
+  // 비상 정지 중 C가 거부하는 종류는 버튼을 막지 않고 안내만 붙인다 (작업 14 R4)
+  if (Array.isArray(s.estop_refused_kinds) && s.estop_refused_kinds.includes(kind)) {
+    $('dlg-note').textContent += ' 비상 정지 중이면 C가 거부합니다(estop_active).';
+  }
   if (kind === 'approve') {
     // 승인은 화면에 보인 승인 대기 항목(hold_id)을 가리킨다. 임무 ID는 보내지 않는다 (C 14절 5)
     ui.dialog = {kind, robot_id: null, mission_id: '', hold_id: hold || null};
@@ -1174,6 +1210,7 @@ function openDialog(kind, rid, mission, hold) {
   const hint = (s.request_hints || {})[kind];
   $('dlg-body').textContent = `대상: ${robot ? robotName(s, robot) + ' (' + robot + ')' : '전체'} · 임무 ID: ${ui.dialog.mission_id || '없음'} · 운영자: ${$('operator').value || '없음'}` +
     (hint ? ` · C 수락 조건: ${hint}` : '');
+  if (kind === 'resume') $('dlg-extra').innerHTML = resumeEstopNote(s.shared.mission.value);
   if (kind === 'close_on_site') {
     // 체크를 직접 해야 보내기가 켜진다. 기본값은 거짓 (사용자 결정 12-19)
     $('dlg-extra').innerHTML = closeOnSiteExtra(s);
