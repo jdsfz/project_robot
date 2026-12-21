@@ -1,0 +1,388 @@
+"""
+D 관제 어댑터: D ConsoleNode를 그대로 쓰되 A·B 입력 5개를 C 텔레메트리 TCP로 받는다 (C 소유).
+
+C 임의, 다른 파트 미합의 — 통합 시연용으로 C가 정한 잠정 구성이다. D 패키지(robot_console)는
+고치지 않고 상속만 한다. D 화면·웹 API·C 임무 TCP(mission_link=tcp)·비상 정지 직접 발행은 D 코드
+그대로다.
+
+무엇을 바꾸나
+  - ConsoleNode가 만들려는 구독 중 아래 5개는 만들지 않고 콜백만 잡아 둔다. 그 밖의 A·B 영상·상태
+    타입 구독(접두어가 붙은 토픽, raw 카메라 등)은 시작을 거부한다. /clock(use_sim_time) 같은 다른
+    구독은 그대로 둔다.
+        종류 1  /camera/image_raw/compressed  sensor_msgs/CompressedImage  (C가 주석을 그린 JPEG)
+        종류 2  /perception/observations       TargetObservationArray (생략 없음)
+        종류 3  /odom                          nav_msgs/Odometry
+        종류 4  /robot/status                  RobotStatus
+        종류 5  /safety/stop_reason            std_msgs/UInt8
+  - 잡아 둔 콜백(D의 on_compressed('r1', …), on_odom 등)은 C 텔레메트리 TCP에서 받은 메시지로 부른다.
+    연결이 끊기면 직접 구독으로 우회하지 않는다. D의 입력 기한이 지나 화면에 단절로 보인다.
+  - on_observations는 D summarize_observations 결과에 대상별 observation_id와
+    bbox {x, y, width, height}를 더한다.
+  - state()에 최상위 키 telemetry {source: 'c_tcp', connected, …}를 더한다 (검증용).
+
+전송 형식 (telemetry_wire.py, C 공용): 머리 struct '!4sBI' = magic b'CTM1', 종류(1~5), 길이
+(1..4194304), 그 뒤 rclpy 직렬화 CDR. 수신은 telemetry_wire.recv_packet(sock) → (kind, payload),
+EOFError·ValueError·OSError를 낸다.
+
+실행
+  C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_console --ros-args \
+      --params-file <console.yaml> -p use_sim_time:=true -p camera_transport:=compressed \
+      -p mission_link:=tcp -p mission_tcp_port:=<C 포트> -p http_port:=<포트>
+  C_TELEMETRY_PORT 기본 18766, 주소는 127.0.0.1 고정. 로봇은 r1 하나, 접두어 없음만 받는다.
+"""
+
+import os
+import signal
+import socket
+import sys
+import threading
+import time
+
+from nav_msgs.msg import Odometry
+from project_robot_interfaces.msg import RobotStatus, TargetObservationArray
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.serialization import deserialize_message
+from robot_console.console_node import ConsoleNode, summarize_observations
+from robot_mission import telemetry_wire as wire
+from sensor_msgs.msg import CompressedImage, Image
+from std_msgs.msg import UInt8
+
+HOST = wire.BIND_HOST           # 127.0.0.1
+PORT_ENV = wire.PORT_ENV        # C_TELEMETRY_PORT
+DEFAULT_PORT = wire.DEFAULT_PORT   # 18766, C 임의, 다른 파트 미합의
+
+KIND_IMAGE = wire.KIND_IMAGE
+KIND_OBSERVATIONS = wire.KIND_OBSERVATIONS
+KIND_ODOM = wire.KIND_ODOM
+KIND_STATUS = wire.KIND_ROBOT_STATUS
+KIND_STOP_REASON = wire.KIND_STOP_REASON
+KIND_TYPES = {
+    KIND_IMAGE: CompressedImage,
+    KIND_OBSERVATIONS: TargetObservationArray,
+    KIND_ODOM: Odometry,
+    KIND_STATUS: RobotStatus,
+    KIND_STOP_REASON: UInt8,
+}
+KIND_NAMES = {
+    KIND_IMAGE: 'camera',
+    KIND_OBSERVATIONS: 'observations',
+    KIND_ODOM: 'odom',
+    KIND_STATUS: 'robot_status',
+    KIND_STOP_REASON: 'stop_reason',
+}
+# (타입, 토픽) → 종류. 로봇 r1, 접두어 없음일 때 D가 만드는 토픽 그대로.
+CAPTURE = {
+    (CompressedImage, '/camera/image_raw/compressed'): KIND_IMAGE,
+    (TargetObservationArray, '/perception/observations'): KIND_OBSERVATIONS,
+    (Odometry, '/odom'): KIND_ODOM,
+    (RobotStatus, '/robot/status'): KIND_STATUS,
+    (UInt8, '/safety/stop_reason'): KIND_STOP_REASON,
+}
+# 이 타입의 구독은 위 5개 말고는 만들지 않는다 (D가 A·B에 직접 붙지 않게).
+GUARDED_TYPES = {Image, CompressedImage, TargetObservationArray, Odometry, RobotStatus, UInt8}
+
+ROBOT_ID = 'r1'
+RECONNECT_SEC = 0.5        # C 임의, 다른 파트 미합의
+MAX_RECONNECT_SEC = 2.0    # C 임의, 다른 파트 미합의
+CONNECT_TIMEOUT_SEC = 1.0  # C 임의, 다른 파트 미합의
+
+
+def telemetry_port(environ=None):
+    """C_TELEMETRY_PORT (없거나 비면 18766). 1..65535 정수가 아니면 ValueError (wire와 같은 규칙)."""
+    return wire.port_from_env(os.environ if environ is None else environ)
+
+
+def observations_value(msg):
+    """D summarize_observations에 대상별 observation_id와 bbox를 더한다 (순서는 msg와 같음)."""
+    value = summarize_observations(msg)
+    for item, o in zip(value['observations'], msg.observations):
+        item['observation_id'] = o.observation_id
+        item['bbox'] = {'x': int(o.bbox.x_offset), 'y': int(o.bbox.y_offset),
+                        'width': int(o.bbox.width), 'height': int(o.bbox.height)}
+    return value
+
+
+class _Skipped:
+    """만들지 않은 구독 자리 (D가 camera_subs에 넣어 두는 값)."""
+
+    def __init__(self, topic, kind):
+        self.topic_name = topic
+        self.kind = kind
+
+    def destroy(self):
+        pass
+
+
+class TelemetryReceiver:
+    """
+    C 텔레메트리 TCP 클라이언트. 끊기면 다시 붙는다 (간격 RECONNECT_SEC부터 MAX_RECONNECT_SEC까지).
+
+    on_packet(kind, payload)는 수신 스레드에서 불린다. 거기서 난 예외는 그 패킷만 버린다
+    (틀 단위 형식은 유지되므로 연결은 그대로). recv가 ValueError(틀 깨짐)·EOFError·OSError를 내면
+    연결을 닫고 다시 붙는다.
+    """
+
+    def __init__(self, host, port, on_packet, recv, log=None,
+                 reconnect_sec=RECONNECT_SEC, max_reconnect_sec=MAX_RECONNECT_SEC,
+                 connect_timeout=CONNECT_TIMEOUT_SEC):
+        self.host, self.port = host, port
+        self._on_packet = on_packet
+        self._recv = recv
+        self._log = log or (lambda level, text: None)
+        self._reconnect = reconnect_sec
+        self._max_reconnect = max_reconnect_sec
+        self._connect_timeout = connect_timeout
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._sock = None
+        self._thread = threading.Thread(target=self._run, name='c_telemetry', daemon=True)
+        self.connected = False
+        self.connects = 0
+        self.disconnects = 0
+        self.packets = {name: 0 for name in KIND_NAMES.values()}
+        self.dropped = 0          # 종류를 모르거나 처리 중 예외로 버린 패킷
+        self.last_error = None
+        self.last_rx_mono = None
+        self.last_rx_wall = None
+
+    def start(self):
+        self._thread.start()
+
+    def alive(self):
+        return self._thread.is_alive()
+
+    def close(self, timeout=2.0):
+        """멈추고 기다린다. timeout 안에 끝났으면 True."""
+        self._stop.set()
+        with self._lock:
+            sock = self._sock
+        if sock is not None:
+            try:
+                sock.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+        if self._thread.ident is not None:
+            self._thread.join(timeout)
+        return not self._thread.is_alive()
+
+    def view(self):
+        with self._lock:
+            age = (None if self.last_rx_mono is None
+                   else round(time.monotonic() - self.last_rx_mono, 3))
+            return {
+                'source': 'c_tcp', 'connected': self.connected,
+                'host': self.host, 'port': self.port,
+                'connects': self.connects, 'disconnects': self.disconnects,
+                'packets': dict(self.packets), 'dropped': self.dropped,
+                'last_rx_wall': self.last_rx_wall, 'last_rx_age_s': age,
+                'last_error': self.last_error,
+            }
+
+    def _set_error(self, text):
+        with self._lock:
+            changed = text != self.last_error
+            self.last_error = text
+        return changed
+
+    def _run(self):
+        delay = self._reconnect
+        while not self._stop.is_set():
+            try:
+                sock = socket.create_connection((self.host, self.port), self._connect_timeout)
+            except OSError as e:
+                if self._set_error(f'연결 실패: {e}'):
+                    self._log('warning', f'C 텔레메트리 {self.host}:{self.port} 연결 실패: {e}')
+                self._stop.wait(delay)
+                delay = min(delay * 2, self._max_reconnect)
+                continue
+            sock.settimeout(None)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            with self._lock:
+                self._sock = sock
+                self.connected = True
+                self.connects += 1
+                self.last_error = None
+            self._log('info', f'C 텔레메트리 {self.host}:{self.port} 연결됨')
+            delay = self._reconnect
+            reason = self._serve(sock)
+            with self._lock:
+                self._sock = None
+                self.connected = False
+                self.disconnects += 1
+                self.last_error = reason
+            try:
+                sock.close()
+            except OSError:
+                pass
+            if not self._stop.is_set():
+                self._log('warning', f'C 텔레메트리 연결 끊김: {reason} — 다시 연결합니다 '
+                                     f'(직접 구독으로 우회하지 않음)')
+                self._stop.wait(delay)
+
+    def _serve(self, sock):
+        """연결 하나에서 패킷을 읽는다. 끝난 이유 문자열을 돌려준다."""
+        while not self._stop.is_set():
+            try:
+                kind, payload = self._recv(sock)
+            except EOFError:
+                return '상대가 연결을 닫음'
+            except ValueError as e:
+                return f'형식 오류: {e}'
+            except OSError as e:
+                return f'소켓 오류: {e}'
+            now, wall = time.monotonic(), time.time()
+            name = KIND_NAMES.get(kind)
+            try:
+                if name is None:
+                    raise ValueError(f'모르는 종류 {kind}')
+                self._on_packet(kind, payload)
+            except Exception as e:   # noqa: BLE001 — 패킷 하나만 버리고 계속 받는다
+                with self._lock:
+                    self.dropped += 1
+                if self._set_error(f'패킷 버림 (종류 {kind}): {e}'):
+                    self._log('warning', f'C 텔레메트리 패킷 버림 (종류 {kind}): {e}')
+                continue
+            with self._lock:
+                self.packets[name] += 1
+                self.last_rx_mono, self.last_rx_wall = now, wall
+        return '정지'
+
+
+class TelemetryConsoleNode(ConsoleNode):
+    """D ConsoleNode + C 텔레메트리 입력. 시작 조건이 맞지 않으면 ValueError로 시작을 거부한다."""
+
+    # Node.__init__ 안에서(이 클래스 __init__ 본문보다 먼저) 불리는 구독도 있어 클래스 기본값을 둔다.
+    _tm_handlers = None
+    telemetry = None
+
+    def __init__(self, port=None, recv=None, start=True):
+        if recv is None:
+            recv = wire.recv_packet
+        self._tm_handlers = {}
+        self._tm_checked = False
+        self._tm_closed = False
+        try:
+            super().__init__()
+        except Exception:
+            # 설정 거부는 웹·C 연결을 띄우기 전(첫 입력 구독)에 난다. 노드 핸들만 정리한다.
+            try:
+                self.destroy_node()
+            except Exception:   # noqa: BLE001 — Node 초기화 자체가 실패한 경우
+                pass
+            raise
+        missing = sorted(KIND_NAMES[k] for k in KIND_NAMES if k not in self._tm_handlers)
+        if missing:
+            # D 버전이 달라 입력을 다 잡지 못했다. 이미 띄운 웹·C 연결을 닫고 거부한다.
+            self._stop_console(1.0)
+            self.destroy_node()
+            raise ValueError(f'D 입력 {missing}을 잡지 못했습니다 (지원 D: bfcadb3, ea62ab8)')
+        self.telemetry = TelemetryReceiver(
+            HOST, telemetry_port() if port is None else port, self._on_packet, recv,
+            log=self._log)
+        if start:
+            self.telemetry.start()
+        self.get_logger().info(
+            f'C 텔레메트리 입력 {HOST}:{self.telemetry.port} (A·B 직접 구독 없음, '
+            f'비상 정지는 D 직접 발행 유지)')
+
+    def _log(self, level, text):
+        log = self.get_logger()
+        if level == 'warning':
+            log.warning(text)
+        elif level == 'error':
+            log.error(text)
+        else:
+            log.info(text)
+
+    def _tm_check(self):
+        """ConsoleNode가 첫 입력 구독을 만들 때(웹·C 연결 시작 전) 설정을 검사한다."""
+        if self._tm_checked:
+            return
+        problems = []
+        if self.camera_transport != 'compressed':
+            problems.append(f'camera_transport={self.camera_transport!r} (compressed여야 함)')
+        if getattr(self.link, 'source', None) != 'tcp':
+            problems.append(f'mission_link={getattr(self.link, "source", None)!r} (tcp여야 함)')
+        robots = [(r.robot_id, r.prefix) for r in self.robots]
+        if robots != [(ROBOT_ID, '')]:
+            problems.append(f'로봇 {robots} (r1 하나, 접두어 없음이어야 함)')
+        if problems:
+            text = 'C 텔레메트리 어댑터 시작 거부: ' + '; '.join(problems)
+            self.get_logger().error(text)
+            raise ValueError(text)
+        self._tm_checked = True
+
+    def create_subscription(self, msg_type, topic, callback, qos_profile, **kwargs):
+        if self._tm_handlers is None or msg_type not in GUARDED_TYPES:
+            return super().create_subscription(msg_type, topic, callback, qos_profile, **kwargs)
+        self._tm_check()
+        kind = CAPTURE.get((msg_type, topic))
+        if kind is None:
+            text = f'A·B 직접 구독은 만들지 않습니다: {topic} ({msg_type.__name__})'
+            self.get_logger().error(text)
+            raise ValueError(text)
+        if kind in self._tm_handlers:
+            raise ValueError(f'같은 입력을 두 번 구독하려 함: {topic}')
+        self._tm_handlers[kind] = callback
+        return _Skipped(topic, kind)
+
+    def destroy_subscription(self, subscription):
+        if isinstance(subscription, _Skipped):
+            return True
+        return super().destroy_subscription(subscription)
+
+    def _on_packet(self, kind, payload):
+        """수신 스레드에서: 역직렬화해서 D가 등록하려던 콜백을 부른다."""
+        msg = deserialize_message(payload, KIND_TYPES[kind])
+        self._tm_handlers[kind](msg)
+
+    def on_observations(self, msg):
+        self._received(None, 'observations', observations_value(msg))
+
+    def state(self):
+        state = super().state()
+        state['telemetry'] = (self.telemetry.view() if self.telemetry is not None
+                              else {'source': 'c_tcp', 'connected': False})
+        return state
+
+    def _stop_console(self, timeout):
+        if not self.link.close(timeout):
+            self.get_logger().warning(f'C 임무 연결 스레드가 {timeout} s 안에 끝나지 않음')
+        self.server.shutdown()
+        self.server.server_close()
+
+    def close(self, timeout=2.0):
+        """텔레메트리 수신 → D 임무 연결 → 웹 순서로 닫고 노드를 없앤다. 두 번 불러도 된다."""
+        if self._tm_closed:
+            return
+        self._tm_closed = True
+        if self.telemetry is not None and not self.telemetry.close(timeout):
+            self.get_logger().warning(f'C 텔레메트리 수신 스레드가 {timeout} s 안에 끝나지 않음')
+        self._stop_console(timeout)
+        self.destroy_node()
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = None
+    code = 0
+    try:
+        node = TelemetryConsoleNode(telemetry_port())
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    except (ValueError, ImportError) as e:
+        print(f'telemetry_console: {e}', file=sys.stderr)
+        code = 2
+    finally:
+        # launch가 SIGINT를 한 번 더 보내도 정리 도중 끊기지 않게 한다 (D main과 같음).
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if node is not None:
+            node.close()
+        rclpy.try_shutdown()
+    return code
+
+
+if __name__ == '__main__':
+    sys.exit(main())
