@@ -155,6 +155,7 @@ class PerceptionNode(Node):
             file_path=p('file_path', '').value,
             file_rate_hz=p('file_rate_hz', 0.0).value,
             file_loop=p('file_loop', False).value,
+            reliability=p('image_reliability', 'best_effort').value,
         )
         self.pub = self.create_publisher(
             TargetObservationArray, output_topic, 10)
@@ -361,7 +362,7 @@ class PerceptionNode(Node):
                     f'position t{tid} '
                     + ('valid' if pos.valid else f'invalid({pos.reason})')
                     + (f' x={pos.x:.2f} y={pos.y:.2f} dist={pos.distance:.2f}'
-                       f' err={pos.expected_error:.2f}'
+                       f' err={pos.expected_error:.2f} by={pos.source}'
                        if pos.distance else '')
                     + f' stamp={f.stamp:.3f}')
         self.prev_positions = {

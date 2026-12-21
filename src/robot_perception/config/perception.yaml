@@ -7,6 +7,9 @@ perception_node:
     session_tag: ""                        # 비우면 시작마다 무작위 6자리. session_id = 카메라ID-꼬리표-s번호 (C-1.6 #6)
     input_type: image                      # image | compressed | file
     image_topic: /camera/image_raw         # compressed면 /camera/image_raw/compressed
+    # 영상 구독 QoS. Gazebo는 reliable (best_effort는 프레임이 빠져 STALE이 남, 12-21).
+    # 발행자가 BEST_EFFORT면(실물 카메라일 수 있음) reliable로는 영상을 못 받으니 best_effort로 바꾼다
+    image_reliability: reliable            # reliable | best_effort
     camera_frame_id: camera_optical_frame   # A-1 #2 합의. 메시지 frame_id가 비었을 때만 사용
     output_frame_id: map                   # 관측 위치 좌표계
     camera_info_topic: /camera/camera_info  # 위치 계산용 보정 정보. 없으면 position_valid=false (no_calibration)
@@ -53,7 +56,7 @@ perception_node:
 
     # 임시 추적·연속 관측 확정 (12-15, B 제안 초기값 — 실측·C 합의 전, 상세설계서 6.3절·10장 묶음 A)
     tracking:
-      iou_match: 0.3                       # 이전 박스와 IoU가 이 이상이어야 같은 트랙
+      iou_match: 0.3                       # 예상 박스와 IoU가 이 이상이어야 같은 트랙
       min_hits: 2                          # 연속 검출 2번이면 TRACKED (한 프레임짜리 거짓 검출 제외)
       expire_after_sec: 3.0                # 놓친 지 3초 초과면 EXPIRED (묶음 A 관측 만료 시간)
       expired_report_sec: 1.0              # EXPIRED를 1초 동안 알린 뒤 지움
@@ -61,6 +64,9 @@ perception_node:
       confirm_window_sec: 2.0              # 확정 시간 창 (묶음 A: 최근 2초)
       confirm_ratio: 0.7                   # 시간 창 판정 중 같은 상태 70% 이상이면 확정
       confirm_min_samples: 6               # 시간 창 안 판정이 6개 미만이면 확정 안 함 (5 Hz × 2초 = 10)
+      velocity_gain: 0.5                   # 이동 속도 반영 비율 (예상 박스, 12-21). 0이면 끔
+      predict_max_sec: 1.0                 # 놓친 트랙을 앞으로 옮기는 최대 시간
+      overlap_ratio: 0.2                   # 두 박스가 작은 쪽의 20% 이상 겹치면 확정 이력을 비움. 0이면 끔
 
     # 지면 위치 산출 (12-16, B 제안 초기값 — OPEN-08 2번 미합의, 상세설계서 7.2절)
     # 사람 박스 아래쪽 가운데를 촬영 시각 TF(map ← camera_optical_frame)로 바닥면에 투영

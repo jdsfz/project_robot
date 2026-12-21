@@ -3,8 +3,10 @@
 import cv2
 import numpy as np
 import pytest
+from rclpy.qos import ReliabilityPolicy
 from robot_perception.video_input import (
-    compressed_msg_to_array, Frame, image_msg_to_array, stamp_to_sec)
+    compressed_msg_to_array, Frame, image_msg_to_array, image_qos,
+    stamp_to_sec)
 from sensor_msgs.msg import CompressedImage, Image
 
 
@@ -79,3 +81,12 @@ def test_stamp_to_sec():
     msg.header.stamp.sec = 12
     msg.header.stamp.nanosec = 500_000_000
     assert stamp_to_sec(msg.header.stamp) == pytest.approx(12.5)
+
+
+def test_image_qos():
+    best, reliable = image_qos('best_effort'), image_qos('reliable')
+    assert best.reliability == ReliabilityPolicy.BEST_EFFORT
+    assert reliable.reliability == ReliabilityPolicy.RELIABLE
+    assert reliable.depth == best.depth
+    with pytest.raises(ValueError):
+        image_qos('fast')

@@ -185,3 +185,47 @@ def test_config_validation():
         TrackerConfig(confirm_ratio=0.5)
     with pytest.raises(ValueError):
         TrackerConfig(min_hits=0)
+
+
+def test_prediction_keeps_fast_mover():
+    # 프레임마다 박스 너비의 55% 이동: 첫 두 프레임은 느리게 시작해 속도를 배움
+    xs = [100, 120, 144, 172, 204, 236, 268]
+    still = Tracker(TrackerConfig(min_hits=1, velocity_gain=0.0, iou_match=0.4))
+    moving = Tracker(TrackerConfig(min_hits=1, velocity_gain=1.0, iou_match=0.4))
+    frames = [[person(x)] for x in xs]
+    assert run(still, frames)[-1][-1].track_id > 1
+    assert states(run(moving, frames)[-1]) == [(1, TRACKED)]
+
+
+def test_crossing_people_keep_their_ids():
+    tr = Tracker(TrackerConfig(min_hits=1, velocity_gain=1.0))
+    frames = [[person(100 + 20 * i, state=WORN),
+               person(300 - 20 * i, y=104, state=NOT_WORN)]
+              for i in range(11)]
+    last = run(tr, frames)[-1]
+    by_id = {o.track_id: o for o in last}
+    assert by_id[1].box[0] == 300 and by_id[2].box[0] == 100
+    assert by_id[1].helmet.state == WORN
+
+
+def test_overlap_clears_confirmation_until_window_refills():
+    tr = Tracker(TrackerConfig(min_hits=1))
+    apart = [person(100), person(400)]
+    near = [person(100), person(130)]
+    outs = run(tr, [apart] * 12)
+    assert [o.helmet_confirmed for o in outs[-1]] == [NOT_WORN, NOT_WORN]
+    tr.reset()
+    outs = run(tr, [[person(100), person(130)]] * 12)
+    # 계속 겹쳐 서 있어도 시간 창을 채우면 확정
+    assert [o.helmet_confirmed for o in outs[-1]] == [NOT_WORN, NOT_WORN]
+    tr.reset()
+    outs = run(tr, [[person(100), person(200)]] * 12
+               + [[person(100), person(130)]] + [near] * 2)
+    assert all(o.helmet_confirmed == UNKNOWN for o in outs[12])
+
+
+def test_overlap_ratio_zero_keeps_history():
+    tr = Tracker(TrackerConfig(min_hits=1, overlap_ratio=0.0))
+    outs = run(tr, [[person(100), person(200)]] * 12
+               + [[person(100), person(130)]])
+    assert any(o.helmet_confirmed == NOT_WORN for o in outs[-1])
