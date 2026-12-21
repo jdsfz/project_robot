@@ -126,6 +126,10 @@ KIND_HINTS = {
 # C 수락으로 끝나고 a_result가 오지 않는 종류 (C 14절 1, 13절 #25). 표는 여기 한 곳에만 둔다.
 # c_reply에 a_expected 같은 필드가 오면 그것을 따른다 (D 답 3절 1, 작업 09 R10).
 # recover·close_on_site는 C 안에서 잠금을 풀거나 임무를 닫고 끝난다 (C d_link.py A_GOAL_KINDS 밖, 작업 10 R2).
+# C가 비상 정지(estop=active) 중에 거부하는 요청 종류 (C mission_bridge.py, 협업요청 35번). 버튼은 막지 않고
+# 안내만 붙인다: 판정은 C가 한다 (작업 14 R4).
+ESTOP_REFUSED_KINDS = ('approve', 'auto_on', 'return_unreceived', 'resume')
+
 NO_A_KINDS = frozenset({'pickup', 'auto_on', 'auto_off', 'recover', 'close_on_site'})
 
 # C 사유 코드의 한국어 문구. 12-21에는 이 7개만 붙이고 나머지는 코드 그대로 보인다 (D 답 2절 7번).
@@ -156,6 +160,12 @@ REASON_LABELS = {
     'cancel_required': '먼저 취소 요청이 필요함',
     'response_timeout_unset': 'C 응답 기한 미설정 — 현장 종료 근거 부족',
     'evidence_required': '현장 확인 근거(운영자·확인 내용) 필요',
+    # 작업 14 R1: C PR #68(협업요청 35·36번)의 비상 정지 사유. builder 문구.
+    # TODO(미확정: C 코드 주석 「[C proposal], not agreed with A or D」) 이름·뜻은 C 임의, A·D 미합의다.
+    'estop': '비상 정지로 멈춤·취소',
+    'estop_return': '비상 정지로 복귀가 멈춤 — 해제 뒤 재개 요청',
+    'estop_active': '비상 정지가 켜져 있음 — 해제 뒤 다시 요청',
+    'estop_unknown': 'C가 A의 비상 정지 상태를 모름 — A 상태 확인',
     # 작업 11 R4: C가 요청을 처리하던 중 멈춰 실행 여부를 모름 (C 13절 #28). builder 문구.
     'outcome_unknown': '처리 중 C가 멈춰 실행 여부를 모름 — 임무 상태를 보고 새로 요청',
 }
