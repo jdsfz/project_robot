@@ -31,6 +31,7 @@ setup(
             'battery_sim = raspbot_bringup.battery_sim:main',
             'raspbot_driver = raspbot_bringup.raspbot_driver:main',
             'mission_watchdog = raspbot_bringup.mission_watchdog:main',
+            'estop_key = raspbot_bringup.estop_key:main',
         ],
     },
 )
