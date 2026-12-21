@@ -7,7 +7,7 @@ C 임의, 다른 파트 미합의 (12-21 main 지시의 공유 계약을 따른 
   머리: struct '!4sBI' = 표식 b'CTM1', 종류(uint8), 본문 길이(uint32, 1..4194304)
   본문: rclpy serialize_message로 만든 CDR 바이트
 종류
-  1 sensor_msgs/CompressedImage   C가 B 관측을 그려 넣은 JPEG (원래 영상의 header 그대로)
+  1 sensor_msgs/CompressedImage   카메라 영상 JPEG, 그리기 없음, 최대 15 fps (원래 영상의 header 그대로)
   2 project_robot_interfaces/TargetObservationArray  B 관측 원문 (줄이지 않음)
   3 nav_msgs/Odometry
   4 project_robot_interfaces/RobotStatus

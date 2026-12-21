@@ -1,8 +1,9 @@
-"""C telemetry_wire·telemetry_server 단위 시험 (ROS 노드 spin·실제 그리기 없음, 가짜 Overlay)."""
+"""C telemetry_wire·telemetry_server 단위 시험 (ROS 노드 spin 없음, 그리기 없음, 가짜 JPEG 인코더)."""
 import socket
 import struct
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -209,66 +210,159 @@ def test_reconnect_cleans_up_and_max_clients():
     assert h.client_count() == 0
 
 
-# ---- render worker ----
+# ---- frame worker (그리기 없음, 15 fps 격자) ----
 
-class FakeOverlay:
+class FakeEncoder:
     def __init__(self, delay=0.0):
         self.delay = delay
         self.calls = []
         self.thread_ids = set()
 
-    def observe(self, msg):
+    def encode(self, image_msg):
         self.thread_ids.add(threading.get_ident())
-        self.calls.append(('observe', msg))
-
-    def render(self, image_msg):
-        self.thread_ids.add(threading.get_ident())
-        self.calls.append(('render', image_msg))
+        self.calls.append(image_msg)
         time.sleep(self.delay)
         if image_msg == 'boom':
             raise RuntimeError('bad image')
-        return b'\xff\xd8' + str(image_msg).encode(), 2
+        return b'\xff\xd8' + str(image_msg).encode()
 
 
-def test_render_worker_latest_only_and_order():
-    overlay = FakeOverlay(delay=0.2)
+class Img:
+    """header만 있는 가짜 영상."""
+
+    def __init__(self, sec, nsec=0, frame='cam'):
+        self.header = SimpleNamespace(stamp=SimpleNamespace(sec=sec, nanosec=nsec), frame_id=frame)
+
+    def __repr__(self):
+        return f'Img({self.header.stamp.sec}.{self.header.stamp.nanosec})'
+
+
+def test_pacer_grid_no_drift_and_no_burst():
+    p = ts.Pacer(15)
+    period = 1 / 15
+    assert p.wait_time(0.0) == 0.0
+    p.mark(0.0)
+    # 보낸 시각이 늦어도(인코딩 10 ms) 예정은 격자를 따른다: 누적 지연 없음
+    t = 0.0
+    for k in range(1, 151):
+        t = k * period + 0.010
+        assert p.wait_time(t) == 0.0
+        p.mark(t)
+    assert abs(p.next_due - 151 * period) < 1e-9 and p.resyncs == 0
+    # 한 주기 넘게 늦으면 몰아 보내지 않고 지금부터 다시
+    late = p.next_due + 0.5
+    p.mark(late)
+    assert p.resyncs == 1 and abs(p.wait_time(late) - period) < 1e-9
+    with pytest.raises(ValueError):
+        ts.Pacer(0)
+
+
+def _simulate(arrivals, rate=15.0, encode=0.0):
+    """FrameWorker와 같은 규칙을 가상 시계로: 보낸 (시각, 도착 번호) 목록."""
+    p = ts.Pacer(rate)
+    sent, pending, t, i = [], None, 0.0, 0
+    events = sorted(arrivals)
+    while i < len(events) or pending is not None:
+        if pending is None:
+            t = max(t, events[i])
+            pending = i
+            i += 1
+            continue
+        due = t + p.wait_time(t)
+        while i < len(events) and events[i] <= due:   # 기다리는 동안 온 것이 이김
+            pending = i
+            i += 1
+        t = due
+        p.mark(t)
+        sent.append((t, pending))
+        pending = None
+        t += encode
+    return sent
+
+
+@pytest.mark.parametrize('jitter', [0.0, 0.010, 0.025])
+def test_jittered_15hz_input_is_not_halved(jitter):
+    import random
+    rng = random.Random(7)
+    period = 1 / 15
+    arrivals = [k * period + rng.uniform(-jitter, jitter) for k in range(300)]
+    sent = _simulate(arrivals, encode=0.008)
+    assert len(sent) >= 297                       # 거의 모두 (절반 아님)
+    assert len({n for _, n in sent}) == len(sent)  # 같은 영상 두 번 없음
+    _assert_cap([t for t, _ in sent])
+
+
+def _assert_cap(times, rate=15, slack=1):
+    """어느 1초 창에도 rate+slack장 이하 (격자 기준 한도. 늦게 보낸 다음 장의 간격은 짧을 수 있음)."""
+    j = 0
+    for i, t in enumerate(times):
+        while times[j] <= t - 1.0:
+            j += 1
+        assert i - j + 1 <= rate + slack, (t, i - j + 1)
+
+
+def test_fast_input_capped_at_15fps_without_drift():
+    arrivals = [k / 60 for k in range(600)]       # 60 Hz 10초
+    sent = _simulate(arrivals, encode=0.012)
+    assert 148 <= len(sent) <= 151
+    assert sent[-1][1] >= 595                     # 최신 영상을 보냄
+
+
+def test_frame_worker_latest_only_dedup_and_thread():
+    enc = FakeEncoder(delay=0.15)
     out = []
-    w = ts.RenderWorker(overlay, lambda img, jpeg, n: out.append((img, jpeg, n)))
+    w = ts.FrameWorker(enc, lambda img, jpeg: out.append((img, jpeg)), rate_hz=15)
     try:
-        w.observe('o1')
-        w.submit('i1')
-        assert _wait(lambda: overlay.calls and overlay.calls[-1] == ('render', 'i1'))
-        for i in range(2, 6):           # 그리는 동안 들어온 영상은 마지막 것만 남음
-            w.submit(f'i{i}')
-        w.observe('o2')
+        a = Img(1)
+        w.submit(a)
+        assert _wait(lambda: enc.calls == [a])
+        w.submit(Img(1))                          # 같은 stamp·frame_id: 버림
+        for k in range(2, 6):                     # 압축하는 동안 온 것은 마지막만
+            w.submit(Img(k))
         assert _wait(lambda: len(out) == 2)
         time.sleep(0.3)
-        assert [o[0] for o in out] == ['i1', 'i5']
-        assert out[1] == ('i5', b'\xff\xd8i5', 2)
-        assert w.skipped == 3 and w.rendered == 2 and w.drawn_total == 4
-        names = [c for c in overlay.calls]
-        assert names.index(('observe', 'o2')) < names.index(('render', 'i5'))
-        assert len(overlay.thread_ids) == 1 and threading.get_ident() not in overlay.thread_ids
+        assert [o[0].header.stamp.sec for o in out] == [1, 5]
+        assert out[1][1] == b'\xff\xd8Img(5.0)'
+        assert w.duplicates == 1 and w.skipped == 3 and w.encoded == 2
+        assert len(enc.thread_ids) == 1 and threading.get_ident() not in enc.thread_ids
+        w.submit(Img(5))                          # 이미 보낸 영상: 다시 안 보냄
+        time.sleep(0.2)
+        assert len(out) == 2 and w.duplicates == 2
     finally:
         w.close()
 
 
-def test_render_worker_survives_failure_and_bounds_observations():
-    overlay = FakeOverlay()
+def test_frame_worker_zero_stamp_not_deduped_and_survives_failure():
     out = []
-    w = ts.RenderWorker(overlay, lambda *a: out.append(a), pending_observations=3)
+    w = ts.FrameWorker(FakeEncoder(), lambda *a: out.append(a), rate_hz=50)
     try:
         w.submit('boom')
         assert _wait(lambda: w.failed == 1)
-        w.submit('ok')
+        w.submit(Img(0))
         assert _wait(lambda: len(out) == 1)
+        w.submit(Img(0))                          # stamp 0은 같은 영상으로 보지 않음
+        assert _wait(lambda: len(out) == 2)
     finally:
         w.close()
-    w2 = ts.RenderWorker(FakeOverlay(), lambda *a: None, pending_observations=3)
-    w2.close()                                   # 작업자 멈춘 뒤 쌓기
-    for i in range(10):
-        w2.observe(i)
-    assert w2.observations_dropped == 7 and w2._observations == [7, 8, 9]
+
+
+def test_frame_worker_real_time_jittered_15hz():
+    import random
+    rng = random.Random(3)
+    out = []
+    w = ts.FrameWorker(FakeEncoder(delay=0.005), lambda *a: out.append(time.monotonic()),
+                       rate_hz=15)
+    try:
+        t0 = time.monotonic()
+        for k in range(45):                       # 3초, ±15 ms 흔들림
+            target = t0 + k / 15 + rng.uniform(-0.015, 0.015)
+            time.sleep(max(0.0, target - time.monotonic()))
+            w.submit(Img(k + 1))
+        assert _wait(lambda: len(out) >= 43, timeout=2.0), len(out)
+        _assert_cap(out)
+        assert 13.0 <= w.fps() <= 15.5
+    finally:
+        w.close()
 
 
 def test_compressed_keeps_original_header():
@@ -311,7 +405,7 @@ def test_node_subscriptions_and_callbacks():
     hub = Hub()
     node = None
     try:
-        node = ts.make_node(hub, FakeOverlayImage())
+        node = ts.make_node(hub, FakeEncoderImage())
         subs = {s.topic_name: s for s in node.subscriptions}
         assert set(subs) == {'/perception/observations', '/camera/image_raw', '/odom',
                              '/robot/status', '/safety/stop_reason'}
@@ -324,6 +418,12 @@ def test_node_subscriptions_and_callbacks():
         subs['/safety/stop_reason'].callback(UInt8(data=3))
         assert hub.items[-1][0] == 5
         assert deserialize_message(hub.items[-1][1], UInt8).data == 3   # CDR 채움 바이트는 비교 안 함
+        from project_robot_interfaces.msg import TargetObservationArray
+        from rclpy.serialization import serialize_message
+        arr = TargetObservationArray()
+        arr.header.frame_id = 'raspbot_cam_0'
+        subs['/perception/observations'].callback(arr)
+        assert hub.items[-1] == (2, serialize_message(arr))   # B 관측 원문 그대로
         img = Image()
         img.header.frame_id = 'cam'
         img.header.stamp.sec = 7
@@ -338,9 +438,15 @@ def test_node_subscriptions_and_callbacks():
         rclpy.try_shutdown()
 
 
-class FakeOverlayImage:
-    def observe(self, msg):
-        pass
+class FakeEncoderImage:
+    def encode(self, image_msg):
+        return b'\xff\xd8x'
 
-    def render(self, image_msg):
-        return b'\xff\xd8x', 0
+
+def test_server_has_no_overlay_dependency():
+    import inspect
+    src = inspect.getsource(ts)
+    assert 'telemetry_overlay' not in src and 'Overlay' not in src
+    assert 'from robot_mission.telemetry_image import JpegEncoder' in src
+    assert 'JpegEncoder(jpeg_quality=JPEG_QUALITY)' in src and ts.JPEG_QUALITY == 80
+    assert ts.TARGET_FPS == 15.0

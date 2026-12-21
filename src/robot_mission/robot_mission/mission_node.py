@@ -80,7 +80,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
-from robot_mission import a_link, d_link, dock_evidence
+from robot_mission import a_link, d_link, dock_evidence, obs_interval
 from robot_mission.mission_bridge import MissionBridge, one_line, SimConfig
 from robot_mission.observation_reader import OBSERVATION_QOS
 from std_msgs.msg import String
@@ -102,6 +102,10 @@ STATE_PERIOD_NS = NS_PER_SEC
 STATE_TOPIC = '/mission_demo/mission_state'
 PERF_TOPIC = 'mission/performance'   # relative: follows the node namespace
 PERF_PERIOD_SEC = 1.0
+# B 관측 수신 진단 (obs_interval). 진단 전용: 결정·한도에 쓰지 않는다. 로그로만 낸다(새 토픽
+# 없음: 출력 토픽 목록을 고정한 시험을 지킨다). C 임의, 다른 파트 미합의.
+OBS_DIAG_SUMMARY_NS = 30 * NS_PER_SEC    # 요약 로그 간격
+OBS_DIAG_EVENT_NS = NS_PER_SEC           # 원인 변화 로그 최소 간격 (그 사이 것은 개수만 셈)
 # Logged once at start outside mock, so nobody takes C's test values for agreed ones.
 PROVISIONAL_NOTE = (
     'C provisional, not agreed with A: stopped is C judgement from {odom} '
@@ -252,6 +256,12 @@ class MissionNode(Node):
                 robot_inputs=self.link.readiness, on_close=self._closed_on_site,
                 robot_moving=self.robot_moving, auto_allowed=self._auto_allowed,
                 dock=self.dock_state)
+        # 진단 전용 (obs_interval): 판정·한도·명령에 쓰지 않는다.
+        self.obs_diag = obs_interval.ObsIntervalDiag()
+        self._obs_diag_summary_mono = time.monotonic_ns()
+        self._obs_diag_event_mono = None
+        self._obs_diag_suppressed = 0
+        self._obs_diag_failed = False
         self.create_subscription(
             TargetObservationArray, '/perception/observations', self.on_frame,
             OBSERVATION_QOS)
@@ -655,8 +665,105 @@ class MissionNode(Node):
 
     # ------------------------------------------------------- B, timer, operator
     def on_frame(self, msg):
+        mono = time.monotonic_ns()
+        self._obs_diag_frame(msg, mono)
         self.bridge.on_frame(msg, self.now(), time.monotonic_ns())
+        # input_lost can arise inside bridge.on_frame itself: look right after it.
+        self._obs_diag_mission(None, 'frame')
         self._drain()
+
+    # ---------------------------------------------- B 수신 진단 (결정에 쓰지 않음)
+    def _obs_diag_limit(self):
+        return getattr(getattr(self.bridge, 'config', None), 'frame_timeout_ns', None)
+
+    def _obs_diag_guard(self, error):
+        """진단 실패는 노드를 멈추지 않는다. 처음 한 번만 남기고 진단을 끈다."""
+        if not self._obs_diag_failed:
+            self._obs_diag_failed = True
+            self.log('warn', f'obs_rx_diag disabled after an error: {error!r}')
+
+    def _obs_diag_log(self, event, mono):
+        """사건 한 줄. tick_cause는 최소 OBS_DIAG_EVENT_NS 간격(그 사이 것은 개수만 셈)."""
+        if event is None:
+            return
+        if event.get('kind') == 'tick_cause':
+            last = self._obs_diag_event_mono
+            if last is not None and mono - last < OBS_DIAG_EVENT_NS:
+                self._obs_diag_suppressed += 1
+                return
+            self._obs_diag_event_mono = mono
+            event = event | {'suppressed_before': self._obs_diag_suppressed}
+            self._obs_diag_suppressed = 0
+        self.log('info', 'obs_rx_diag event '
+                 + json.dumps(event, sort_keys=True, ensure_ascii=False))
+
+    def _obs_diag_frame(self, msg, mono):
+        """콜백에 도착한 순간(단조 시계)과 그 source_status를 기록한다."""
+        if self._obs_diag_failed:
+            return
+        try:
+            self._obs_diag_log(self.obs_diag.on_frame(
+                mono, self.now(), msg.source_status, len(msg.observations),
+                self._obs_diag_limit()), mono)
+        except Exception as error:  # noqa: B902 - diagnostics never affect the node
+            self._obs_diag_guard(error)
+
+    def _obs_diag_mission(self, data, where):
+        """
+        C 임무의 실제 reason·phase·mission_id가 바뀌면 그때의 수신 정황과 함께 남긴다.
+
+        data: 이 틱의 mission_state dict, 또는 None (on_frame 뒤: 마지막 커밋 상태를 본다).
+        accepted: fixed_mission이 대상 카메라에서 받아들인 최신 프레임의 ROS 시각(읽기만).
+        """
+        if self._obs_diag_failed:
+            return
+        try:
+            mono, now = time.monotonic_ns(), self.now()
+            controller = self.bridge.controller
+            if data is None:
+                # No DB read here: only the last committed mission held in memory. After a
+                # storage failure current() would read the DB, so leave it to the tick.
+                if not getattr(controller, '_known_ok', False) or controller.alarm is not None:
+                    return
+                m = controller.current()
+                data = {} if m is None else {
+                    'mission_id': m.mid, 'phase': m.phase, 'point': m.point,
+                    'reason': m.reason, 'target': list(m.target)}
+            target = data.get('target') if data.get('mission_id') else None
+            accepted = (getattr(controller, '_rx_ns', {}).get(target[0])
+                        if target else None)
+            self._obs_diag_log(self.obs_diag.on_mission(
+                mono, now, self._obs_diag_limit(), data, where, accepted), mono)
+        except Exception as error:  # noqa: B902 - diagnostics never affect the node
+            self._obs_diag_guard(error)
+
+    def _obs_diag_tick(self, now, mono, data):
+        """틱마다 수신 정황을 분류하고 임무 사유 변화를 본다. 30 s마다 요약."""
+        if self._obs_diag_failed:
+            return
+        try:
+            self._obs_diag_log(self.obs_diag.on_tick(
+                mono, now, self._obs_diag_limit(), active=bool(data.get('open'))), mono)
+            self._obs_diag_mission(data, 'tick')
+            if mono - self._obs_diag_summary_mono >= OBS_DIAG_SUMMARY_NS:
+                self._obs_diag_summary_mono = mono
+                self.log_obs_diag('summary', mono)
+        except Exception as error:  # noqa: B902 - diagnostics never affect the node
+            self._obs_diag_guard(error)
+
+    def obs_diag_report(self, mono=None):
+        mono = time.monotonic_ns() if mono is None else mono
+        return {'summary': self.obs_diag.summary(mono),
+                'limit_ms': obs_interval.to_ms(self._obs_diag_limit()),
+                'recent_events': self.obs_diag.recent_events(10),
+                'note': 'C diagnostic only; not used by any decision (C provisional)'}
+
+    def log_obs_diag(self, label, mono=None):
+        """요약 한 줄 (label: summary 또는 final)."""
+        report = self.obs_diag_report(mono)
+        report.pop('recent_events')
+        self.log('info', f'obs_rx_diag {label} '
+                 + json.dumps(report, sort_keys=True, ensure_ascii=False))
 
     def on_status(self, msg):
         self.bridge.on_status(msg.data, self.now(), time.monotonic_ns())
@@ -677,6 +784,7 @@ class MissionNode(Node):
         # One mission state read per tick, for D and for ROS alike.
         now, mono = self.now(), time.monotonic_ns()
         data = self._state_data(now, mono)
+        self._obs_diag_tick(now, mono, data)
         state = (data, d_link.change_key(data))
         if self.console is not None and self.d_server is not None:
             self.console.step(now, mono, state=state)
@@ -877,6 +985,10 @@ def main(args=None):
                 node.get_logger().info(
                     f'{stopper.extra} more stop signal(s) during the shutdown cleanup; '
                     'the cleanup was finished first')
+            try:
+                node.log_obs_diag('final')
+            except Exception as error:  # noqa: B902 - never block shutdown
+                node.get_logger().error(f'obs_rx_diag final failed: {error!r}')
             node.bridge.close()
             executor.remove_node(node)
             node.destroy_node()
