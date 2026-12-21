@@ -37,14 +37,14 @@ import time
 
 from ament_index_python.packages import get_package_share_directory
 import cv2
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
 from project_robot_interfaces.msg import (
     PpeState, RobotStatus, TargetObservation, TargetObservationArray)
 import rclpy
 from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from robot_console.camera_frames import FrameStore, RESULT_FRAME
 from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
@@ -54,6 +54,7 @@ from robot_console.console_state import (
     FLEET_KINDS, InputMonitor, KIND_HINTS, KIND_LABELS, NO_A_KINDS, odom_value, parse_robots,
     REASON_LABELS, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
 from robot_console.estop import EstopController, REPEAT_SEC
+from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
 from robot_console.mission_link import MockMissionLink
 from robot_console.mission_protocol import check_args, check_id_text, NO_MISSION_KINDS
 from robot_console.mission_tcp import TcpMissionLink
@@ -65,6 +66,10 @@ from std_msgs.msg import Bool, UInt8
 
 OBSERVATION_QOS = QoSProfile(
     reliability=ReliabilityPolicy.RELIABLE, history=HistoryPolicy.KEEP_LAST, depth=10)
+
+# 지도는 래치 토픽(transient local)이라 다시 안 올 수 있다. 시간이 지났다고 단절로 바꾸지 않도록 기한을 사실상
+# 없앤다 (작업 17 M2). 발행자가 사라졌는지는 발행자 수(`publishers`)로 따로 알린다.
+MAP_LATCHED_TIMEOUT = 1e9
 
 PPE_NAMES = {PpeState.UNKNOWN: 'UNKNOWN', PpeState.WORN: 'WORN', PpeState.NOT_WORN: 'NOT_WORN'}
 TRACK_NAMES = {
@@ -145,8 +150,9 @@ class ConsoleNode(Node):
         # TODO(미확정: OPEN-08) 단절 기한은 잠정값. 로봇 입력은 모든 로봇에 같은 값을 쓴다.
         t = {name: p(f'timeouts.{name}', default).value for name, default in (
             ('observations', 2.0), ('camera', 2.0), ('odom', 1.0), ('stop_reason', 1.0),
-            ('robot_status', 2.0), ('map', 10.0), ('battery', 2.0), ('mission', 5.0),
+            ('robot_status', 2.0), ('battery', 2.0), ('mission', 5.0),
             ('cctv', 2.0), ('errors', 10.0))}
+        t['map'] = MAP_LATCHED_TIMEOUT   # 지도는 래치 토픽이라 기한 없음 (작업 17 M2)
         self.shared = InputMonitor({n: (label, t[n]) for n, label in SHARED_INPUTS.items()})
         self.robot_monitors = {
             r.robot_id: InputMonitor({n: (label, t[n]) for n, label in ROBOT_INPUTS.items()})
@@ -172,6 +178,12 @@ class ConsoleNode(Node):
             raise ValueError(msg)
 
         self.lock = threading.Lock()
+        self.map_topic = p('map_topic', '/map').value
+        self.map_seq = 0
+        self.map_msg = None            # (seq, 검증을 통과한 OccupancyGrid 값) 또는 None
+        self.map_png_cache = None      # (seq, png)
+        self.map_publishers = None
+        self.map_lock = threading.Lock()
         self.frames = FrameStore([r.robot_id for r in self.robots])
         self.camera_subs = {}
         self.camera_fallback = set()   # QoS가 맞지 않아 best_effort로 다시 구독해야 하는 로봇
@@ -198,8 +210,15 @@ class ConsoleNode(Node):
         self.estop = EstopController(REPEAT_SEC)
         self.estop_pubs = {r.robot_id: self.create_publisher(Bool, r.topic('/safety/estop'), 10)
                            for r in self.robots}
+        # 작업 17 M1: 래치 지도 (RELIABLE·TRANSIENT_LOCAL·깊이 1, 늦게 떠도 받는다)
+        self.create_subscription(
+            OccupancyGrid, self.map_topic, self.on_map,
+            QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                       history=HistoryPolicy.KEEP_LAST, depth=1))
         self.create_timer(0.2, self.tick)
         self.create_timer(0.1, self.estop_tick)
+        self.create_timer(1.0, self._map_publishers_tick)
 
         self.server = ThreadingHTTPServer((self.http_host, self.http_port), make_handler(self))
         self.server.daemon_threads = True
@@ -248,6 +267,52 @@ class ConsoleNode(Node):
             self.get_logger().warning(
                 f'{rid} 카메라 발행 QoS가 reliable과 맞지 않아 best_effort로 다시 구독합니다')
             self._subscribe_camera(robot, 'best_effort')
+
+    def on_map(self, msg):
+        """
+        지도 한 건을 받는다 (작업 17 M1·M2). 수신 시각만 기록하고 단절로 바꾸지 않는다.
+
+        크기·해상도·데이터 길이가 맞지 않으면 그림 없이 이유만 메타에 싣는다(받은 값을 고치지 않음).
+        """
+        o = msg.info.origin
+        info = msg.info
+        yaw = yaw_of_quaternion(o.orientation.x, o.orientation.y, o.orientation.z, o.orientation.w)
+        with self.map_lock:
+            self.map_seq += 1
+            seq = self.map_seq
+            meta = grid_meta(seq, msg.header.frame_id, int(info.width), int(info.height),
+                             round(float(info.resolution), 6), round(o.position.x, 4),
+                             round(o.position.y, 4), round(yaw, 4), len(msg.data),
+                             stamp_to_sec(msg.header.stamp))
+            self.map_msg = (seq, int(info.width), int(info.height), list(msg.data)) \
+                if meta['valid'] else None
+            self.map_png_cache = None
+        if not meta['valid']:
+            self.get_logger().warning(f'지도 {seq}번을 그리지 않음: {meta["error"]}')
+        self._received(None, 'map', meta)
+
+    def _map_publishers_tick(self):
+        """지도 발행자 수를 1 s마다 센다. 0이면 마지막 지도를 보여 주되 발행자가 없다고 알린다."""
+        self.map_publishers = self.count_publishers(self.map_topic)
+
+    def map_png(self, seq=None):
+        """
+        (번호, PNG) 또는 None(지도 없음·그릴 수 없음). seq가 지금 번호와 다르면 (지금 번호, None).
+
+        PNG는 번호마다 한 번만 만든다.
+        """
+        with self.map_lock:
+            item = self.map_msg
+            if item is None:
+                return None
+            cur, w, h, data = item
+            if seq is not None and seq != cur:
+                return cur, None
+            if self.map_png_cache is not None and self.map_png_cache[0] == cur:
+                return cur, self.map_png_cache[1]
+            png = grid_png(w, h, data)
+            self.map_png_cache = (cur, png)
+            return cur, png
 
     def _received(self, robot_id, name, value):
         """robot_id가 None이면 공통 입력, 아니면 그 로봇의 입력으로 기록한다."""
@@ -386,6 +451,11 @@ class ConsoleNode(Node):
                 time.time())
             state['estop']['robots'] = list(self.estop_pubs)
         # 작업 15 R6: 서버가 아는 카메라 수신 Hz. 입력 view에 키만 더한다(받은 적 없으면 None)
+        # 작업 17 M2: 지도는 래치라 시간이 지나도 단절이 아니다. 발행자 수만 덧붙인다
+        mp = state['shared']['map']
+        mp['latched'] = True
+        if isinstance(mp.get('value'), dict):
+            mp['value'] = dict(mp['value'], publishers=self.map_publishers)
         for rid, r in state['robots'].items():
             cam = r['inputs']['camera']
             cam['rx_hz'] = None if cam['status'] == 'never' else self.frames.rx_hz(rid)

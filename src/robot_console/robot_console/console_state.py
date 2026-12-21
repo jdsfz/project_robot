@@ -139,35 +139,35 @@ REASON_LABELS = {
     'old_observation': '정지 뒤 새 관측 대기 — 잠시 뒤 다시 누르세요',
     'robot_moving': '로봇이 움직이는 중 — 멈춘 뒤 다시 요청',
     'hold_mismatch': '승인 대기 항목이 바뀜 — 목록을 다시 보고 새로 요청',
-    'mission_mismatch': '임무 ID가 C의 지금 임무와 다름',
-    'not_implemented': 'C에 아직 없는 요청',
-    'shutting_down': 'C 종료 중',
+    'mission_mismatch': '임무 ID가 임무 서버의 지금 임무와 다름',
+    'not_implemented': '임무 서버에 아직 없는 요청',
+    'shutting_down': '임무 서버 종료 중',
     'already_on': '자동 모드가 이미 켜져 있음',
     # 작업 10 R7: D-10 복구 요청 거부 사유 (C mission_bridge.py·fixed_mission.py 코드). builder 문구.
-    'clock_unset': 'C 시계가 아직 맞춰지지 않음',
+    'clock_unset': '임무 서버 시계가 아직 맞춰지지 않음',
     'no_open_mission': '열린 임무 없음',
     'not_locked': '복구 잠금 상태가 아님',
-    'result_pending': 'A 결과를 아직 기다리는 중',
-    'stop_evidence': '정지 근거 없음 — 현장 확인 또는 C 정지 기록 필요',
+    'result_pending': '로봇 결과를 아직 기다리는 중',
+    'stop_evidence': '정지 근거 없음 — 현장 확인 또는 임무 서버 정지 기록 필요',
     'robot_not_ready': '로봇 준비 안 됨',
-    'refused_by_controller': 'C 임무 규칙이 거부',
-    'storage_failure': 'C 임무 기록 저장 실패',
+    'refused_by_controller': '임무 서버 임무 규칙이 거부',
+    'storage_failure': '임무 서버 임무 기록 저장 실패',
     # C 모의 통합에서 확인한 fixed_mission.py 거부 코드(재개·미수령 복귀·현장 종료). builder 문구.
     'not_waiting': '운영자 대기(OPERATOR_WAIT) 상태가 아님',
     'operator_required': '운영자 이름 필요',
     'duplicate_request': '이미 처리한 요청 ID',
-    'clock_reversed': 'C 시계가 거꾸로 감',
+    'clock_reversed': '임무 서버 시계가 거꾸로 감',
     'cancel_required': '먼저 취소 요청이 필요함',
-    'response_timeout_unset': 'C 응답 기한 미설정 — 현장 종료 근거 부족',
+    'response_timeout_unset': '임무 서버 응답 기한 미설정 — 현장 종료 근거 부족',
     'evidence_required': '현장 확인 근거(운영자·확인 내용) 필요',
     # 작업 14 R1: C PR #68(협업요청 35·36번)의 비상 정지 사유. builder 문구.
     # TODO(미확정: C 코드 주석 「[C proposal], not agreed with A or D」) 이름·뜻은 C 임의, A·D 미합의다.
     'estop': '비상 정지로 멈춤·취소',
     'estop_return': '비상 정지로 복귀가 멈춤 — 해제 뒤 재개 요청',
     'estop_active': '비상 정지가 켜져 있음 — 해제 뒤 다시 요청',
-    'estop_unknown': 'C가 A의 비상 정지 상태를 모름 — A 상태 확인',
+    'estop_unknown': '임무 서버가 로봇의 비상 정지 상태를 모름 — 로봇 상태 확인',
     # 작업 11 R4: C가 요청을 처리하던 중 멈춰 실행 여부를 모름 (C 13절 #28). builder 문구.
-    'outcome_unknown': '처리 중 C가 멈춰 실행 여부를 모름 — 임무 상태를 보고 새로 요청',
+    'outcome_unknown': '처리 중 임무 서버가 멈춰 실행 여부를 모름 — 임무 상태를 보고 새로 요청',
 }
 
 
@@ -198,21 +198,21 @@ def stage_label(kind, stage, reason='', a_cause=''):
     name = KIND_LABELS.get(kind, kind)
     if stage == STAGE_A_CONFIRMED and kind == 'cancel':
         # 목표가 취소로 끝났다는 뜻이고 정지 확인이 아니다 (사용자 결정 12-20, R12).
-        return '취소 — A 취소 완료 (정지 확인 아님)'
+        return '취소 — 로봇 취소 완료 (정지 확인 아님)'
     if stage == STAGE_NO_A_REPLY and a_cause:
-        return f'확인 안 됨 (A 결과 없음 · C 알림 {a_cause})'
+        return f'확인 안 됨 (로봇 결과 없음 · 임무 서버 알림 {a_cause})'
     return {
         STAGE_REQUESTED: f'{name} 요청함',
         STAGE_C_ACCEPTED: f'{name} 처리 중',
         STAGE_C_REJECTED: f'거부: {reason}' if reason else '거부',
-        STAGE_C_DONE: f'{name} — C 처리 완료 · A 단계 없음',
-        STAGE_A_CONFIRMED: f'{name} 완료 (A 확인)',
+        STAGE_C_DONE: f'{name} — 임무 서버 처리 완료 · 로봇 단계 없음',
+        STAGE_A_CONFIRMED: f'{name} 완료 (로봇 확인)',
         STAGE_A_FAILED: f'{name} 실패: {reason}' if reason else f'{name} 실패',
-        STAGE_A_ENDED_EARLY: f'{name} — A 수락 전에 끝남 (실패 아님)',
-        STAGE_NO_C_REPLY: '확인 안 됨 (C 무응답)',
-        STAGE_NO_A_REPLY: '확인 안 됨 (A 무응답)',
-        STAGE_NOT_SENT: 'C 연결 없음 — 보내지 않음',
-        STAGE_C_RESTARTED: 'C 재시작으로 결과 모름 — 화면의 임무 상태를 확인하고 필요하면 새로 요청',
+        STAGE_A_ENDED_EARLY: f'{name} — 로봇 수락 전에 끝남 (실패 아님)',
+        STAGE_NO_C_REPLY: '확인 안 됨 (임무 서버 무응답)',
+        STAGE_NO_A_REPLY: '확인 안 됨 (로봇 무응답)',
+        STAGE_NOT_SENT: '임무 서버 연결 없음 — 보내지 않음',
+        STAGE_C_RESTARTED: '임무 서버 재시작으로 결과 모름 — 화면의 임무 상태를 확인하고 필요하면 새로 요청',
     }[stage]
 
 
@@ -393,8 +393,8 @@ CARD_INPUTS = ('odom', 'robot_status', 'camera', 'battery')
 
 # 모든 로봇이 함께 쓰는 입력
 SHARED_INPUTS = {
-    'mission': 'C 임무',
-    'observations': 'B 관측',
+    'mission': '임무 서버',
+    'observations': '인식 결과',
     'map': '지도',
     'cctv': 'CCTV',
     'errors': '오류',

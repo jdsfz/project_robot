@@ -58,8 +58,8 @@ def test_hidden_goal_keeps_original_coordinates_as_text():
 
 def test_close_stop_checked_texts():
     s = _run()['stop']
-    assert 'C가 odom으로 정지 확인' in s[0] and '잠정' in s[0] and 'A 정지 보고 아님' in s[0]
-    assert '운영자 확인만으로 닫음' in s[1] and 'C 정지 확인 없음' in s[1]
+    assert '임무 서버가 odom으로 정지 확인' in s[0] and '잠정' in s[0] and '로봇 정지 보고 아님' in s[0]
+    assert '운영자 확인만으로 닫음' in s[1] and '임무 서버 정지 확인 없음' in s[1]
     assert s[2] == '' and s[3] == ''
     assert s[4] == 'maybe' and s[5] == '3'      # bool이 아니면 원래 값 그대로
     assert _run()['nostop'] == ''

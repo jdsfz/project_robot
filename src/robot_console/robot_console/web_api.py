@@ -5,6 +5,7 @@
 ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰는 node 속성:
   page, state(), camera_jpeg(robot_id)(모르는 로봇이면 KeyError),
   submit(kind, mission_id, operator, robot_id), set_estop(on, operator, t_recv),
+  map_png(seq)(번호, PNG 또는 None, 지도가 없으면 None),
   camera_wait(robot_id, after)(번호, JPEG 또는 None)·없으면 None·모르는 로봇이면 KeyError,
   max_body_bytes, body_read_timeout, get_logger()
 
@@ -94,13 +95,14 @@ def make_handler(node):
         # 선언한 길이보다 본문이 짧을 때 스레드가 무한히 묶이지 않게 한다.
         timeout = node.body_read_timeout
 
-        def _send(self, code, body, ctype='application/json; charset=utf-8', extra=None):
+        def _send(self, code, body, ctype='application/json; charset=utf-8', extra=None,
+                  cache='no-store'):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode()
             self.send_response(code)
             self.send_header('Content-Type', ctype)
             self.send_header('Content-Length', str(len(body)))
-            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Cache-Control', cache)
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             if self.close_connection:
@@ -137,6 +139,8 @@ def make_handler(node):
                 self._send(200, node.page, 'text/html; charset=utf-8')
             elif path == '/api/state':
                 self._send(200, node.state())
+            elif path == '/api/map.png':
+                self._map_png(query)
             elif path == '/api/camera.jpg':
                 params = parse_qs(query, keep_blank_values=True)
                 robot = params.get('robot', [''])[0]
@@ -154,6 +158,31 @@ def make_handler(node):
                     self._send(200, jpg, 'image/jpeg')
             else:
                 self._send(404, {'error': 'not found'})
+
+        def _map_png(self, query):
+            """
+            GET /api/map.png?seq=N (작업 17 M3). 지도 그림.
+
+            지도가 없거나 그릴 수 없으면 404. seq가 지금 번호와 다르면 404 + X-Map-Seq(지금 번호).
+            seq가 숫자가 아니면 400. 같은 번호의 그림은 바뀌지 않으므로 오래 캐시해도 된다.
+            """
+            seq = None
+            params = parse_qs(query, keep_blank_values=True)
+            if 'seq' in params:
+                try:
+                    seq = parse_after(params['seq'][0])
+                except ValueError as e:
+                    self._send(400, {'error': str(e).replace('after', 'seq')})
+                    return
+            result = node.map_png(seq)
+            if result is None:
+                self._send(404, {'error': '지도 수신 전이거나 그릴 수 없음'})
+            elif result[1] is None:
+                self._send(404, {'error': '지도가 바뀜: 상태를 다시 읽으세요'},
+                           extra={'X-Map-Seq': str(result[0])})
+            else:
+                self._send(200, result[1], 'image/png', extra={'X-Map-Seq': str(result[0])},
+                           cache='public, max-age=31536000, immutable')
 
         def _camera_after(self, robot, after_text):
             """

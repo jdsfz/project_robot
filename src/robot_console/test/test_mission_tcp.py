@@ -278,7 +278,7 @@ def test_shutting_down_reject_not_retried(server, make_link):
     server.send({'type': 'c_reply', 'request_id': r.request_id, 'accepted': False,
                  'reasons': ['shutting_down'], 'reason': 'shutting_down'})
     assert c.until(lambda: r.stage == STAGE_C_REJECTED)
-    assert 'C 종료 중' in r.view()['stage_label']
+    assert '임무 서버 종료 중' in r.view()['stage_label']
     server.drop()
     assert c.until(lambda: c.link.view()['status'] == 'connected' and server.connected())
     c.until(lambda: False, 0.3)

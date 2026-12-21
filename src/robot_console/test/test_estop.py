@@ -63,7 +63,7 @@ def test_log_keeps_kind_operator_and_time_newest_first_in_view():
     log = c.view({}, 101.0)['log']
     assert [(x['kind'], x['operator'], x['wall']) for x in log] == [
         ('off', '을', 101.0), ('on', '갑', 100.0)]
-    assert '비상 정지 해제' in log[0]['label'] and 'A 직접' in log[0]['label']
+    assert '비상 정지 해제' in log[0]['label'] and '로봇에 직접' in log[0]['label']
 
 
 def _inp(code, status='ok', timeout=1.0):

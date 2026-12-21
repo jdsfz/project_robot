@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>관제 (D)</title>
+<title>관제</title>
 <style>
   /* 외부 글꼴·CDN을 쓰지 않는다 (시험망 오프라인). 시스템 글꼴만 쓴다. */
   :root { --bg:#eef0f3; --card:#fff; --line:#e6e8ec; --ink:#15171c; --sub:#6b7079; --faint:#a4a9b1;
@@ -21,7 +21,7 @@
   .shell { background:#fafbfc; border:1px solid var(--line); border-radius:16px; display:grid; grid-template-rows:auto auto 1fr; overflow:hidden; min-height:0; grid-row:1 / 4; }
 
   /* 위쪽 줄 */
-  .top { display:flex; align-items:center; gap:12px; min-height:54px; padding:4px 18px; background:#fff; border-bottom:1px solid var(--line); }
+  .top { display:flex; align-items:center; gap:12px; min-height:54px; padding:6px 18px; background:#fff; border-bottom:1px solid var(--line); }
   .top .lg { width:30px; height:30px; border-radius:9px; background:var(--acc); color:#fff; display:grid; place-items:center; font-weight:800; }
   .top h1 { margin:0; font-size:17px; }
   .top .meta { color:var(--sub); font-size:12px; }
@@ -40,8 +40,10 @@
   #estop .es-txt .es-ok { color:#0b7a3b; font-weight:700; }
   #estop.es-alarm { background:#c0152a; }
   #estop.es-alarm .es-txt, #estop.es-alarm .es-txt b, #estop.es-alarm .es-txt .es-bad, #estop.es-alarm .es-txt .es-ok { color:#fff; }
-  .top .right { margin-left:auto; display:flex; gap:8px; align-items:center; }
-  .chipm { padding:4px 10px; border-radius:9px; border:1px dashed #d8c69c; color:#7a5b1d; font-size:12px; background:repeating-linear-gradient(135deg,#fff 0 6px,#f6f1e7 6px 12px); }
+  .top .right { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:nowrap; justify-content:flex-end; min-width:0; overflow:hidden; }
+  .top h1, .top .meta, .top .live { white-space:nowrap; flex:none; }
+  #estop { flex:none; }
+  .chipm { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; padding:4px 10px; border-radius:9px; border:1px dashed #d8c69c; color:#7a5b1d; font-size:12px; background:repeating-linear-gradient(135deg,#fff 0 6px,#f6f1e7 6px 12px); }
   #offline { grid-row:2; display:none; padding:7px 18px; background:var(--bad); color:#fff; font-weight:600; }
   body.offline #offline { display:block; }
   body.offline .body { opacity:.45; }
@@ -109,6 +111,17 @@
   .stage .pane { position:absolute; overflow:hidden; }
   .stage .pane.big { inset:0; }
   .stage #pane-cam.big { bottom:var(--kpih); height:auto; border-radius:0; }
+  .stage #pane-map.big { bottom:var(--kpih); }
+  /* 넓은 화면에서는 지도를 오른쪽 위 작은 카메라 옆(왼쪽 영역)에 맞춘다 (작업 17 r1 D1). 좁은 화면은 꼬리표를 비켜 놓는다 */
+  @media (min-width:1601px) { .stage #pane-map.big #map { width:calc(100% - max(30%, 170px) - 24px); } }
+  /* 좁은 화면: 큰 지도 위쪽은 필터 한 줄만 두고(요약 숫자는 KPI와 겹치므로 숨김) 프레임 줄은 지도 아래쪽으로 옮긴다 */
+  @media (max-width:1600px) {
+    /* 단절 로봇·미착용 수는 숨기지 않고 지도 아래 오른쪽으로 옮긴다(같은 값을 따로 그린 #map-infos) */
+    .stage #pane-map.big .filters .info { display:none; }
+    .stage #pane-map.big .map-infos { display:flex; position:absolute; right:12px; bottom:6px; gap:6px; }
+    .stage #pane-map.big .map-infos .info { display:flex; align-items:center; gap:5px; padding:3px 8px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:11.5px; color:var(--sub); white-space:nowrap; }
+    .stage #pane-map.big .frame { top:auto; bottom:6px; left:12px; right:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  }
   .stage #pane-map { background:linear-gradient(180deg,#f7f7f5,#eeeeea); }
   .stage .pane.mini { right:12px; top:12px; width:30%; height:30%; min-width:170px; min-height:100px; z-index:3; border:2px solid #fff; border-radius:12px; box-shadow:0 6px 20px rgba(0,0,0,.28); cursor:pointer; }
   .stage .pane.mini:hover, .stage .pane.mini:focus-visible { outline:3px solid var(--acc); outline-offset:1px; }
@@ -132,6 +145,7 @@
   .layer { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
   .frame { position:absolute; left:12px; top:52px; font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
   .frame b { color:var(--ink); }
+  .map-infos { display:none; }
   .kpis { position:absolute; left:12px; right:12px; bottom:12px; display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
   .kpi { background:#fff; border:1px solid var(--line); border-radius:11px; padding:7px 11px; box-shadow:0 4px 14px rgba(0,0,0,.05); min-width:0; }
   .kpi small { color:var(--sub); font-size:11.5px; } .kpi b { display:block; font-size:21px; letter-spacing:-.02em; }
@@ -154,10 +168,10 @@
   .mx2 { display:grid; grid-template-columns:260px minmax(0,1fr); gap:14px; align-items:start; }
   .mx2 .sec { font-size:11.5px; font-weight:700; color:var(--sub); margin:0 0 4px; }
   .mx2 .vl { border-right:1px solid var(--line); padding-right:12px; }
-  #inputs-shared > div { display:flex; justify-content:space-between; align-items:center; gap:6px; padding:3px 0; border-bottom:1px solid #f0f1f3; font-size:12px; }
+  #inputs-shared > div { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:2px 6px; padding:3px 0; border-bottom:1px solid #f0f1f3; font-size:12px; }
   /* 이름은 한 줄로, TCP 상태 알약이 길면 오른쪽 칸 안에서 줄바꿈한다 */
   #inputs-shared > div > b { white-space:nowrap; flex-shrink:0; }
-  #inputs-shared > div > span { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px; min-width:0; }
+  #inputs-shared > div > span { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px; min-width:0; margin-left:auto; }
   .mx2 .rt { overflow-x:auto; }
 
   /* 오른쪽: 선택 로봇 상세 */
@@ -206,6 +220,11 @@
   .ops .ab small { font-weight:400; font-size:11px; color:var(--sub); white-space:nowrap; }
   .ops .ab.big { background:var(--navy); color:#fff; border-color:var(--navy); font-size:14px; font-weight:700; padding:10px 14px; }
   .ops .ab.big small { color:#c9ccd2; }
+  /* 작업 16 R9: 큰 승인 버튼은 제목 위·보조 글 아래 세로 배치. 긴 대상 키가 와도 제목이 한 글자씩 눌리지 않게
+     하고, 보조 글은 남은 폭에서 한 줄 말줄임(전체는 title로 본다) */
+  .ops #robot-buttons > .ab { flex-direction:column; align-items:flex-start; justify-content:center; gap:2px; }
+  .ops #robot-buttons > .ab > span { flex:none; max-width:100%; }
+  .ops #robot-buttons > .ab > small { min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
   .ops .ag { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
   .ops .ag .ab { flex-direction:column; align-items:flex-start; justify-content:center; gap:1px; }
   /* C 수락 조건 안내(작업 10 R5)는 두 칸 격자에서 줄바꿈한다 */
@@ -292,10 +311,10 @@
 <body>
 <div class="app"><div class="shell">
   <div class="top">
-    <div class="lg">D</div>
+    <div class="lg">관</div>
     <h1>관제</h1><span class="meta" id="clock">—</span>
     <span class="live" id="link">연결 중…</span>
-    <div id="estop" aria-label="비상 정지 (A에 직접)">
+    <div id="estop" aria-label="비상 정지 (로봇에 직접)">
       <button class="es-on" id="es-on" type="button">비상 정지 켬</button>
       <button class="es-off" id="es-off" type="button">비상 정지 해제</button>
       <div class="es-txt" id="es-txt">상태 수신 전</div>
@@ -309,12 +328,12 @@
     <section class="panel">
       <div class="ph">
         <h2 id="left-title">확인 필요 <span class="cnt" id="att-count">0</span></h2>
-        <p id="left-desc">C가 운영자 결정을 기다리거나, 완료가 확인되지 않았거나, 입력이 끊긴 일입니다.</p>
+        <p id="left-desc">임무 서버가 운영자 결정을 기다리거나, 완료가 확인되지 않았거나, 입력이 끊긴 일입니다.</p>
       </div>
       <div class="tabs" id="left-tabs">
         <button data-tab="attention" class="on">확인 필요</button>
         <button data-tab="history">요청 이력</button>
-        <button data-tab="obs">B 관측</button>
+        <button data-tab="obs">인식 결과</button>
       </div>
       <div class="seg" id="att-seg"></div>
       <div class="list" id="left-list"></div>
@@ -336,12 +355,13 @@
           <span class="pane-tag">카메라</span>
         </div>
         <div class="pane mini" id="pane-map">
-          <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+          <svg id="map" preserveAspectRatio="xMidYMid meet"><g id="map-base"><image id="map-image" style="display:none;image-rendering:pixelated"/></g><g id="map-draw"></g></svg>
           <div class="filters" id="filters"></div>
           <div class="layer" id="layer">
             <button data-view="iso" class="on">3D</button><button data-view="plan">평면</button>
           </div>
           <div class="frame" id="frame"></div>
+          <div class="map-infos" id="map-infos"></div>
           <span class="pane-tag">지도</span>
         </div>
         <div class="kpis" id="kpis" style="z-index:5"></div>
@@ -369,7 +389,7 @@
         <div class="who" id="who-edit" hidden><label>운영자 <input id="operator"></label><label>임무 ID <input id="mission-id"></label></div>
         <div id="robot-buttons"></div>
         <div id="fleet-buttons"></div>
-        <div class="note">버튼은 C에 보내는 요청입니다 · 취소는 비상 정지가 아닙니다 · 비상 시에는 화면 위 비상 정지 버튼 · 비상 정지 중이면 승인·자동 켜기·미수령 복귀·재개는 C가 거부(<span class="mono">estop_active</span>)</div>
+        <div class="note">버튼은 임무 서버에 보내는 요청입니다 · 취소는 비상 정지가 아닙니다 · 비상 시에는 화면 위 비상 정지 버튼 · 비상 정지 중이면 승인·자동 켜기·미수령 복귀·재개는 임무 서버가 거부(<span class="mono">estop_active</span>)</div>
       </div>
     </section>
   </div>
@@ -380,7 +400,7 @@
     <h3 id="dlg-title"></h3>
     <p id="dlg-body"></p>
     <div id="dlg-extra"></div>
-    <p><span id="dlg-note">버튼은 C에 보내는 요청이며 즉시 실행되지 않습니다.</span> <b id="dlg-cancelnote">취소는 비상 정지가 아닙니다. 비상 시에는 화면 위 비상 정지 버튼.</b></p>
+    <p><span id="dlg-note">버튼은 임무 서버에 보내는 요청이며 즉시 실행되지 않습니다.</span> <b id="dlg-cancelnote">취소는 비상 정지가 아닙니다. 비상 시에는 화면 위 비상 정지 버튼.</b></p>
     <div class="row"><button id="dlg-cancel">닫기</button><button class="dk" id="dlg-ok">요청 보내기</button></div>
   </div>
 </div>
@@ -405,8 +425,8 @@ const OTHER_COLOR = '#6b7280';
 const STEPS = ['대기', '출동 준비', '이동 · 추종', '수령 대기', '복귀', '도킹 · 충전'];
 const STEP_OF = {PENDING: 0, PREPARING: 1, NAVIGATING: 2, CONFIRMING_STOP: 2, WAITING_FOR_PICKUP: 3, RETURNING: 4};
 const OFF_STEP = {
-  IDLE: '임무 없음 (C 상태)', OPERATOR_WAIT: '운영자 확인 대기 (C 상태)', CANCELING: '취소 중 (C 상태)',
-  CANCELED: '취소됨 (C 상태)', SUCCEEDED: '임무 끝남 (C 상태)', UNRECEIVED: '미수령 (C 상태)', FAILED: '실패 (C 상태)',
+  IDLE: '임무 없음 (임무 서버 상태)', OPERATOR_WAIT: '운영자 확인 대기 (임무 서버 상태)', CANCELING: '취소 중 (임무 서버 상태)',
+  CANCELED: '취소됨 (임무 서버 상태)', SUCCEEDED: '임무 끝남 (임무 서버 상태)', UNRECEIVED: '미수령 (임무 서버 상태)', FAILED: '실패 (임무 서버 상태)',
 };
 
 const INPUT_SHORT = {odom: '위치', robot_status: '상태', camera: '카메라', battery: '배터리', stop_reason: '정지 사유'};
@@ -445,7 +465,7 @@ function goalHtml(st) {
 function statusLine(inp) {
   if (!inp || inp.status === 'never') return '<span class="off-t">상태 수신 전</span>';
   const v = inp.value;
-  const restart = v.restart_wall ? ` · <b class="unk-t">A 재시작 감지 ${hms(v.restart_wall)}</b>` : '';
+  const restart = v.restart_wall ? ` · <b class="unk-t">로봇 재시작 감지 ${hms(v.restart_wall)}</b>` : '';
   const stop = v.stop_reason.code ? ` · <b class="bad-t">정지(상태) ${esc(v.stop_reason.label)}</b>` : '';
   const body = `${navHtml(v)}${goalHtml(v)}${stop}${restart}`;
   return inp.status === 'ok' ? `상태 ${body}` : `상태 <span class="old">${body}</span> <span class="bad-t">(단절, ${hms(inp.last_received)} 값)</span>`;
@@ -455,20 +475,20 @@ function positionParts(I) {
   const st = I.robot_status, o = I.odom;
   const f = (v) => `${v.x.toFixed(2)}, ${v.y.toFixed(2)} · ${deg(v.yaw)}°`;
   if (st.status !== 'never' && st.value.pose_valid) {
-    return {main: valueOf(st, (v) => f(v.pose)), note: 'map (A)'};
+    return {main: valueOf(st, (v) => f(v.pose)), note: 'map (로봇)'};
   }
   if (st.status !== 'never') {
     return {main: o.status === 'never' ? '<b class="na">odom 수신 전</b>' : valueOf(o, f),
-            note: `<b class="bad-t">위치 무효 (A)</b> · ${o.status === 'never' ? 'odom 없음' : esc(o.value.frame_id) + ' (지도 아님)'}${st.status === 'stale' ? ' · 상태 단절' : ''}`};
+            note: `<b class="bad-t">위치 무효 (로봇)</b> · ${o.status === 'never' ? 'odom 없음' : esc(o.value.frame_id) + ' (지도 아님)'}${st.status === 'stale' ? ' · 상태 단절' : ''}`};
   }
   return {main: o.status === 'never' ? '' : valueOf(o, f), note: o.status === 'never' ? '' : `${esc(o.value.frame_id)} (지도 아님)`};
 }
 // 배터리: NaN은 「A 모름」, 범위 밖은 숫자와 함께 표시. 시뮬 값인지는 알 수 없어 모의라 적지 않는다.
 function batteryText(b) {
-  if (b.unknown) return '<span class="unk-t">A 모름</span>';
+  if (b.unknown) return '<span class="unk-t">로봇 모름</span>';
   return `${esc(b.percent)}%` + (b.out_of_range ? ' <span class="bad-t">범위 밖</span>' : '');
 }
-function chargingText(b) { return b.charging ? '충전 중 (A)' : '충전 아님 (A)'; }
+function chargingText(b) { return b.charging ? '충전 중 (로봇)' : '충전 아님 (로봇)'; }
 
 // 입력 상태 알약: 글자와 기호를 함께 쓴다 (P5).
 function inputPill(inp) {
@@ -486,25 +506,25 @@ function valueOf(inp, fmt) {
 // ---- 요청 3단계 (F15) ----
 function stageCells(s, r) {
   let c = r.c_accepted === null
-    ? (r.stage === 'no_c_reply' ? '<b class="unk-t">◌ 확인 안 됨</b><em>C 무응답</em>' : '<b class="wait-t">◔ 대기</b>')
+    ? (r.stage === 'no_c_reply' ? '<b class="unk-t">◌ 확인 안 됨</b><em>임무 서버 무응답</em>' : '<b class="wait-t">◔ 대기</b>')
     : (r.c_accepted ? `<b class="ok-t">✔ 수락</b><em>${hms(r.c_wall)}</em>` : `<b class="bad-t">✖ 거부</b><em>${esc(rejectText(r))}</em>${rejectCodes(r)}`);
   // 보내지 않음·C 재시작은 C 칸에, A 단계 없음·A 수락 전 끝남은 A 칸에 따로 적는다 (작업 09 R10~R12)
   if (r.stage === 'not_sent' || r.stage === 'c_restarted') {
-    c = r.stage === 'not_sent' ? '<b class="bad-t">✖ 보내지 않음</b><em>C 연결 없음</em>' : '<b class="unk-t">◌ 결과 모름</b><em>C 재시작</em>';
+    c = r.stage === 'not_sent' ? '<b class="bad-t">✖ 보내지 않음</b><em>임무 서버 연결 없음</em>' : '<b class="unk-t">◌ 결과 모름</b><em>임무 서버 재시작</em>';
   }
-  const a = r.stage === 'c_done' ? '<b class="off-t">— A 단계 없음</b><em>C 처리로 끝남</em>'
-    : r.stage === 'a_ended_early' ? `<b class="off-t">— A 수락 전에 끝남</b><em>${esc(r.a_detail)}</em>`
+  const a = r.stage === 'c_done' ? '<b class="off-t">— 로봇 단계 없음</b><em>임무 서버 처리로 끝남</em>'
+    : r.stage === 'a_ended_early' ? `<b class="off-t">— 로봇 수락 전에 끝남</b><em>${esc(r.a_detail)}</em>`
     : r.a_ok === null
-    ? (r.stage === 'no_a_reply' ? `<b class="unk-t">◌ 확인 안 됨</b><em>${r.a_cause ? 'A 결과 없음 · ' + esc(r.a_cause) : 'A 무응답'}</em>`
+    ? (r.stage === 'no_a_reply' ? `<b class="unk-t">◌ 확인 안 됨</b><em>${r.a_cause ? '로봇 결과 없음 · ' + esc(r.a_cause) : '로봇 무응답'}</em>`
       : (r.c_accepted ? '<b class="wait-t">◔ 대기</b>' : '<b class="off-t">—</b>'))
-    : (r.a_ok ? `<b class="ok-t">✔ ${r.kind === 'cancel' ? 'A 취소 완료' : '확인'}</b><em>${hms(r.a_wall)}</em>` : `<b class="bad-t">✖ 실패</b><em>${esc(r.a_detail)}</em>`);
+    : (r.a_ok ? `<b class="ok-t">✔ ${r.kind === 'cancel' ? '로봇 취소 완료' : '확인'}</b><em>${hms(r.a_wall)}</em>` : `<b class="bad-t">✖ 실패</b><em>${esc(r.a_detail)}</em>`);
   // 현장 종료 요청 기록 근처: 지금 C 임무가 그 요청의 임무일 때만 C의 정지 확인 값을 붙인다 (작업 11 R5)
   const mvs = s.shared.mission.value;
   const stopHtml = r.kind === 'close_on_site' && r.c_accepted && mvs && mvs.mission_id === r.mission_id ? closeStopHtml(mvs) : '';
   const late = r.late.length ? ` <span class="pill p-off">늦은 응답: ${r.late.map((x) => x.toUpperCase()).join(', ')}</span>` : '';
   return `<div class="facts"><div><small>① 요청</small><b class="mono">✔ ${hms(r.sent_wall)}</b><em>${esc(r.operator)}</em></div>` +
-    `<div><small>② C 처리</small>${c}</div><div><small>③ A 확인</small>${a}</div></div>` + (late ? `<div class="why">${late}</div>` : '') +
-    (stopHtml ? `<div class="why">정지 확인 (C): ${stopHtml}</div>` : '');
+    `<div><small>② 임무 서버 처리</small>${c}</div><div><small>③ 로봇 확인</small>${a}</div></div>` + (late ? `<div class="why">${late}</div>` : '') +
+    (stopHtml ? `<div class="why">정지 확인 (임무 서버): ${stopHtml}</div>` : '');
 }
 // C 거부 사유 문구. 서버(console_state.REASON_LABELS)가 만든 stage_label에서 「거부: 」 뒤를 쓴다.
 function rejectText(r) {
@@ -523,16 +543,16 @@ function rejectCodes(r) {
 }
 function stagePill(r) {
   if (r.stage === 'no_c_reply' || r.stage === 'no_a_reply') return '<span class="pill p-unk">◌ 확인 안 됨 · 완료 아님</span>';
-  if (r.stage === 'not_sent') return '<span class="pill p-bad">✖ 보내지 않음 (C 연결 없음)</span>';
-  if (r.stage === 'c_restarted') return '<span class="pill p-unk">◌ C 재시작으로 결과 모름</span>';
-  if (r.stage === 'c_done') return '<span class="pill p-ok">✔ C 처리 완료 · A 단계 없음</span>';
-  if (r.stage === 'a_ended_early') return '<span class="pill p-off">— A 수락 전에 끝남 (실패 아님)</span>';
-  if (r.stage === 'a_confirmed' && r.kind === 'cancel') return '<span class="pill p-ok">✔ A 취소 완료 · 정지 확인 아님</span>';
-  if (r.stage === 'a_confirmed') return '<span class="pill p-ok">✔ 완료 (A 확인)</span>';
+  if (r.stage === 'not_sent') return '<span class="pill p-bad">✖ 보내지 않음 (임무 서버 연결 없음)</span>';
+  if (r.stage === 'c_restarted') return '<span class="pill p-unk">◌ 임무 서버 재시작으로 결과 모름</span>';
+  if (r.stage === 'c_done') return '<span class="pill p-ok">✔ 임무 서버 처리 완료 · 로봇 단계 없음</span>';
+  if (r.stage === 'a_ended_early') return '<span class="pill p-off">— 로봇 수락 전에 끝남 (실패 아님)</span>';
+  if (r.stage === 'a_confirmed' && r.kind === 'cancel') return '<span class="pill p-ok">✔ 로봇 취소 완료 · 정지 확인 아님</span>';
+  if (r.stage === 'a_confirmed') return '<span class="pill p-ok">✔ 완료 (로봇 확인)</span>';
   if (r.stage === 'a_failed') return '<span class="pill p-bad">✖ 실패</span>';
   if (r.stage === 'c_rejected') return '<span class="pill p-bad">✖ 거부</span>';
-  if (r.stage === 'c_accepted') return '<span class="pill p-wait">◔ A 확인 대기</span>';
-  return '<span class="pill p-wait">◔ C 응답 대기</span>';
+  if (r.stage === 'c_accepted') return '<span class="pill p-wait">◔ 로봇 확인 대기</span>';
+  return '<span class="pill p-wait">◔ 임무 서버 응답 대기</span>';
 }
 function requestCard(s, r, extra = '') {
   return `<div class="nd click" data-robot="${esc(r.robot_id ?? '')}"><div class="who">${stagePill(r)}<b>${badge(s, r.robot_id)} ${esc(r.kind_label)}</b>` +
@@ -547,32 +567,32 @@ function attentionCard(s, it) {
     const cand = it.candidates && it.candidates.length ? it.candidates.map((c) => badge(s, c)).join(' ') : '<span class="off-t">제공 안 됨</span>';
     const mock = it.source === 'mock' ? '<span class="pill p-mock">모의</span>' : '';
     const sel = ui.selected;
-    return `<div class="nd hot"><div class="who"><span class="pill p-acc">C 출동 보류</span><b>운영자 승인 필요</b>${mock}<span class="due mono">⏱ ${ago}</span></div>` +
+    return `<div class="nd hot"><div class="who"><span class="pill p-acc">임무 서버 출동 보류</span><b>운영자 승인 필요</b>${mock}<span class="due mono">⏱ ${ago}</span></div>` +
       `<h3>${esc(it.target_key)} ${esc(it.ppe)} → 출동 승인</h3>` +
       `<div class="facts"><div><small>승인 대기 ID</small><b class="mono">${esc(it.hold_id || '제공 안 됨')}</b></div>` +
-      `<div><small>배정 후보</small><b>${cand}</b><em>C 값만 표시</em></div>` +
+      `<div><small>배정 후보</small><b>${cand}</b><em>임무 서버 값만 표시</em></div>` +
       `<div><small>보류 사유</small><b>${esc(it.reason_text || reasonText(it.reason))}</b></div></div>` +
-      `<div class="why">ⓘ 이 승인 대기 항목(${esc(it.hold_id || '?')})을 승인 요청합니다. 배정은 C가 정하며 거부될 수 있습니다.</div>` +
-      `<div class="acts"><button class="go" data-ask="approve" data-robot="" data-hold="${esc(it.hold_id ?? '')}">✓ 출동 승인 요청 (배정은 C)</button></div></div>`;
+      `<div class="why">ⓘ 이 승인 대기 항목(${esc(it.hold_id || '?')})을 승인 요청합니다. 배정은 임무 서버가 정하며 거부될 수 있습니다.</div>` +
+      `<div class="acts"><button class="go" data-ask="approve" data-robot="" data-hold="${esc(it.hold_id ?? '')}">✓ 출동 승인 요청 (배정은 임무 서버)</button></div></div>`;
   }
   if (it.kind === 'mission_recovering') {
     // C state.recovering이 참일 때만 서버가 만든다. reason은 C 값 그대로 (작업 10 R6)
-    const who = it.robot_id ? badge(s, it.robot_id) : '<span class="rb all">C 임무</span>';
-    const old = it.stale ? ' <span class="bad-t">(C 연결 단절, 마지막 값)</span>' : '';
+    const who = it.robot_id ? badge(s, it.robot_id) : '<span class="rb all">임무 서버</span>';
+    const old = it.stale ? ' <span class="bad-t">(임무 서버 연결 단절, 마지막 값)</span>' : '';
     return `<div class="nd hot${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">복구 잠금</span><b>${who} 운영자 복구 필요</b>` +
       `<span class="due mono">${esc(it.phase || '')}</span></div><h3>${esc(it.mission_id || '임무 ID 없음')}${old}</h3>` +
-      `<div class="facts"><div><small>C 사유</small><b>${esc(reasonText(it.reason) || '제공 안 됨')}</b></div>` +
+      `<div class="facts"><div><small>임무 서버 사유</small><b>${esc(reasonText(it.reason) || '제공 안 됨')}</b></div>` +
       `<div><small>배정 로봇</small><b>${it.robot_id ? badge(s, it.robot_id) : '<span class="off-t">제공 안 됨</span>'}</b></div></div>` +
-      `<div class="why">ⓘ 로봇 카드에서 「복구 잠금 해제」(정지 근거 필요) 또는 「현장 종료」를 요청합니다. 판단은 C가 합니다.</div></div>`;
+      `<div class="why">ⓘ 로봇 카드에서 「복구 잠금 해제」(정지 근거 필요) 또는 「현장 종료」를 요청합니다. 판단은 임무 서버가 합니다.</div></div>`;
   }
   if (it.kind === 'request_unconfirmed' || it.kind === 'request_waiting_a') {
     const r = s.requests.find((q) => q.request_id === it.request_id);
     if (!r) return '';
     const why = it.kind === 'request_unconfirmed'
-      ? `<div class="why">⚠ 완료 아님 — 실제로 반영됐는지 C 상태로 확인하세요.</div>` +
+      ? `<div class="why">⚠ 완료 아님 — 실제로 반영됐는지 임무 서버 상태로 확인하세요.</div>` +
         (r.kind === 'approve' ? '<div class="why">승인은 지금 화면의 승인 대기 항목으로 새로 요청하세요.</div>'
           : `<div class="acts"><button class="go soft" data-ask="${esc(r.kind)}" data-robot="${esc(r.robot_id ?? '')}" data-mission="${esc(r.mission_id)}">다시 요청</button></div>`)
-      : `<div class="why">C 수락 ${hms(r.c_wall)} · A 확인 대기 ${ago} / ${secs(s.reply_timeouts.a)}${r.kind === 'cancel' ? ' · <b>비상 정지 아님</b>' : ''}</div>`;
+      : `<div class="why">임무 서버 수락 ${hms(r.c_wall)} · 로봇 확인 대기 ${ago} / ${secs(s.reply_timeouts.a)}${r.kind === 'cancel' ? ' · <b>비상 정지 아님</b>' : ''}</div>`;
     return requestCard(s, r, why);
   }
   if (it.kind === 'input_stale') {
@@ -600,24 +620,24 @@ function renderLeft(s) {
       `<button data-seg="${k}" class="${ui.attFilter === k ? 'on' : ''}">${l} ${segs[k]}</button>`).join('');
     const shown = att.filter((it) => ui.attFilter === 'all' || ATT_GROUP[it.kind] === ui.attFilter);
     $('left-list').innerHTML = shown.map((it) => attentionCard(s, it)).join('') || '<div class="empty">확인할 일이 없습니다.</div>';
-    $('left-desc').textContent = 'C가 운영자 결정을 기다리거나(승인·복구 잠금), 완료가 확인되지 않았거나, 입력이 끊긴 일입니다. 원인이 풀리면 사라집니다.';
+    $('left-desc').textContent = '임무 서버가 운영자 결정을 기다리거나(승인·복구 잠금), 완료가 확인되지 않았거나, 입력이 끊긴 일입니다. 원인이 풀리면 사라집니다.';
   } else if (ui.leftTab === 'history') {
     $('att-seg').innerHTML = '';
     const estopLog = s.estop && s.estop.log.length
-      ? '<div class="nd"><div class="who"><b>비상 정지 기록 (A 직접, C 거치지 않음)</b></div>' + s.estop.log.map((l) =>
+      ? '<div class="nd"><div class="who"><b>비상 정지 기록 (로봇에 직접, 임무 서버를 거치지 않음)</b></div>' + s.estop.log.map((l) =>
         `<div class="why">${esc(l.label)} · ${esc(l.operator)} · ${hms(l.wall)}${l.latency_ms == null ? '' : ` · 수신→publish ${l.latency_ms} ms`}</div>`).join('') + '</div>' : '';
     $('left-list').innerHTML = estopLog + (s.requests.map((r) => requestCard(s, r)).join('') || '<div class="empty">요청 없음</div>');
-    $('left-desc').textContent = '모든 로봇의 요청입니다 (최신순). 요청 → C 처리 → A 확인. 비상 정지는 C 요청이 아니라 따로 적습니다.';
+    $('left-desc').textContent = '모든 로봇의 요청입니다 (최신순). 요청 → 임무 서버 처리 → 로봇 확인. 비상 정지는 임무 서버 요청이 아니라 따로 적습니다.';
   } else {
     $('att-seg').innerHTML = '';
     const ob = s.shared.observations;
-    $('left-desc').innerHTML = 'B 관측 (공통 입력) ' + inputPill(ob) + ' · 배정 로봇은 C 값이 없어 표시하지 않습니다.';
+    $('left-desc').innerHTML = '인식 결과 (공통 입력) ' + inputPill(ob) + ' · 배정 로봇은 임무 서버 값이 없어 표시하지 않습니다.';
     if (ob.status === 'never') { $('left-list').innerHTML = '<div class="empty">수신 전</div>'; return; }
     const v = ob.value;
     const rows = v.observations.length === 0
       ? `<tr><td colspan="5" class="off-t">${v.source_status === 'CAMERA_OK' ? '정상 영상, 대상 미검출' : '영상 입력 이상: 관측 없음'}</td></tr>`
       : v.observations.map((o) => `<tr><td class="mono">${o.track_id}</td><td>${esc(o.track_state)}</td>` +
-        `<td><b>${esc(o.helmet_confirmed)}</b><br><span class="off-t">${esc(o.helmet)} ${o.confidence}</span></td>` +
+        `<td><b style="color:${helmetColor(o.helmet_confirmed)}">${esc(helmetText(o.helmet_confirmed))}</b><br><span class="off-t">${esc(helmetText(o.helmet))} ${o.confidence}</span></td>` +
         `<td class="mono">${o.position_valid ? o.position.join(', ') : '<span class="off-t">위치 무효</span>'}</td><td class="off-t">${esc(o.helmet_reason)}</td></tr>`).join('');
     $('left-list').innerHTML = `<div class="${ob.status === 'ok' ? '' : 'old'}"><div class="why">source ${esc(v.source_status)} · ${esc(v.camera_id)} · frame ${esc(v.frame_id)}</div>` +
       `<table class="obs"><tr><th>track</th><th>추적</th><th>안전모(확정)</th><th>위치</th><th>사유</th></tr>${rows}</table></div>`;
@@ -647,7 +667,7 @@ function renderFleet(s) {
     }).join('');
     const age = I.odom.age_s == null ? '—' : secs(I.odom.age_s);
     const lock = recoveringFor(s, rid);
-    const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(reasonText(lock.reason) || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (C 임무, 배정 로봇 제공 안 됨)'}` : '';
+    const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(reasonText(lock.reason) || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (임무 서버, 배정 로봇 제공 안 됨)'}` : '';
     return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
       `${badge(s, rid)}<span class="nm">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
       `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lockLine}${lastSeen}</span>` +
@@ -729,6 +749,18 @@ function showFrame(blob) {
   while (camState.shown.length && performance.now() - camState.shown[0] > CAM_FPS_WINDOW_MS) camState.shown.shift();
 }
 
+// ---- 안전모 판정 문구 (작업 16): 지도 표식과 B 관측 표가 같은 표를 쓴다 ----
+// /api/state 값(helmet·helmet_confirmed)은 영문 코드 그대로 두고 화면에서만 바꾼다.
+const HELMET_TEXT = {WORN: '착용', NOT_WORN: '미착용', UNKNOWN: '알 수 없음'};
+// 표에 없는 값은 받은 그대로 (추정·변환 금지)
+function helmetText(v) {
+  return typeof v === 'string' && Object.prototype.hasOwnProperty.call(HELMET_TEXT, v) ? HELMET_TEXT[v] : String(v ?? '');
+}
+// 지도 표식과 같은 색: 미착용 빨강, 착용 초록, 그 밖(알 수 없음 포함) 회색
+function helmetColor(v) {
+  return v === 'NOT_WORN' ? '#dc2626' : v === 'WORN' ? '#16a34a' : '#9ca3af';
+}
+
 // ---- C 사유 코드 문구 (작업 14 R2) ----
 // 서버가 준 표(state.reason_labels = console_state.REASON_LABELS)로 바꾼다. 표에 없으면 코드 그대로,
 // 「estop_active phase=…」처럼 값이 붙으면 앞 단어 문구 + 원문을 괄호로 보인다 (서버 reason_label과 같은 규칙).
@@ -744,14 +776,73 @@ function cEstopView(v) {
   const e = v && v.estop;
   if (e === 'active') return {text: '켜짐', cls: 'bad-t'};
   if (e === 'released') return {text: '풀림', cls: ''};
-  if (e === 'unknown') return {text: '모름 (C가 A 상태를 모름)', cls: 'bad-t'};
+  if (e === 'unknown') return {text: '모름 (임무 서버가 로봇 상태를 모름)', cls: 'bad-t'};
   return {text: '제공 안 됨', cls: 'off-t'};
 }
 // 운영자 대기 사유가 estop_return이면 재개 창에 붙이는 안내 (작업 14 R5). 아니면 빈 문자열
 function resumeEstopNote(v) {
   const r = v && typeof v.reason === 'string' ? v.reason.split(' ')[0] : '';
   return r === 'estop_return'
-    ? '<p><b>비상 정지를 해제한 뒤 재개하세요.</b> C가 새 복귀 목표를 보냅니다 (해제·A 준비·해제 뒤 정지 근거가 필요하면 C가 거부).</p>' : '';
+    ? '<p><b>비상 정지를 해제한 뒤 재개하세요.</b> 임무 서버가 새 복귀 목표를 보냅니다 (해제·로봇 준비·해제 뒤 정지 근거가 필요하면 임무 서버가 거부).</p>' : '';
+}
+
+// 지도가 클 때 오른쪽 위 작은 카메라 창이 꼬리표를 가리면 그 꼬리표를 창 왼쪽으로 옮긴다 (작업 17 r1 D1)
+function avoidMiniWindow() {
+  const mini = document.querySelector('#pane-cam.mini');
+  const svg = $('map');
+  const ctm = svg.getScreenCTM && svg.getScreenCTM();
+  if (!mini || !ctm || !ctm.a) return;
+  const r = mini.getBoundingClientRect();
+  const pane = $('pane-map').getBoundingClientRect();
+  svg.querySelectorAll('#map-draw g.tag').forEach((g) => {
+    const b = g.getBoundingClientRect();
+    if (b.right <= r.left || b.left >= r.right || b.bottom <= r.top || b.top >= r.bottom + 4) return;
+    const dx = (b.right - (r.left - 8)) / ctm.a;
+    if (b.left - dx * ctm.a < pane.left + 2) return;       // 왼쪽으로 옮겨도 칸 밖이면 그대로
+    const m = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(g.getAttribute('transform'));
+    if (m) g.setAttribute('transform', `translate(${(parseFloat(m[1]) - dx).toFixed(1)} ${m[2]})`);
+  });
+}
+
+// ---- 실제 지도 (작업 17) ----
+// 지도 기준 로봇: /robot/status의 pose_valid=true인 pose만 그린다. 위치 무효·프레임 다름·상태 없음은
+// 그리지 않고 이유를 noPose에 남긴다. odom 값은 쓰지 않는다 (M4).
+function mapRobots(s, frameId, noPose) {
+  const out = [];
+  for (const rid of s.robot_order) {
+    const st = s.robots[rid].inputs.robot_status;
+    const name = s.robots[rid].name;
+    if (st.status === 'never') { noPose.push(`${name} 위치 수신 전 (지도 위 표시 안 함)`); continue; }
+    const v = st.value;
+    if (!v.pose_valid) { noPose.push(`${name} 위치 무효 (지도 위 표시 안 함)`); continue; }
+    if (v.pose.frame_id !== frameId) { noPose.push(`${name} 위치 프레임(${v.pose.frame_id})이 지도(${frameId})와 달라 표시 안 함`); continue; }
+    out.push({rid, x: v.pose.x, y: v.pose.y, yaw: v.pose.yaw, speed: null, stale: st.status === 'stale', last: st.last_received, frame_id: v.pose.frame_id});
+  }
+  return out;
+}
+// 지도 네 모서리의 월드 좌표 (원점 yaw 반영, 왼쪽 아래부터 반시계)
+function mapCorners(m) {
+  const w = m.width * m.resolution, h = m.height * m.resolution;
+  const c = Math.cos(m.origin.yaw), sn = Math.sin(m.origin.yaw);
+  return [[0, 0], [w, 0], [w, h], [0, h]].map(([a, b]) => [m.origin.x + a * c - b * sn, m.origin.y + a * sn + b * c]);
+}
+// 그림 픽셀(왼쪽 위가 (0,0), 아래로 갈수록 작은 y) → 화면 변환 행렬 matrix(a b c d e f). P는 월드→화면(선형)
+function mapImageMatrix(m, P) {
+  const r = m.resolution, c = Math.cos(m.origin.yaw), sn = Math.sin(m.origin.yaw);
+  const world = (px, py) => {
+    const a = px * r, b = (m.height - py) * r;
+    return [m.origin.x + a * c - b * sn, m.origin.y + a * sn + b * c];
+  };
+  const p00 = P(...world(0, 0)), p10 = P(...world(1, 0)), p01 = P(...world(0, 1));
+  return [p10[0] - p00[0], p10[1] - p00[1], p01[0] - p00[0], p01[1] - p00[1], p00[0], p00[1]];
+}
+// 입력 연결 표의 「지도」 칸: 래치 토픽이라 단절이 아니라 받은 사실·크기·시각을 보인다 (M2·M7)
+function mapPill(v) {
+  if (v.status === 'never') return '<span class="pill p-off">— 수신 전</span>';
+  const m = v.value;
+  if (!m.valid) return `<span class="pill p-bad" title="${esc(m.error)}">⚠ 받았으나 그릴 수 없음</span>`;
+  const gone = m.publishers === 0 ? ' <span class="pill p-off">발행자 없음</span>' : '';
+  return `<span class="pill p-ok" title="${esc(m.frame_id)} · ${m.width}×${m.height} · ${m.resolution} m/칸 · 수신 ${hms(v.last_received)} · 래치 토픽(다시 안 올 수 있어 단절로 보지 않음)">● ${hms(v.last_received)} 수신</span>${gone}`;
 }
 
 // ---- 지도 (F11): 받은 값만 그린다 ----
@@ -776,15 +867,22 @@ function goalText(goal) {
 function closeStopHtml(v) {
   if (!v || v.close_stop_checked === null || v.close_stop_checked === undefined) return '';
   const c = v.close_stop_checked;
-  if (c === true) return 'C가 odom으로 정지 확인 (잠정, A 정지 보고 아님)';
-  if (c === false) return '<b class="bad-t">운영자 확인만으로 닫음 (C 정지 확인 없음)</b>';
+  if (c === true) return '임무 서버가 odom으로 정지 확인 (잠정, 로봇 정지 보고 아님)';
+  if (c === false) return '<b class="bad-t">운영자 확인만으로 닫음 (임무 서버 정지 확인 없음)</b>';
   return esc(typeof c === 'string' ? c : JSON.stringify(c));
 }
 function renderMap(s) {
   const iso = ui.mapView === 'iso';
   document.querySelectorAll('#layer button').forEach((b) => b.classList.toggle('on', b.dataset.view === ui.mapView));
-  const robots = s.robot_order.map((rid) => ({rid, inp: s.robots[rid].inputs.odom})).filter((r) => r.inp.status !== 'never');
-  const frame = robots.length ? robots[0].inp.value.frame_id : null;
+  // 지도를 받았으면(그릴 수 있으면) map 기준: 로봇은 /robot/status의 pose(pose_valid)만 쓴다. odom 값은 섞지 않는다 (작업 17 M4)
+  const mapIn = s.shared.map;
+  const mm = mapIn.status !== 'never' && mapIn.value && mapIn.value.valid ? mapIn.value : null;
+  const mapBad = mapIn.status !== 'never' && mapIn.value && !mapIn.value.valid ? mapIn.value : null;
+  const noPose = [];
+  const robots = mm ? mapRobots(s, mm.frame_id, noPose) : s.robot_order.map((rid) => ({inp: s.robots[rid].inputs.odom, rid}))
+    .filter((r) => r.inp.status !== 'never').map(({rid, inp}) => ({rid, x: inp.value.x, y: inp.value.y, yaw: inp.value.yaw, speed: inp.value.v,
+      stale: inp.status === 'stale', last: inp.last_received, frame_id: inp.value.frame_id}));
+  const frame = mm ? mm.frame_id : (robots.length ? robots[0].frame_id : null);
   const ob = s.shared.observations;
   const allObs = ob.status === 'never' ? [] : ob.value.observations.filter((o) => o.position_valid);
   // 프레임이 다른 대상은 같은 좌표처럼 겹쳐 그리지 않는다.
@@ -802,36 +900,67 @@ function renderMap(s) {
   const notWorn = allObs.filter((o) => o.helmet_confirmed === 'NOT_WORN').length;
   const lostRobots = s.robot_order.filter((rid) => robotLost(s, rid)).length;
   const layers = [['all', '전체', null], ['robots', '로봇', robots.length], ['targets', '대상', obs.length]];
-  $('filters').innerHTML = layers.map(([k, l, n]) => `<button data-layer="${k}" class="${ui.mapLayer === k ? 'on' : ''}">${l}${n == null ? '' : ' <b>' + n + '</b>'}</button>`).join('') +
-    `<span class="info">⨯ 단절 로봇 <b>${lostRobots}</b></span>` +
+  const infoSpans = `<span class="info">⨯ 단절 로봇 <b>${lostRobots}</b></span>` +
     `<span class="info">▲ 미착용(확정) <b>${ob.status === 'never' ? '수신 전' : notWorn}</b></span>`;
-  const mapIn = s.shared.map;
-  $('frame').innerHTML = (mapIn.status === 'ok' ? '지도 수신됨 (표시 미구현) · ' : '<b>odom 기준 — 지도 아님</b> · ') +
+  $('filters').innerHTML = layers.map(([k, l, n]) => `<button data-layer="${k}" class="${ui.mapLayer === k ? 'on' : ''}">${l}${n == null ? '' : ' <b>' + n + '</b>'}</button>`).join('') +
+    infoSpans;
+  // 좁은 화면의 큰 지도에서는 같은 요약을 지도 아래 오른쪽에 보인다 (CSS가 둘 중 하나만 보이게 함)
+  $('map-infos').innerHTML = infoSpans;
+  $('frame').innerHTML = (mm ? `<b>지도 기준</b> ${mm.width}×${mm.height} · ${mm.resolution} m/칸${mm.publishers === 0 ? ' · <span class="bad-t">지도 발행자 없음(마지막 지도)</span>' : ''} · `
+    : mapBad ? `<span class="bad-t">지도 ${esc(mapBad.seq)}번을 그리지 못함: ${esc(mapBad.error)}</span> · <b>odom 기준 — 지도 아님</b> · `
+      : '<b>odom 기준 — 지도 아님</b> · ') +
     `프레임 <b class="mono">${esc(baseFrame || '수신 전')}</b>` +
+    (noPose.length ? ` · <span class="bad-t">${noPose.map((n) => esc(n)).join(' · ')}</span>` : '') +
     (hiddenObs ? ` · <span class="bad-t">대상 ${hiddenObs}개는 프레임(${esc(obsFrame)})이 달라 그리지 않음</span>` : '') +
     (hiddenGoal ? ` · <span class="bad-t">${esc(goalHiddenNote(goalRaw, baseFrame))}</span>` : '');
+  $('frame').title = $('frame').textContent;   // 줄이 말줄임되어도 전체 문구는 title로 본다
 
   // 좌표 범위: 받은 점 + 여백 1 m, 최소 6 × 4 m. 격자는 1 m.
-  const pts = robots.map((r) => [r.inp.value.x, r.inp.value.y]).concat(obs.map((o) => o.position)).concat(goal ? [[goal.x, goal.y]] : []);
-  let x0 = Math.min(0, ...pts.map((p) => p[0])) - 1, x1 = Math.max(0, ...pts.map((p) => p[0])) + 1;
-  let y0 = Math.min(0, ...pts.map((p) => p[1])) - 1, y1 = Math.max(0, ...pts.map((p) => p[1])) + 1;
-  if (x1 - x0 < 6) { const c = (x0 + x1) / 2; x0 = c - 3; x1 = c + 3; }
-  if (y1 - y0 < 4) { const c = (y0 + y1) / 2; y0 = c - 2; y1 = c + 2; }
-  x0 = Math.floor(x0); x1 = Math.ceil(x1); y0 = Math.floor(y0); y1 = Math.ceil(y1);
+  const pts = robots.map((r) => [r.x, r.y]).concat(obs.map((o) => o.position)).concat(goal ? [[goal.x, goal.y]] : []);
+  // 지도가 있으면 지도 네 모서리(원점 yaw 반영)가 범위다. 지도 밖 점이 있으면 그만큼 넓힌다
+  const mcorners = mm ? mapCorners(mm) : null;
+  let x0, x1, y0, y1;
+  if (mm) {
+    const all = mcorners.concat(pts);
+    x0 = Math.min(...all.map((p) => p[0])); x1 = Math.max(...all.map((p) => p[0]));
+    y0 = Math.min(...all.map((p) => p[1])); y1 = Math.max(...all.map((p) => p[1]));
+  } else {
+    x0 = Math.min(0, ...pts.map((p) => p[0])) - 1; x1 = Math.max(0, ...pts.map((p) => p[0])) + 1;
+    y0 = Math.min(0, ...pts.map((p) => p[1])) - 1; y1 = Math.max(0, ...pts.map((p) => p[1])) + 1;
+    if (x1 - x0 < 6) { const c = (x0 + x1) / 2; x0 = c - 3; x1 = c + 3; }
+    if (y1 - y0 < 4) { const c = (y0 + y1) / 2; y0 = c - 2; y1 = c + 2; }
+    x0 = Math.floor(x0); x1 = Math.ceil(x1); y0 = Math.floor(y0); y1 = Math.ceil(y1);
+  }
   const S = 60, C30 = Math.cos(Math.PI / 6);
   // 평면: 위쪽이 +x가 되지 않게 지도 관례(x 오른쪽, y 위쪽)로 그린다.
   const P = iso ? (x, y, z = 0) => [(x - y) * C30 * S, (x + y) * 0.5 * S - z * S] : (x, y) => [x * S, -y * S];
-  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => P(x, y));
+  const corners = (mm ? mcorners : [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]).map(([x, y]) => P(x, y));
   const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
-  const pad = 90;
-  const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad - 40, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...ys) - Math.min(...ys) + 2 * pad + 120];
+  // 지도가 있으면 지도에 바짝 맞춘다 (꼬리표가 지도 위쪽으로 나가므로 위쪽만 여유를 더 둔다)
+  // (지도 칸은 아래쪽 KPI 줄을 뺀 영역에만 그려지므로 아래 여유는 작게, 위쪽은 필터·프레임 줄 몫을 둔다)
+  // 3D는 왼쪽 위 필터 줄이 마름모 바깥 빈 모서리에 걸쳐 위쪽 여유를 줄인다. 평면은 지도 위쪽이 필터 줄 아래에 오도록 둔다
+  const narrow = window.innerWidth <= 1600;   // 좁은 화면은 프레임 줄이 지도 아래쪽에 있다
+  const pad = mm ? 24 : 90, topExtra = mm ? (iso ? 60 : narrow ? 80 : 100) : 40, extraH = mm ? topExtra + (narrow ? 70 : 30) : 120;
+  const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad - topExtra, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...ys) - Math.min(...ys) + 2 * pad + extraH];
   const svg = $('map');
   svg.setAttribute('viewBox', vb.map((v) => v.toFixed(0)).join(' '));
+  // 지도 그림은 번호가 바뀔 때만 다시 받는다. 위치 변환만 매번 갱신한다 (작업 17 M3·M7)
+  const mimg = $('map-image');
+  if (mm) {
+    const m = mapImageMatrix(mm, P);
+    if (mimg.dataset.seq !== String(mm.seq)) { mimg.setAttribute('href', `/api/map.png?seq=${mm.seq}`); mimg.dataset.seq = String(mm.seq); }
+    mimg.setAttribute('width', mm.width); mimg.setAttribute('height', mm.height);
+    mimg.setAttribute('transform', `matrix(${m.map((v) => v.toFixed(5)).join(' ')})`);
+    mimg.style.display = '';
+  } else {
+    mimg.style.display = 'none';
+  }
   const pp = (arr) => arr.map((p) => P(...p).map((v) => v.toFixed(1)).join(',')).join(' ');
   const out = [];
-  out.push(`<polygon points="${pp([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])}" fill="#fbfbfa" stroke="#d9d9d4"/>`);
-  for (let x = x0 + 1; x < x1; x++) { const a = P(x, y0), b = P(x, y1); out.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${x === 0 ? '#c9c9c2' : '#ecece8'}"/>`); }
-  for (let y = y0 + 1; y < y1; y++) { const a = P(x0, y), b = P(x1, y); out.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${y === 0 ? '#c9c9c2' : '#ecece8'}"/>`); }
+  if (mm) out.push(`<polygon points="${pp(mcorners)}" fill="none" stroke="#9ca3af" stroke-width="1.5"/>`);
+  else out.push(`<polygon points="${pp([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])}" fill="#fbfbfa" stroke="#d9d9d4"/>`);
+  if (!mm) for (let x = x0 + 1; x < x1; x++) { const a = P(x, y0), b = P(x, y1); out.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${x === 0 ? '#c9c9c2' : '#ecece8'}"/>`); }
+  if (!mm) for (let y = y0 + 1; y < y1; y++) { const a = P(x0, y), b = P(x1, y); out.push(`<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${y === 0 ? '#c9c9c2' : '#ecece8'}"/>`); }
   { const o = P(0, 0), ax = P(1, 0), ay = P(0, 1);
     out.push(`<line x1="${o[0]}" y1="${o[1]}" x2="${ax[0]}" y2="${ax[1]}" stroke="#9ca3af" stroke-width="2"/><text x="${ax[0] + 4}" y="${ax[1] + 4}" font-size="12" fill="#9ca3af">x</text>`);
     out.push(`<line x1="${o[0]}" y1="${o[1]}" x2="${ay[0]}" y2="${ay[1]}" stroke="#9ca3af" stroke-width="2"/><text x="${ay[0] + 4}" y="${ay[1] + 4}" font-size="12" fill="#9ca3af">y</text>`); }
@@ -841,7 +970,7 @@ function renderMap(s) {
     const [px, py] = P(x, y, z);
     const bw = Math.max(24, label.length * 8 + 10);
     const w = bw + 10 + (text.length + (sub ? sub.length + 1 : 0)) * 7.6 + 8;
-    return `<g transform="translate(${(px - 10).toFixed(1)} ${(py - 62).toFixed(1)})">` +
+    return `<g class="tag" transform="translate(${(px - 10).toFixed(1)} ${(py - 62).toFixed(1)})">` +
       `<line x1="10" y1="26" x2="10" y2="50" stroke="#9ca3af" stroke-dasharray="2 3"/>` +
       `<rect width="${w.toFixed(0)}" height="26" rx="6" fill="#fff" stroke="${dashed ? '#9ca3af' : '#e2e2dd'}" ${dashed ? 'stroke-dasharray="4 3"' : ''}/>` +
       `<rect width="${bw}" height="26" rx="6" fill="${dashed ? '#fff' : color}" ${dashed ? 'stroke="#9ca3af" stroke-dasharray="3 2"' : ''}/>` +
@@ -855,11 +984,11 @@ function renderMap(s) {
       const [x, y] = o.position;
       const [px, py] = P(x, y);
       const st = o.helmet_confirmed;
-      const color = st === 'NOT_WORN' ? '#dc2626' : st === 'WORN' ? '#16a34a' : '#9ca3af';
+      const color = helmetColor(st);
       const shape = st === 'NOT_WORN' ? `<polygon points="${px},${py - 16} ${px - 9},${py} ${px + 9},${py}" fill="${color}"/>`
         : st === 'WORN' ? `<circle cx="${px}" cy="${py - 8}" r="8" fill="${color}"/>`
           : `<circle cx="${px}" cy="${py - 8}" r="7" fill="#fff" stroke="${color}" stroke-width="2"/>`;
-      const label = st === 'NOT_WORN' ? '미착용' : st === 'WORN' ? '착용' : '알 수 없음';
+      const label = HELMET_TEXT[st] || '알 수 없음';
       out.push(`<ellipse cx="${px}" cy="${py}" rx="9" ry="${iso ? 5 : 9}" fill="rgba(0,0,0,.10)"/>` + shape +
         tag(x, y, 0.25, String(o.track_id), color, label, `확정 · ${o.track_state === 'TRACKED' ? '추적' : o.track_state}`, false));
     }
@@ -869,10 +998,10 @@ function renderMap(s) {
     out.push(`<ellipse cx="${gx}" cy="${gy}" rx="16" ry="${iso ? 9 : 16}" fill="none" stroke="#f2581d" stroke-width="2.5"/>` + tag(goal.x, goal.y, -0.2, 'G', '#16181f', '목표', '', false));
   }
   if (ui.mapLayer !== 'targets') {
-    for (const {rid, inp} of robots) {
-      const v = inp.value;
+    for (const v of robots) {
+      const rid = v.rid;
       const color = robotColor(s, rid);
-      const stale = inp.status === 'stale';
+      const stale = v.stale;
       const sel = rid === ui.selected;
       const L = 0.32, Wd = 0.22;
       const c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
@@ -884,18 +1013,21 @@ function renderMap(s) {
         : `<polygon points="${pp(body)}" fill="${color}" stroke="#fff" stroke-width="1.5"/>`);
       const r = s.robots[rid];
       out.push(stale
-        ? tag(v.x, v.y, 0.3, r.name, color, '단절', `마지막 ${hms(inp.last_received)} 위치`, true)
-        : tag(v.x, v.y, 0.3, r.name, color, `${v.v.toFixed(2)} m/s`, `${v.x.toFixed(2)},${v.y.toFixed(2)} ${deg(v.yaw)}°`, false));
+        ? tag(v.x, v.y, 0.3, r.name, color, '단절', `마지막 ${hms(v.last)} 위치`, true)
+        : tag(v.x, v.y, 0.3, r.name, color, mm ? `${v.x.toFixed(2)},${v.y.toFixed(2)}` : `${v.speed.toFixed(2)} m/s`,
+          mm ? `${deg(v.yaw)}°` : `${v.x.toFixed(2)},${v.y.toFixed(2)} ${deg(v.yaw)}°`, false));
     }
   }
-  if (!robots.length && !obs.length) {
+  if (!mm && !robots.length && !obs.length) {
     const [cx, cy] = P((x0 + x1) / 2, (y0 + y1) / 2);
     out.push(`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="16" fill="#9ca3af">위치 수신 전</text>`);
   }
-  svg.innerHTML = out.join('');
+  $('map-draw').innerHTML = out.join('');
+  avoidMiniWindow();
 
   // KPI: 서버 값으로 셀 수 있는 것만 숫자 (F12, P7)
-  const odomOk = s.robot_order.filter((rid) => s.robots[rid].inputs.odom.status === 'ok').length;
+  // 지도 기준일 때는 지도 위에 그린(위치 유효·단절 아님) 로봇 수, 아니면 odom 수신 중인 로봇 수
+  const odomOk = mm ? robots.filter((r) => !r.stale).length : s.robot_order.filter((rid) => s.robots[rid].inputs.odom.status === 'ok').length;
   const unconfirmed = s.requests.filter((r) => r.stage === 'no_c_reply' || r.stage === 'no_a_reply').length;
   let staleCount = 0; const staleWho = [];
   s.robot_order.forEach((rid) => { const n = Object.values(s.robots[rid].inputs).filter((v) => v.status === 'stale').length; if (n) { staleCount += n; staleWho.push(`${s.robots[rid].name} ×${n}`); } });
@@ -910,7 +1042,7 @@ function renderMap(s) {
 // ---- 임무 단계 줄 ----
 function renderSteps(s) {
   const m = s.shared.mission;
-  if (m.status === 'never') { $('steps').innerHTML = '<span class="off-t">C 임무 수신 전</span>'; return; }
+  if (m.status === 'never') { $('steps').innerHTML = '<span class="off-t">임무 서버 수신 전</span>'; return; }
   const v = m.value;
   const idx = STEP_OF[v.state];
   const who = v.assigned_robot ? badge(s, v.assigned_robot) : '<span class="pill p-off">배정 로봇 제공 안 됨</span>';
@@ -930,9 +1062,9 @@ function linkPill(s) {
   if (!L || L.kind !== 'tcp') return '';
   const cls = L.status === 'connected' ? 'p-ok' : L.status === 'connecting' ? 'p-wait' : 'p-bad';
   const env = L.env ? ` · env ${esc(L.env)}` : '';
-  const restart = L.restart_wall ? ` <span class="pill p-unk">C 재시작 감지 ${hms(L.restart_wall)}</span>` : '';
+  const restart = L.restart_wall ? ` <span class="pill p-unk">임무 서버 재시작 감지 ${hms(L.restart_wall)}</span>` : '';
   const drops = L.dropped_lines ? ` <span class="pill p-off">버린 전문 ${L.dropped_lines}</span>` : '';
-  const err = L.c_errors && L.c_errors.length ? ` <span class="pill p-bad">C 오류 ${esc(L.c_errors[L.c_errors.length - 1].code)}</span>` : '';
+  const err = L.c_errors && L.c_errors.length ? ` <span class="pill p-bad">임무 서버 오류 ${esc(L.c_errors[L.c_errors.length - 1].code)}</span>` : '';
   return ` <span class="pill ${cls}" title="${esc(L.host)}:${L.port}">TCP ${esc(L.status_label)}${env}</span>${restart}${drops}${err}`;
 }
 
@@ -940,7 +1072,7 @@ function linkPill(s) {
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
   $('inputs-shared').innerHTML = Object.entries(s.shared).map(([k, v]) =>
-    `<div><b>${esc(v.label)}</b><span>${inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
+    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
     `${k === 'mission' ? linkPill(s) : ''}</span></div>`).join('');
   // 로봇별 입력: 열 제목 한 줄, 행은 robot_order 순서
   const rn = ['odom', 'robot_status', 'camera', 'battery', 'stop_reason'];
@@ -1002,22 +1134,22 @@ function renderDetail(s) {
   const m = s.shared.mission;
   const mv = m.value || {};
   const mine = mv.assigned_robot === rid;
-  $('trip').innerHTML = m.status === 'never' ? '<div class="row"><span><small>임무</small><br><b class="off-t">C 임무 수신 전</b></span></div>' :
-    `<div class="row ${m.status === 'ok' ? '' : 'old'}"><span><small>C 임무 ${mv.source === 'mock' ? '<span class="pill p-mock">모의</span>' : ''}</small><br><b class="mono">${esc(mv.mission_id)} · ${esc(mv.state)}</b></span>` +
+  $('trip').innerHTML = m.status === 'never' ? '<div class="row"><span><small>임무</small><br><b class="off-t">임무 서버 수신 전</b></span></div>' :
+    `<div class="row ${m.status === 'ok' ? '' : 'old'}"><span><small>임무 서버 ${mv.source === 'mock' ? '<span class="pill p-mock">모의</span>' : ''}</small><br><b class="mono">${esc(mv.mission_id)} · ${esc(mv.state)}</b></span>` +
     `<span style="text-align:right"><small>대상</small><br><b class="mono">${esc(mv.target_key)} · ${esc(mv.ppe)}</b></span></div>` +
     `<div class="row"><span><small>배정 로봇</small><br><b>${mv.assigned_robot ? badge(s, mv.assigned_robot) + (mine ? ' 이 로봇' : ' 다른 로봇') : '<span class="off-t">제공 안 됨</span>'}</b></span>` +
     `<span style="text-align:right"><small>도착 예상</small><br><b class="off-t">제공 안 됨</b></span></div>` +
-    (() => { const c = cEstopView(mv); return `<div class="row"><span><small>C 비상 정지 판단 (A 값 아님)</small><br><b class="${c.cls}">${esc(c.text)}</b></span></div>`; })() +
+    (() => { const c = cEstopView(mv); return `<div class="row"><span><small>임무 서버 비상 정지 판단 (로봇 값 아님)</small><br><b class="${c.cls}">${esc(c.text)}</b></span></div>`; })() +
     (goalText(mv.goal) ? `<div class="row"><span><small>목표</small><br><b class="mono">${esc(goalText(mv.goal))}</b></span></div>` : '') +
     (closeStopHtml(mv) ? `<div class="row"><span><small>현장 종료 정지 확인</small><br><b>${closeStopHtml(mv)}</b></span></div>` : '') +
     (mv.hold_reason ? `<div class="row"><span><small>보류 사유</small><br><b>${esc(reasonText(mv.hold_reason))}</b></span></div>` : '') +
-    (mv.recovering !== true && typeof mv.reason === 'string' && mv.reason ? `<div class="row"><span><small>C 단계 사유</small><br><b>${esc(reasonText(mv.reason))}</b></span></div>` : '') +
-    (mv.recovering === true ? `<div class="row"><span><small>복구 잠금 (C)</small><br><b class="bad-t">${esc(reasonText(mv.reason) || '사유 제공 안 됨')}</b></span>` +
+    (mv.recovering !== true && typeof mv.reason === 'string' && mv.reason ? `<div class="row"><span><small>임무 서버 단계 사유</small><br><b>${esc(reasonText(mv.reason))}</b></span></div>` : '') +
+    (mv.recovering === true ? `<div class="row"><span><small>복구 잠금 (임무 서버)</small><br><b class="bad-t">${esc(reasonText(mv.reason) || '사유 제공 안 됨')}</b></span>` +
       `<span style="text-align:right"><small>단계</small><br><b class="mono">${esc(mv.phase || '제공 안 됨')}</b></span></div>` : '');
 
   const o = I.odom;
   $('tiles').innerHTML =
-    `<div class="tile"><small>배터리</small>${I.battery.status === 'never' ? '<b class="na">수신 전</b><small>A 미제공 · 충전 미확인</small>' : `<b>${valueOf(I.battery, batteryText)}</b><small>${valueOf(I.battery, chargingText)}</small>`}</div>` +
+    `<div class="tile"><small>배터리</small>${I.battery.status === 'never' ? '<b class="na">수신 전</b><small>로봇 미제공 · 충전 미확인</small>' : `<b>${valueOf(I.battery, batteryText)}</b><small>${valueOf(I.battery, chargingText)}</small>`}</div>` +
     `<div class="tile"><small>속도</small>${o.status === 'never' ? '<b class="na">수신 전</b>' : `<b class="mono">${valueOf(o, (v) => v.v.toFixed(2) + ' m/s')}</b><small>회전 ${o.value.w.toFixed(2)} rad/s · odom ${secs(o.age_s)} 전</small>`}</div>` +
     (() => { const pp = positionParts(I); return `<div class="tile"><small>위치</small>${pp.main ? `<b class="mono" style="font-size:14px">${pp.main}</b><small>${pp.note}</small>` : '<b class="na">수신 전</b>'}</div>`; })() +
     (() => {
@@ -1031,8 +1163,8 @@ function renderDetail(s) {
   if (act) {
     ex.hidden = false;
     ex.innerHTML = act.stage === 'c_accepted'
-      ? `${esc(act.kind_label)} 요청이 C에 수락되었습니다. <b>A 확인이 와야 완료</b>입니다. ${secs(s.reply_timeouts.a)} 안에 오지 않으면 "확인 안 됨"으로 바뀝니다.${act.kind === 'cancel' ? ' 취소는 비상 정지가 아닙니다. 비상 시에는 A의 정지 수단을 쓰세요.' : ''}`
-      : `${esc(act.kind_label)} 요청을 C에 보냈습니다. C의 수락·거부를 기다리는 중이며, ${secs(s.reply_timeouts.c)} 안에 응답이 없으면 "확인 안 됨"으로 바뀝니다.`;
+      ? `${esc(act.kind_label)} 요청이 임무 서버에 수락되었습니다. <b>로봇 확인이 와야 완료</b>입니다. ${secs(s.reply_timeouts.a)} 안에 오지 않으면 "확인 안 됨"으로 바뀝니다.${act.kind === 'cancel' ? ' 취소는 비상 정지가 아닙니다. 비상 시에는 로봇의 정지 수단을 쓰세요.' : ''}`
+      : `${esc(act.kind_label)} 요청을 임무 서버에 보냈습니다. 임무 서버의 수락·거부를 기다리는 중이며, ${secs(s.reply_timeouts.c)} 안에 응답이 없으면 "확인 안 됨"으로 바뀝니다.`;
   } else {
     ex.hidden = true;
   }
@@ -1055,8 +1187,8 @@ const BUTTON_NOTES = {cancel: '비상 정지 아님', pickup: '전달 뒤'};
 function stageNote(s, q) {
   // C 수락 뒤에는 A 기한, 그 전에는 C 기한 기준 (요청 카드와 같은 계산)
   return q.stage === 'c_accepted'
-    ? `A 확인 대기 ${secs(s.server_time - q.c_wall)} / ${secs(s.reply_timeouts.a)}`
-    : `C 응답 대기 ${secs(s.server_time - q.sent_wall)} / ${secs(s.reply_timeouts.c)}`;
+    ? `로봇 확인 대기 ${secs(s.server_time - q.c_wall)} / ${secs(s.reply_timeouts.a)}`
+    : `임무 서버 응답 대기 ${secs(s.server_time - q.sent_wall)} / ${secs(s.reply_timeouts.c)}`;
 }
 // 큰 승인 버튼과 맨 위 줄이 같은 승인 대기를 보도록 한 곳에서 고른다 (J6, 06 r2)
 function currentHold(s) {
@@ -1084,12 +1216,12 @@ function renderButtons(s, rid, r) {
   if (robotKinds.includes('approve')) {
     const busy = activeRequest(s, null, 'approve');
     const note = busy ? stageNote(s, busy)
-      : hold ? `${esc(hold.target_key)} · C 승인 대기 ${hold.since ? secs(s.server_time - hold.since) : '시각 제공 안 됨'}`
-        : 'C 승인 대기 없음';
+      : hold ? `${esc(hold.target_key)} · 임무 서버 승인 대기 ${hold.since ? secs(s.server_time - hold.since) : '시각 제공 안 됨'}`
+        : '임무 서버 승인 대기 없음';
     const cls = `ab${hold ? ' big' : ''}${busy ? ' busy' : ''}`;
     // 승인은 화면에 보인 승인 대기 항목의 hold_id로 보내고 대상 로봇은 C가 배정한다 (C 14절 5, R8)
     const holdAttr = hold ? ` data-hold="${esc(hold.hold_id ?? '')}"` : '';
-    h += `<button class="${cls}" data-ask="approve" data-robot=""${holdAttr}><span>${hold ? '✓ ' : ''}출동 승인 요청 (배정은 C)${busy ? ' — 진행 중' : ''}</span><small>${note}</small></button>`;
+    h += `<button class="${cls}" data-ask="approve" data-robot=""${holdAttr}><span>${hold ? '✓ ' : ''}출동 승인 요청 (배정은 임무 서버)${busy ? ' — 진행 중' : ''}</span><small title="${esc(String(note).replace(/<[^>]*>/g, ''))}">${note}</small></button>`;
   }
   const rest = robotKinds.filter((k) => k !== 'approve');
   h += `<div class="ag">${rest.map((k) => {
@@ -1105,9 +1237,9 @@ function renderButtons(s, rid, r) {
   const busyFleet = fleet.map((k) => [k, activeRequest(s, null, k)]).filter(([, q]) => q);
   const ms = s.shared.mission;
   const am = ms.value && typeof ms.value.auto_mode === 'boolean' ? ms.value.auto_mode : null;
-  const autoPill = am === null ? '<span class="pill p-off">C 상태 제공 안 됨</span>'
+  const autoPill = am === null ? '<span class="pill p-off">임무 서버 상태 제공 안 됨</span>'
     : ms.status !== 'ok' ? `<span class="pill p-bad">${am ? '켜짐' : '꺼짐'} (단절, ${hms(ms.last_received)} 값)</span>`
-      : am ? '<span class="pill p-ok">● 켜짐 (C 상태)</span>' : '<span class="pill p-off">꺼짐 (C 상태)</span>';
+      : am ? '<span class="pill p-ok">● 켜짐 (임무 서버 상태)</span>' : '<span class="pill p-off">꺼짐 (임무 서버 상태)</span>';
   const off = s.auto_off_unrequested;
   const offNote = off ? `<div class="asub bad-t"><b>⚠ 자동 모드 꺼짐 (요청 없음)</b> ${hms(off.wall)} · 사유 ${esc(off.reasons.length ? off.reasons.map(reasonText).join(', ') : '제공 안 됨')}</div>` : '';
   // 켜져 있는데 출동하지 않는 사유 (C state.auto_hold_reasons). 코드는 문구표로 바꿔 보인다 (작업 14 R7)
@@ -1123,11 +1255,14 @@ function renderTop(s) {
   const d = new Date(s.server_time * 1000);
   $('clock').textContent = d.toLocaleDateString('ko-KR', {month: 'long', day: 'numeric', weekday: 'short'}) + ' · ' + hms(s.server_time);
   const chips = [];
-  if (s.mock && s.mock.mission_link) chips.push(`모의 · C 연결 (${esc(s.mock.mode)})`);
-  else if (s.mission_link && s.mission_link.kind === 'tcp') chips.push(`C 연결 TCP · ${esc(s.mission_link.status_label)}${s.mission_link.env ? ' · env ' + esc(s.mission_link.env) : ''}`);
+  if (s.mock && s.mock.mission_link) chips.push(`모의 · 임무 서버 연결 (${esc(s.mock.mode)})`);
+  else if (s.mission_link && s.mission_link.kind === 'tcp') chips.push(`임무 서버 연결 TCP · ${esc(s.mission_link.status_label)}${s.mission_link.env ? ' · env ' + esc(s.mission_link.env) : ''}`);
   if (s.attention.some((it) => it.source === 'mock')) chips.push('모의 · 승인 대기');
-  chips.push('지도 없음 · odom 기준');
-  $('mockchips').innerHTML = chips.map((c) => `<span class="chipm">${c}</span>`).join('');
+  const mp = s.shared.map;
+  chips.push(mp.status === 'never' ? '지도 없음 · odom 기준'
+    : mp.value && mp.value.valid ? `지도 수신됨 · ${esc(mp.value.frame_id)} 기준` : '지도 이상 · odom 기준');
+  // 좁은 화면에서는 한 줄 말줄임, 전체 문구는 title로 (작업 17 r1 D2)
+  $('mockchips').innerHTML = chips.map((c) => `<span class="chipm" title="${esc(String(c).replace(/<[^>]*>/g, ''))}">${c}</span>`).join('');
 }
 
 // ---- 가운데 영역: 카메라·지도 크게/작게 (작업 13) ----
@@ -1166,9 +1301,9 @@ document.addEventListener('keydown', (e) => {
 // ---- 비상 정지 (작업 12) ----
 // D가 보낸 것과 A 확인을 나눠 보인다. 보냈다는 것만으로 정지됐다고 쓰지 않는다 (R5·R6).
 function estopSentText(e) {
-  if (e.sending) return `D가 켬을 보내는 중 · 마지막 ${hms(e.last_on)}`;
-  if (e.last_off) return `D가 해제를 보냄 ${hms(e.last_off)}`;
-  return 'D가 보낸 것 없음';
+  if (e.sending) return `관제가 켬을 보내는 중 · 마지막 ${hms(e.last_on)}`;
+  if (e.last_off) return `관제가 해제를 보냄 ${hms(e.last_off)}`;
+  return '관제가 보낸 것 없음';
 }
 function estopAText(s, e) {
   const reasons = s.robot_order.map((rid) => {
@@ -1177,11 +1312,11 @@ function estopAText(s, e) {
     return s.robot_order.length > 1 ? `${esc(robotName(s, rid))} ${v}` : v;
   }).join(' · ');
   switch (e.confirmation) {
-    case 'confirmed': return `<span class="es-ok">A 비상 정지 확인</span> · ${reasons}`;
-    case 'waiting': return `A 확인 대기 · 지금 ${reasons}`;
-    case 'unconfirmed': return `<span class="es-bad">⚠ A 확인 안 됨</span> · 지금 ${reasons}`;
-    case 'other': return `<span class="es-bad">비상 정지 중 (D가 켠 것 아님)</span> · ${reasons}`;
-    default: return `A 정지 사유: ${reasons}`;
+    case 'confirmed': return `<span class="es-ok">로봇 비상 정지 확인</span> · ${reasons}`;
+    case 'waiting': return `로봇 확인 대기 · 지금 ${reasons}`;
+    case 'unconfirmed': return `<span class="es-bad">⚠ 로봇 확인 안 됨</span> · 지금 ${reasons}`;
+    case 'other': return `<span class="es-bad">비상 정지 중 (관제가 켠 것 아님)</span> · ${reasons}`;
+    default: return `로봇 정지 사유: ${reasons}`;
   }
 }
 function renderEstop(s) {
@@ -1189,15 +1324,15 @@ function renderEstop(s) {
   if (!e) { $('es-txt').textContent = '비상 정지 상태 제공 안 됨'; return; }
   $('estop').classList.toggle('es-alarm', e.confirmation === 'unconfirmed' || e.confirmation === 'other');
   const cv = s.shared.mission.status === 'never' ? null : s.shared.mission.value;
-  const cj = cv && ['active', 'released', 'unknown'].includes(cv.estop) ? ` · C 판단 ${cEstopView(cv).text.split(' ')[0]}` : '';
-  $('es-txt').innerHTML = `<b>${esc(estopSentText(e))}</b><br>${estopAText(s, e)}${cj}<br>C를 거치지 않고 A 안전 감시에 바로 보냄`;
+  const cj = cv && ['active', 'released', 'unknown'].includes(cv.estop) ? ` · 임무 서버 판단 ${cEstopView(cv).text.split(' ')[0]}` : '';
+  $('es-txt').innerHTML = `<b>${esc(estopSentText(e))}</b><br>${estopAText(s, e)}${cj}<br>임무 서버를 거치지 않고 로봇 안전 감시에 바로 보냄`;
 }
 async function sendEstop(on) {
   try {
     const r = await fetchJson('/api/estop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on, operator: $('operator').value})});
     if (!r.ok) alert('비상 정지 요청 실패: ' + (r.data && r.data.error ? r.data.error : `HTTP ${r.status}`));
   } catch (e) {
-    alert('비상 정지를 보냈는지 확인되지 않았습니다 (관제 서버 응답 없음). 로봇을 직접 확인하고 A의 정지 수단을 쓰세요.');
+    alert('비상 정지를 보냈는지 확인되지 않았습니다 (관제 서버 응답 없음). 로봇을 직접 확인하고 로봇의 정지 수단을 쓰세요.');
   }
   poll();
 }
@@ -1205,10 +1340,10 @@ function openEstopOffDialog() {
   ui.dialog = {kind: 'estop_off'};
   $('dlg-extra').innerHTML = '';
   $('dlg-ok').disabled = false;
-  $('dlg-title').textContent = '비상 정지 해제 (A에 직접)';
-  $('dlg-body').innerHTML = '해제해도 이전 목표로 다시 출발하지 않습니다(A C-A9). 다시 움직이려면 새 요청이 필요합니다.<br>' +
+  $('dlg-title').textContent = '비상 정지 해제 (로봇에 직접)';
+  $('dlg-body').innerHTML = '해제해도 이전 목표로 다시 출발하지 않습니다(로봇 안전 규칙). 다시 움직이려면 새 요청이 필요합니다.<br>' +
     '다른 곳(estop_key·명령줄)에서 켠 비상 정지도 이 해제로 풀릴 수 있습니다.';
-  $('dlg-note').textContent = 'C를 거치지 않고 A 안전 감시에 False를 한 번 보냅니다.';
+  $('dlg-note').textContent = '임무 서버를 거치지 않고 로봇 안전 감시에 False를 한 번 보냅니다.';
   $('dlg-cancelnote').hidden = true;
   $('dlg-ok').textContent = '비상 정지 해제';
   $('dlg').classList.add('open');
@@ -1247,15 +1382,15 @@ function closeOnSiteExtra(s) {
   const m = s.shared.mission;
   const mv = m.value || {};
   const stop = typeof mv.stop_ms === 'number' && mv.stop_ms > 0
-    ? `${hms(mv.stop_ms / 1000)} · ${esc(mv.stop_source || '출처 제공 안 됨')}` : '<span class="off-t">C 정지 근거 없음</span>';
+    ? `${hms(mv.stop_ms / 1000)} · ${esc(mv.stop_source || '출처 제공 안 됨')}` : '<span class="off-t">임무 서버 정지 근거 없음</span>';
   const lock = typeof mv.recovering === 'boolean' ? (mv.recovering ? '<b class="bad-t">잠금</b>' : '잠금 아님') : '<span class="off-t">제공 안 됨</span>';
-  const old = m.status === 'ok' ? '' : `<div><span class="bad-t">C 임무 ${m.status === 'never' ? '수신 전' : '단절 — 마지막 값'}</span><span></span></div>`;
-  return `<div class="ev">${old}<div><span>C 정지 근거</span><span>${stop}</span></div>` +
+  const old = m.status === 'ok' ? '' : `<div><span class="bad-t">임무 서버 ${m.status === 'never' ? '수신 전' : '단절 — 마지막 값'}</span><span></span></div>`;
+  return `<div class="ev">${old}<div><span>임무 서버 정지 근거</span><span>${stop}</span></div>` +
     `<div><span>복구 잠금</span><span>${lock}</span></div>` +
-    `<div><span>C 사유</span><span>${esc(reasonText(mv.reason) || '—')}</span></div></div>` +
-    `<p>C가 로봇이 움직이는 중이라고 판단하면 거부될 수 있습니다 (<span class="mono">robot_moving</span>).</p>` +
+    `<div><span>임무 서버 사유</span><span>${esc(reasonText(mv.reason) || '—')}</span></div></div>` +
+    `<p>임무 서버가 로봇이 움직이는 중이라고 판단하면 거부될 수 있습니다 (<span class="mono">robot_moving</span>).</p>` +
     `<label class="chk"><input type="checkbox" id="dlg-confirm">현장에서 로봇이 멈춘 것을 눈으로 확인함</label>` +
-    `<p style="margin-top:8px">사유 (선택, C 기록에 남음)<textarea id="dlg-reason" maxlength="512"></textarea></p>`;
+    `<p style="margin-top:8px">사유 (선택, 임무 서버 기록에 남음)<textarea id="dlg-reason" maxlength="512"></textarea></p>`;
 }
 function openDialog(kind, rid, mission, hold) {
   const s = ui.s;
@@ -1265,18 +1400,18 @@ function openDialog(kind, rid, mission, hold) {
   $('dlg-ok').disabled = false;
   // 완료 기준 문구: A 단계 여부는 서버 표(no_a_kinds)를 따른다. 표가 없으면 완료 기준을 적지 않는다
   const noA = s.no_a_kinds;
-  $('dlg-note').textContent = '버튼은 C에 보내는 요청이며 즉시 실행되지 않습니다.' +
+  $('dlg-note').textContent = '버튼은 임무 서버에 보내는 요청이며 즉시 실행되지 않습니다.' +
     (!Array.isArray(noA) ? '' : noA.includes(kind)
-      ? ' C가 받으면 끝납니다(A 단계 없음).' : ' C가 받은 뒤 A 확인이 와야 완료입니다.');
+      ? ' 임무 서버가 받으면 끝납니다(로봇 단계 없음).' : ' 임무 서버가 받은 뒤 로봇 확인이 와야 완료입니다.');
   // 비상 정지 중 C가 거부하는 종류는 버튼을 막지 않고 안내만 붙인다 (작업 14 R4)
   if (Array.isArray(s.estop_refused_kinds) && s.estop_refused_kinds.includes(kind)) {
-    $('dlg-note').textContent += ' 비상 정지 중이면 C가 거부합니다(estop_active).';
+    $('dlg-note').textContent += ' 비상 정지 중이면 임무 서버가 거부합니다(estop_active).';
   }
   if (kind === 'approve') {
     // 승인은 화면에 보인 승인 대기 항목(hold_id)을 가리킨다. 임무 ID는 보내지 않는다 (C 14절 5)
     ui.dialog = {kind, robot_id: null, mission_id: '', hold_id: hold || null};
-    $('dlg-title').textContent = '출동 승인 요청 (배정은 C)';
-    $('dlg-body').textContent = `승인 대기 ID: ${hold || '없음 — C가 거부할 수 있음'} · 운영자: ${$('operator').value || '없음'}`;
+    $('dlg-title').textContent = '출동 승인 요청 (배정은 임무 서버)';
+    $('dlg-body').textContent = `승인 대기 ID: ${hold || '없음 — 임무 서버가 거부할 수 있음'} · 운영자: ${$('operator').value || '없음'}`;
     $('dlg').classList.add('open');
     return;
   }
@@ -1284,7 +1419,7 @@ function openDialog(kind, rid, mission, hold) {
   $('dlg-title').textContent = `${robotName(s, robot)} ${label} 요청`;
   const hint = (s.request_hints || {})[kind];
   $('dlg-body').textContent = `대상: ${robot ? robotName(s, robot) + ' (' + robot + ')' : '전체'} · 임무 ID: ${ui.dialog.mission_id || '없음'} · 운영자: ${$('operator').value || '없음'}` +
-    (hint ? ` · C 수락 조건: ${hint}` : '');
+    (hint ? ` · 임무 서버 수락 조건: ${hint}` : '');
   if (kind === 'resume') $('dlg-extra').innerHTML = resumeEstopNote(s.shared.mission.value);
   if (kind === 'close_on_site') {
     // 체크를 직접 해야 보내기가 켜진다. 기본값은 거짓 (사용자 결정 12-19)

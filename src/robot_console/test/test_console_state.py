@@ -78,7 +78,7 @@ def test_no_c_reply_becomes_unconfirmed():
     assert r.stage == STAGE_REQUESTED
     t.tick(3.1)
     assert r.stage == STAGE_NO_C_REPLY
-    assert r.view()['stage_label'] == '확인 안 됨 (C 무응답)'
+    assert r.view()['stage_label'] == '확인 안 됨 (임무 서버 무응답)'
     assert not r.view()['final']
 
 
@@ -90,7 +90,7 @@ def test_no_a_reply_timer_starts_at_c_accept():
     assert r.stage == STAGE_C_ACCEPTED
     t.tick(12.1)
     assert r.stage == STAGE_NO_A_REPLY
-    assert r.view()['stage_label'] == '확인 안 됨 (A 무응답)'
+    assert r.view()['stage_label'] == '확인 안 됨 (로봇 무응답)'
 
 
 def test_late_reply_is_shown_and_marked():

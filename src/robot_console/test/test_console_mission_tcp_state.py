@@ -93,7 +93,7 @@ def test_no_a_kinds_end_at_c_and_never_time_out(kind):
     _apply(('c', r.request_id, True, '', {}), t)
     t.tick(100.0)
     assert r.stage == STAGE_C_DONE
-    assert 'A 단계 없음' in r.view()['stage_label']
+    assert '로봇 단계 없음' in r.view()['stage_label']
     assert not _apply(('a', r.request_id, True, 'x', {}), t)[0] and r.stage == STAGE_C_DONE
 
 
@@ -130,7 +130,7 @@ def test_cancel_labels():
         _apply(('c', r.request_id, True, '', {}), t)
     _apply(('a', ok.request_id, True, 'canceled', {}), t)
     _apply(('a', early.request_id, False, 'goal_ended_rejected', {}), t)
-    assert 'A 취소 완료' in ok.view()['stage_label']
+    assert '로봇 취소 완료' in ok.view()['stage_label']
     assert '정지 확인 아님' in ok.view()['stage_label']
     assert early.stage == STAGE_A_ENDED_EARLY
 
@@ -149,7 +149,7 @@ def test_shutting_down_label():
     t = RequestTracker(3.0, 10.0)
     r = t.new('cancel', 'M1', 'D', 0.0, WALL, 'r1')
     _apply(('c', r.request_id, False, 'shutting_down', {'reasons': ['shutting_down']}), t)
-    assert 'C 종료 중' in r.view()['stage_label']
+    assert '임무 서버 종료 중' in r.view()['stage_label']
 
 
 def test_late_c_reply_after_unconfirmed_is_kept_with_late_mark():
@@ -172,7 +172,7 @@ def test_not_sent_and_restarted_ignore_replies():
     for r in (a, b):
         _apply(('c', r.request_id, True, '', {}), t)
     assert a.stage == STAGE_NOT_SENT and b.stage == STAGE_C_RESTARTED
-    assert 'C 연결 없음' in a.view()['stage_label']
+    assert '임무 서버 연결 없음' in a.view()['stage_label']
     t.tick(100.0)
     assert a.stage == STAGE_NOT_SENT and b.stage == STAGE_C_RESTARTED
 
