@@ -7,6 +7,8 @@
 - 지도 좌표 = Gazebo 월드 좌표 (slam.yaml·nav.launch 의 시작 위치 약속과 같음), 모델 원점 = base_link.
 - stamp 을 odom 보다 transform_tolerance 만큼 앞당겨 냄 (AMCL·slam_toolbox 와 같은 방식). odom stamp 그대로 내면
   컨트롤러가 최신 odom 시각으로 조회할 때 "extrapolation into the future" 로 목표가 실패함 (12-21 시험 1회).
+  0.1 s 는 화면 켠 부하(약 13)에서 노드가 밀려 2 ms 모자라 복귀 ABORTED (12-21 1회) → 0.5 s.
+  map→odom 은 천천히 바뀌는 보정값이라 앞당겨도 무해.
 - 정답이 max_age 초 넘게 안 오면 마지막 map→odom 을 그대로 내고 WARN (odom 만으로 이어 감).
 - 실물에는 정답이 없으므로 쓰지 않는다. 시뮬이 실물보다 좋아 보이는 점은 시험 기록에 밝힌다.
 """
@@ -45,7 +47,7 @@ class SimTruthLocalizer(Node):
         self.model = d('model', 'raspbot').value
         topic = d('pose_topic', '/world/classroom/pose/info').value
         self.max_age = d('max_age', 1.0).value
-        self.lead = Duration(seconds=d('transform_tolerance', 0.1).value)
+        self.lead = Duration(seconds=d('transform_tolerance', 0.5).value)
         # 정답이 오기 전에는 시작 위치(기존 static TF 와 같은 값)
         self.correction = (d('start_x', 0.0).value, d('start_y', -3.2).value,
                            d('start_yaw', 1.5708).value)
