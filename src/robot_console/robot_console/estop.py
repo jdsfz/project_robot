@@ -17,7 +17,7 @@ LOG_KEEP = 50
 
 KIND_ON = 'on'
 KIND_OFF = 'off'
-KIND_LABELS = {KIND_ON: '비상 정지 켬 (A 직접)', KIND_OFF: '비상 정지 해제 (A 직접)'}
+KIND_LABELS = {KIND_ON: '비상 정지 켬 (로봇에 직접)', KIND_OFF: '비상 정지 해제 (로봇에 직접)'}
 
 # A 확인 판정
 CONF_NONE = 'none'               # D가 켠 것도, A가 비상 정지인 것도 아님

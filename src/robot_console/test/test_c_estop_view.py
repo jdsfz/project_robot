@@ -19,7 +19,7 @@ def test_new_estop_reason_labels_exist_and_differ_from_code():
         assert REASON_LABELS[code] and REASON_LABELS[code] != code
     assert '해제 뒤 재개' in REASON_LABELS['estop_return']
     assert '해제 뒤 다시 요청' in REASON_LABELS['estop_active']
-    assert 'A 상태 확인' in REASON_LABELS['estop_unknown']
+    assert '로봇 상태 확인' in REASON_LABELS['estop_unknown']
 
 
 def test_estop_codes_with_suffix_keep_original():

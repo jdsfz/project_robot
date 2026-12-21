@@ -44,7 +44,7 @@ STATUS_LABELS = {
     ST_CONNECTED: '연결됨',
     ST_DISCONNECTED: '끊김',
     ST_RECONNECTING: '다시 접속 중',
-    ST_BUSY: 'C 사용 중 (다른 연결이 있음) — 다시 접속 중',
+    ST_BUSY: '임무 서버 사용 중 (다른 연결이 있음) — 다시 접속 중',
 }
 
 # C 12-19 구현의 holds 항목 필드 (C 13절 #6). 없는 필드는 None으로 둔다 (R7).
