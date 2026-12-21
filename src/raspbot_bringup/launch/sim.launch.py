@@ -20,6 +20,8 @@ REPO = Path(get_package_prefix('raspbot_bringup')).parents[1]
 WORLD = REPO / 'simulation' / 'examples' / 'classroom' / 'classroom.sdf'
 
 sys.path.insert(0, str(REPO / 'simulation' / 'models' / 'raspbot'))
+sys.path.insert(0, str(WORLD.parent))
+import make_classroom as classroom  # noqa: E402
 import make_raspbot as raspbot  # noqa: E402
 
 
@@ -53,6 +55,10 @@ def generate_launch_description():
         static_tf('camera_link', raspbot.CAM_FRAME, roll=-math.pi / 2, yaw=-math.pi / 2),
         static_tf('base_link', 'raspbot/base_link/ultrasonic', x=raspbot.US_X, z=raspbot.US_Z),
         static_tf('base_link', 'raspbot/base_link/lidar', x=raspbot.LIDAR_X, z=raspbot.LIDAR_Z),
+        # 고정 CCTV (DEC-011): 시뮬 map = Gazebo 월드 좌표라 월드 생성기 값을 그대로 씀
+        static_tf('map', 'cctv_link', x=classroom.CCTV['x'], y=classroom.CCTV['y'],
+                  z=classroom.CCTV['z'], yaw=classroom.CCTV['yaw'], pitch=classroom.CCTV['pitch']),
+        static_tf('cctv_link', classroom.CCTV_FRAME, x=0.07, roll=-math.pi / 2, yaw=-math.pi / 2),
 
     ]
 

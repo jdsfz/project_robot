@@ -1006,6 +1006,24 @@
         <static>true</static>
       </include>
     </model>
+    <model name="cctv">
+      <static>true</static>
+      <pose>-4.000 -3.650 2.500 0 0.4360 0.7397</pose>
+      <link name="link">
+        <visual name="v"><geometry><box><size>0.12 0.08 0.08</size></box></geometry>
+          <material><ambient>0.15 0.15 0.18 1</ambient><diffuse>0.15 0.15 0.18 1</diffuse></material></visual>
+        <sensor name="cctv" type="camera">
+          <pose>0.07 0 0 0 0 0</pose>
+          <gz_frame_id>cctv_optical_frame</gz_frame_id>
+          <always_on>true</always_on><update_rate>15</update_rate><visualize>false</visualize>
+          <topic>/cctv/image_raw</topic>
+          <camera><horizontal_fov>1.047</horizontal_fov>
+            <image><width>640</width><height>480</height><format>R8G8B8</format></image>
+            <clip><near>0.05</near><far>15</far></clip>
+          </camera>
+        </sensor>
+      </link>
+    </model>
     <model name="raspbot">
       <pose>0.000 -3.200 0.01 0 0 1.5710</pose>
     <link name="base_link">
