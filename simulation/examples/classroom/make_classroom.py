@@ -107,6 +107,17 @@ CHARGER = dict(x=-2.00, y=-3.77, yaw=0.000, w=0.30, d=0.12, h=0.15, gap=0.315)
 HELMET_SHELF = dict(x=1.80, y=-3.67, yaw=0.000, w=0.9, d=0.30, levels=(0.45, 0.90), top=1.30, gap=0.425)
 
 
+# 8. CCTV (DEC-011, 12-21): 뒷벽 왼쪽 모서리 높은 곳에서 작업장을 비스듬히 내려다보는 고정 카메라.
+#    값은 B 협업요청 A-3.1 제안 그대로 (B 12-21 임시 카메라 시험: 화면 안 60/60, 사람 검출 56/60).
+#    오른쪽 뒤 모서리는 기둥에 가리고(B 검출 9/60), 40° 이상 숙이면 먼 사람 머리가 화면 밖.
+#    pitch + = 아래로 숙임 (rad), yaw = 방 가운데 방향. 렌즈는 +x(yaw 방향)를 봄.
+#    영상: Gazebo /cctv/image_raw, /cctv/camera_info → ROS 같은 이름 (raspbot_bringup bridge.yaml).
+#    TF: sim.launch.py 가 이 값으로 map→cctv_link→cctv_optical_frame 을 냄 (시뮬 map = Gazebo 월드 좌표).
+CCTV = dict(x=-4.00, y=-3.65, z=2.50, yaw=math.atan2(0.0 - -3.65, 0.0 - -4.00), pitch=0.436,
+            hfov=1.047, width=640, height=480, rate=15)
+CCTV_FRAME = "cctv_optical_frame"
+
+
 def front_pose(o):
     """물체 o 앞 gap 만큼 떨어진 자리에서 물체를 보는 로봇 자세 (x, y, yaw)."""
     return (round(o["x"] - math.sin(o["yaw"]) * o["gap"], 3), round(o["y"] + math.cos(o["yaw"]) * o["gap"], 3),
@@ -211,6 +222,30 @@ def worker(w):
         <uri>{FUEL}{w['model']}</uri>
         <static>true</static>
       </include>{hat}""", w["yaw"])
+
+
+def cctv():
+    """고정 CCTV: 작은 상자 + 카메라 센서 하나 (static)."""
+    c = CCTV
+    return f"""
+    <model name="cctv">
+      <static>true</static>
+      <pose>{c['x']:.3f} {c['y']:.3f} {c['z']:.3f} 0 {c['pitch']:.4f} {c['yaw']:.4f}</pose>
+      <link name="link">
+        <visual name="v"><geometry><box><size>0.12 0.08 0.08</size></box></geometry>
+          <material><ambient>{C_PANEL[0]} {C_PANEL[1]} {C_PANEL[2]} 1</ambient><diffuse>{C_PANEL[0]} {C_PANEL[1]} {C_PANEL[2]} 1</diffuse></material></visual>
+        <sensor name="cctv" type="camera">
+          <pose>0.07 0 0 0 0 0</pose>
+          <gz_frame_id>{CCTV_FRAME}</gz_frame_id>
+          <always_on>true</always_on><update_rate>{c['rate']}</update_rate><visualize>false</visualize>
+          <topic>/cctv/image_raw</topic>
+          <camera><horizontal_fov>{c['hfov']}</horizontal_fov>
+            <image><width>{c['width']}</width><height>{c['height']}</height><format>R8G8B8</format></image>
+            <clip><near>0.05</near><far>15</far></clip>
+          </camera>
+        </sensor>
+      </link>
+    </model>"""
 
 
 def rack_links(w, d):
@@ -326,6 +361,7 @@ def build():
 
     # ---- 작업자 (안전모 착용·미착용) ----
     parts += [worker(w) for w in WORKERS]
+    parts.append(cctv())
 
     # ---- 라즈봇: simulation/models/raspbot/model.sdf 의 <model> 을 그대로 넣고 시작 위치만 붙임 ----
     robot = ""
