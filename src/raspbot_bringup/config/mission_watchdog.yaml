@@ -4,3 +4,8 @@ mission_watchdog:
     timeout: 1.0        # s, 마지막 신호를 받은 뒤 이 시간이 지나면 목표 전체 취소 (C-A3.3 #4, 단조 시계)
     check_period: 0.05  # s, 시한 확인 주기
     retry_period: 1.0   # s, 끊긴 동안 진행 중 목표가 보이면 다시 취소하는 간격
+    # bt_navigator 무응답 감시 (C-A8 #3). 값은 시뮬 측정 전 임시값
+    nav_stall_check: true   # 목표 진행 중 Nav2 무응답이면 하위 액션을 직접 취소
+    stall_timeout: 1.0      # s, 진행 중 /navigate_to_pose feedback 이 이만큼 안 오면 무응답
+    cancel_timeout: 1.0     # s, /navigate_to_pose 취소에 이만큼 답이 없으면 무응답
+    stall_actions: [follow_path, spin, backup, wait]  # nav2.yaml behavior_plugins + 컨트롤러
