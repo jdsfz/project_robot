@@ -104,6 +104,27 @@
 
   .mapp { position:relative; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:linear-gradient(180deg,#f7f7f5,#eeeeea); min-height:0; }
   #map { position:absolute; inset:0; width:100%; height:100%; }
+  /* 작업 13: 가운데 영역은 카메라와 지도 중 하나가 크고 다른 하나는 오른쪽 위 작은 상자다. 눌러서 맞바꾼다 */
+  .stage { --kpih:84px; }
+  .stage .pane { position:absolute; overflow:hidden; }
+  .stage .pane.big { inset:0; }
+  .stage #pane-cam.big { bottom:var(--kpih); height:auto; border-radius:0; }
+  .stage #pane-map { background:linear-gradient(180deg,#f7f7f5,#eeeeea); }
+  .stage .pane.mini { right:12px; top:12px; width:30%; height:30%; min-width:170px; min-height:100px; z-index:3; border:2px solid #fff; border-radius:12px; box-shadow:0 6px 20px rgba(0,0,0,.28); cursor:pointer; }
+  .stage .pane.mini:hover, .stage .pane.mini:focus-visible { outline:3px solid var(--acc); outline-offset:1px; }
+  .pane-tag { display:none; position:absolute; left:6px; bottom:5px; z-index:4; padding:1px 7px; border-radius:6px; background:rgba(20,22,28,.78); color:#fff; font-size:11px; font-weight:700; pointer-events:none; }
+  .stage .pane.mini .pane-tag { display:block; }
+  .stage .pane.mini:hover .pane-tag::after, .stage .pane.mini:focus-visible .pane-tag::after { content:' · 눌러 크게 보기'; font-weight:500; }
+  /* 작은 지도: 지도 조작·프레임 한 줄만. 작은 카메라: 상태 배지만 */
+  .stage .pane.mini .filters, .stage .pane.mini .layer { display:none; }
+  .stage .pane.mini .frame { left:6px; right:6px; top:5px; font-size:10px; padding:1px 5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stage .pane.mini .scan .cr, .stage .pane.mini .scan .ft, .stage .pane.mini .scan .pip, .stage .pane.mini .scan .cmode { display:none; }
+  .stage .pane.mini .scan .cl { left:6px; top:5px; }
+  .stage .pane.mini .scan .none { font-size:11px; text-align:center; padding:0 6px; }
+  .stage #pane-cam.big .cr { right:auto; left:10px; top:auto; bottom:30px; }
+  .stage .pane .scan { height:100%; border-radius:0; }
+  /* 지도가 크면 3D/평면 버튼이 오른쪽 위 작은 카메라에 가리지 않게 그 왼쪽에 둔다 */
+  .stage #pane-map.big .layer { right:calc(max(30%, 170px) + 24px); }
   .filters { position:absolute; left:12px; top:12px; display:flex; gap:6px; flex-wrap:wrap; max-width:64%; }
   .filters button, .filters span, .layer button, .layer span { display:flex; align-items:center; gap:5px; padding:5px 10px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); color:var(--ink); }
   .filters button.on, .layer button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
@@ -223,6 +244,7 @@
 
   /* 1280×720: 조작 영역(오른쪽)을 먼저 줄이지 않는다 */
   @media (max-width:1600px) {
+    .stage { --kpih:72px; }
     .body { grid-template-columns:290px minmax(0,1fr) 360px; gap:10px; padding:10px; }
     .fleet { grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); } .rc .dots { gap:6px; }
     .scan { height:130px; }
@@ -238,6 +260,7 @@
     table.mx td .pill { white-space:normal; }
   }
   @media (max-height:800px) {
+    .stage { --kpih:66px; }
     .app { padding:6px; } .top { height:46px; }
     .scan { height:112px; }
     /* 낮은 화면: 영역 안 스크롤. 제목·행 간격을 줄여 로봇 행이 처음 화면에 보이게 한다 */
@@ -300,14 +323,28 @@
     <!-- 가운데: 로봇 카드 → 지도 → 임무 단계 → 입력 연결 -->
     <div class="ctr">
       <div class="fleet" id="fleet"></div>
-      <section class="mapp">
-        <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
-        <div class="filters" id="filters"></div>
-        <div class="layer" id="layer">
-          <button data-view="iso" class="on">3D</button><button data-view="plan">평면</button>
+      <section class="mapp stage" id="stage">
+        <!-- 카메라 (작업 13): 기본은 큰 화면, 눌러 지도와 맞바꾼다. 영상 img는 하나뿐이라 요청 횟수는 그대로 -->
+        <div class="pane big" id="pane-cam">
+          <div class="scan" id="scan">
+            <img id="camera" alt="탑재 카메라">
+            <div class="none" id="cam-none">탑재 카메라 수신 전</div>
+            <span class="cl" id="cam-status"></span><span class="cr mono" id="cam-name"></span>
+            <span class="ft mono" id="cam-foot"></span>
+            <div class="pip">CCTV<br>수신 전 (영상원 미정)</div>
+          </div>
+          <span class="pane-tag">카메라</span>
         </div>
-        <div class="frame" id="frame"></div>
-        <div class="kpis" id="kpis"></div>
+        <div class="pane mini" id="pane-map">
+          <svg id="map" preserveAspectRatio="xMidYMid meet"></svg>
+          <div class="filters" id="filters"></div>
+          <div class="layer" id="layer">
+            <button data-view="iso" class="on">3D</button><button data-view="plan">평면</button>
+          </div>
+          <div class="frame" id="frame"></div>
+          <span class="pane-tag">지도</span>
+        </div>
+        <div class="kpis" id="kpis" style="z-index:5"></div>
       </section>
       <div class="steps" id="steps"></div>
       <div class="mxc"><h3>입력 연결 <span>기한은 잠정값 · 수신 전은 단절이 아님</span></h3>
@@ -322,13 +359,6 @@
     <section class="panel dt">
       <div class="scroll">
         <div class="hd" id="dt-head"></div>
-        <div class="scan" id="scan">
-          <img id="camera" alt="탑재 카메라">
-          <div class="none" id="cam-none">탑재 카메라 수신 전</div>
-          <span class="cl" id="cam-status"></span><span class="cr mono" id="cam-name"></span>
-          <span class="ft mono" id="cam-foot"></span>
-          <div class="pip">CCTV<br>수신 전 (영상원 미정)</div>
-        </div>
         <div class="trip" id="trip"></div>
         <div class="tiles" id="tiles"></div>
         <div class="if" id="explain" hidden></div>
@@ -382,7 +412,7 @@ const OFF_STEP = {
 const INPUT_SHORT = {odom: '위치', robot_status: '상태', camera: '카메라', battery: '배터리', stop_reason: '정지 사유'};
 const CARD_INPUTS = ['odom', 'robot_status', 'camera', 'battery'];
 
-const ui = {selected: null, leftTab: 'attention', attFilter: 'all', mapView: 'iso', mapLayer: 'all', dialog: null, s: null};
+const ui = {big: 'cam', selected: null, leftTab: 'attention', attFilter: 'all', mapView: 'iso', mapLayer: 'all', dialog: null, s: null};
 
 function robotColor(s, rid) {
   const i = s.robot_order.indexOf(rid);
@@ -995,6 +1025,39 @@ function renderTop(s) {
   $('mockchips').innerHTML = chips.map((c) => `<span class="chipm">${c}</span>`).join('');
 }
 
+// ---- 가운데 영역: 카메라·지도 크게/작게 (작업 13) ----
+// big은 어느 쪽이 큰지 ('cam' | 'map'). 페이지 상태라 다시 그려도 유지된다.
+function swapBig(big) { return big === 'cam' ? 'map' : 'cam'; }
+function applyStage() {
+  const names = {cam: ['pane-cam', '카메라'], map: ['pane-map', '지도']};
+  for (const k of ['cam', 'map']) {
+    const el = $(names[k][0]);
+    const mini = ui.big !== k;
+    el.classList.toggle('big', !mini);
+    el.classList.toggle('mini', mini);
+    if (mini) {
+      el.setAttribute('role', 'button');
+      el.setAttribute('tabindex', '0');
+      el.setAttribute('aria-label', `${names[k][1]} 크게 보기`);
+    } else {
+      el.removeAttribute('role');
+      el.removeAttribute('tabindex');
+      el.removeAttribute('aria-label');
+    }
+  }
+}
+// 작은 상자를 누르거나 Enter·Space를 누르면 맞바꾼다
+function stageActivate(target) {
+  const mini = target.closest && target.closest('.stage .pane.mini');
+  if (!mini) return false;
+  ui.big = swapBig(ui.big);
+  applyStage();
+  return true;
+}
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('mini') && stageActivate(e.target)) e.preventDefault();
+});
+
 // ---- 비상 정지 (작업 12) ----
 // D가 보낸 것과 A 확인을 나눠 보인다. 보냈다는 것만으로 정지됐다고 쓰지 않는다 (R5·R6).
 function estopSentText(e) {
@@ -1053,6 +1116,7 @@ function render(s) {
   const mv = s.shared.mission.value;
   // 임무 ID 입력칸은 사용자가 고치지 않았으면 지금 C 상태의 mission_id를 따라간다 (R8)
   if (!$('mission-id').dataset.touched && mv && typeof mv.mission_id === 'string') $('mission-id').value = mv.mission_id;
+  applyStage();
   renderTop(s);
   renderEstop(s);
   renderLeft(s);
@@ -1150,6 +1214,7 @@ $('who-toggle').onclick = () => {
 };
 
 document.addEventListener('click', (e) => {
+  if (stageActivate(e.target)) return;
   const ask = e.target.closest('[data-ask]');
   if (ask) { openDialog(ask.dataset.ask, ask.dataset.robot, ask.dataset.mission, ask.dataset.hold); return; }
   const sel = e.target.closest('[data-select]');
