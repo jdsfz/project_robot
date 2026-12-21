@@ -156,6 +156,8 @@ REASON_LABELS = {
     'cancel_required': '먼저 취소 요청이 필요함',
     'response_timeout_unset': 'C 응답 기한 미설정 — 현장 종료 근거 부족',
     'evidence_required': '현장 확인 근거(운영자·확인 내용) 필요',
+    # 작업 11 R4: C가 요청을 처리하던 중 멈춰 실행 여부를 모름 (C 13절 #28). builder 문구.
+    'outcome_unknown': '처리 중 C가 멈춰 실행 여부를 모름 — 임무 상태를 보고 새로 요청',
 }
 
 

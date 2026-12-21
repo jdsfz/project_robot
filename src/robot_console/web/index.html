@@ -452,9 +452,13 @@ function stageCells(s, r) {
     ? (r.stage === 'no_a_reply' ? `<b class="unk-t">◌ 확인 안 됨</b><em>${r.a_cause ? 'A 결과 없음 · ' + esc(r.a_cause) : 'A 무응답'}</em>`
       : (r.c_accepted ? '<b class="wait-t">◔ 대기</b>' : '<b class="off-t">—</b>'))
     : (r.a_ok ? `<b class="ok-t">✔ ${r.kind === 'cancel' ? 'A 취소 완료' : '확인'}</b><em>${hms(r.a_wall)}</em>` : `<b class="bad-t">✖ 실패</b><em>${esc(r.a_detail)}</em>`);
+  // 현장 종료 요청 기록 근처: 지금 C 임무가 그 요청의 임무일 때만 C의 정지 확인 값을 붙인다 (작업 11 R5)
+  const mvs = s.shared.mission.value;
+  const stopHtml = r.kind === 'close_on_site' && r.c_accepted && mvs && mvs.mission_id === r.mission_id ? closeStopHtml(mvs) : '';
   const late = r.late.length ? ` <span class="pill p-off">늦은 응답: ${r.late.map((x) => x.toUpperCase()).join(', ')}</span>` : '';
   return `<div class="facts"><div><small>① 요청</small><b class="mono">✔ ${hms(r.sent_wall)}</b><em>${esc(r.operator)}</em></div>` +
-    `<div><small>② C 처리</small>${c}</div><div><small>③ A 확인</small>${a}</div></div>` + (late ? `<div class="why">${late}</div>` : '');
+    `<div><small>② C 처리</small>${c}</div><div><small>③ A 확인</small>${a}</div></div>` + (late ? `<div class="why">${late}</div>` : '') +
+    (stopHtml ? `<div class="why">정지 확인 (C): ${stopHtml}</div>` : '');
 }
 // C 거부 사유 문구. 서버(console_state.REASON_LABELS)가 만든 stage_label에서 「거부: 」 뒤를 쓴다.
 function rejectText(r) {
@@ -603,6 +607,31 @@ function renderFleet(s) {
 }
 
 // ---- 지도 (F11): 받은 값만 그린다 ----
+// 목표(G)를 그려도 되는지: goal.frame이 문자열이고 지도 기준 프레임과 같을 때만 (작업 11 R1)
+function goalFrameShown(goal, baseFrame) {
+  return !!goal && typeof goal.frame === 'string' && goal.frame !== '' && goal.frame === baseFrame;
+}
+// 그리지 않은 G의 안내 문구 (작업 11 R2). 빈 프레임은 「없음」, 기준 프레임이 아직 없으면 수신 전 문구
+function goalHiddenNote(goal, baseFrame) {
+  if (!baseFrame) return '목표(G)는 지도 기준 프레임 수신 전이라 그리지 않음';
+  const fr = typeof goal.frame === 'string' && goal.frame !== '' ? goal.frame : '없음';
+  return `목표(G)는 프레임(${fr})이 달라 그리지 않음`;
+}
+// 목표 좌표 줄: 그리지 않은 G의 원래 좌표·프레임을 텍스트로 남긴다 (작업 11 R3)
+function goalText(goal) {
+  if (!goal || typeof goal.x !== 'number') return '';
+  const fr = typeof goal.frame === 'string' && goal.frame !== '' ? goal.frame : '프레임 없음';
+  const y = typeof goal.y === 'number' ? goal.y.toFixed(2) : '?';
+  return `${fr} (${goal.x.toFixed(2)}, ${y})`;
+}
+// 현장 종료 정지 확인 (작업 11 R5): true·false는 문구, null·없음은 표시 안 함, 그 밖은 원래 값
+function closeStopHtml(v) {
+  if (!v || v.close_stop_checked === null || v.close_stop_checked === undefined) return '';
+  const c = v.close_stop_checked;
+  if (c === true) return 'C가 odom으로 정지 확인 (잠정, A 정지 보고 아님)';
+  if (c === false) return '<b class="bad-t">운영자 확인만으로 닫음 (C 정지 확인 없음)</b>';
+  return esc(typeof c === 'string' ? c : JSON.stringify(c));
+}
 function renderMap(s) {
   const iso = ui.mapView === 'iso';
   document.querySelectorAll('#layer button').forEach((b) => b.classList.toggle('on', b.dataset.view === ui.mapView));
@@ -616,7 +645,11 @@ function renderMap(s) {
   const obs = obsFrame === baseFrame ? allObs : [];
   const hiddenObs = allObs.length - obs.length;
   const mission = s.shared.mission.status === 'never' ? null : s.shared.mission.value;
-  const goal = mission && mission.goal && typeof mission.goal.x === 'number' ? mission.goal : null;
+  const goalRaw = mission && mission.goal && typeof mission.goal.x === 'number' ? mission.goal : null;
+  // 목표(G)도 프레임이 지도 기준 프레임과 같을 때만 그린다. frame이 없거나 문자열이 아니면 그리지 않는다 (작업 11 R1)
+  const goalShow = goalFrameShown(goalRaw, baseFrame);
+  const goal = goalShow ? goalRaw : null;
+  const hiddenGoal = goalRaw && !goalShow;
 
   const notWorn = allObs.filter((o) => o.helmet_confirmed === 'NOT_WORN').length;
   const lostRobots = s.robot_order.filter((rid) => robotLost(s, rid)).length;
@@ -627,7 +660,8 @@ function renderMap(s) {
   const mapIn = s.shared.map;
   $('frame').innerHTML = (mapIn.status === 'ok' ? '지도 수신됨 (표시 미구현) · ' : '<b>odom 기준 — 지도 아님</b> · ') +
     `프레임 <b class="mono">${esc(baseFrame || '수신 전')}</b>` +
-    (hiddenObs ? ` · <span class="bad-t">대상 ${hiddenObs}개는 프레임(${esc(obsFrame)})이 달라 그리지 않음</span>` : '');
+    (hiddenObs ? ` · <span class="bad-t">대상 ${hiddenObs}개는 프레임(${esc(obsFrame)})이 달라 그리지 않음</span>` : '') +
+    (hiddenGoal ? ` · <span class="bad-t">${esc(goalHiddenNote(goalRaw, baseFrame))}</span>` : '');
 
   // 좌표 범위: 받은 점 + 여백 1 m, 최소 6 × 4 m. 격자는 1 m.
   const pts = robots.map((r) => [r.inp.value.x, r.inp.value.y]).concat(obs.map((o) => o.position)).concat(goal ? [[goal.x, goal.y]] : []);
@@ -824,6 +858,8 @@ function renderDetail(s) {
     `<span style="text-align:right"><small>대상</small><br><b class="mono">${esc(mv.target_key)} · ${esc(mv.ppe)}</b></span></div>` +
     `<div class="row"><span><small>배정 로봇</small><br><b>${mv.assigned_robot ? badge(s, mv.assigned_robot) + (mine ? ' 이 로봇' : ' 다른 로봇') : '<span class="off-t">제공 안 됨</span>'}</b></span>` +
     `<span style="text-align:right"><small>도착 예상</small><br><b class="off-t">제공 안 됨</b></span></div>` +
+    (goalText(mv.goal) ? `<div class="row"><span><small>목표</small><br><b class="mono">${esc(goalText(mv.goal))}</b></span></div>` : '') +
+    (closeStopHtml(mv) ? `<div class="row"><span><small>현장 종료 정지 확인</small><br><b>${closeStopHtml(mv)}</b></span></div>` : '') +
     (mv.hold_reason ? `<div class="row"><span><small>보류 사유</small><br><b>${esc(mv.hold_reason)}</b></span></div>` : '') +
     (mv.recovering === true ? `<div class="row"><span><small>복구 잠금 (C)</small><br><b class="bad-t">${esc(mv.reason || '사유 제공 안 됨')}</b></span>` +
       `<span style="text-align:right"><small>단계</small><br><b class="mono">${esc(mv.phase || '제공 안 됨')}</b></span></div>` : '');
