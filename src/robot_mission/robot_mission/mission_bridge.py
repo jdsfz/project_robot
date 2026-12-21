@@ -129,6 +129,10 @@ def parse_status(text):
     return event, session, goal, stamp
 
 
+# Marks "no state recorded" for MissionBridge._estop_idle (None is a valid state).
+_IDLE_UNSET = object()
+
+
 class MissionBridge:
     """Keeps a Controller, the newest B frame and the newest mock A heartbeat."""
 
@@ -177,6 +181,9 @@ class MissionBridge:
         self._frame_ns = 0      # ROS time at which self.frame arrived
         self._wait_last, self._wait_seen = None, {}   # see _record_wait
         self.session, self.heartbeat_ns, self.heartbeat_mono = None, None, None
+        self._estop = None     # (active, mono of the newest report, ROS ns it began), on_estop
+        # Mission state on which Controller.estop(True) last did nothing (_IDLE_UNSET: none).
+        self._estop_idle = _IDLE_UNSET
         m = self.controller.state
         # Any history, open or closed, uses up the one demo approval.
         self.demo_pending = bool(demo_approve_once) and m is None
@@ -226,25 +233,89 @@ class MissionBridge:
             robot_stamp_ns=self.heartbeat_ns if alive else None,
             robot_xy=robot['robot_xy'])
 
+    # C-A9 #8. The caller (the node) maps A's stop reason to active and calls on_estop on
+    # every report, not only on a change. Reports older than heartbeat_freshness_ns make
+    # the state unknown, which refuses a return resume. C provisional, not agreed with A.
+    def on_estop(self, active, now, mono):
+        """A's emergency stop is on (True) or off (False) as of now."""
+        if now <= 0:
+            return
+        if not isinstance(active, bool):
+            self.log('warn', f'emergency stop report ignored: {active!r}')
+            return
+        old = self._estop
+        fresh = old is not None and 0 <= mono - old[1] < self.config.heartbeat_freshness_ns
+        same = fresh and old[0] == active
+        # A gap or a change starts a new period: a release counts from its own report.
+        self._estop = (active, mono, old[2] if same else now)
+        if not same:
+            self._estop_idle = _IDLE_UNSET   # a new period always reaches the Controller
+            self.log('warn' if active else 'info',
+                     f'A emergency stop {"on" if active else "off"}')
+        if active:
+            self._estop_on(now)
+
+    def _estop_on(self, now):
+        """
+        Pass one e-stop-on report to the Controller, skipping a repeat that cannot act.
+
+        A reports every 0.04 to 0.2 s while its e-stop is on. Controller.estop(True) on
+        the very state it last left untouched does nothing again, so such a repeat costs
+        one read here instead of a write transaction. The read sees other writers; any
+        change of the mission (even a timestamp) and every case in
+        Controller.estop_repeat_idle (clock, storage alarm, lock with auto on) call the
+        Controller again. The bridge's own e-stop freshness (_estop) is refreshed by
+        on_estop before this either way.
+        """
+        c = self.controller
+        try:
+            m = c.state
+        except sqlite3.Error:
+            m = _IDLE_UNSET   # never idle: the Controller call below handles the failure
+        if m is not _IDLE_UNSET and m == self._estop_idle and c.estop_repeat_idle(m, now):
+            return
+        try:
+            command = c.estop(True, now=now)
+        except sqlite3.Error as error:
+            self._estop_idle = _IDLE_UNSET
+            self.log('error', f'storage_failure recording the emergency stop: {error}')
+            self._report()
+            return
+        # Idle only if nothing was sent or written: the committed state is the one read.
+        after = c._known if c._known_ok else _IDLE_UNSET
+        idle = (m is not _IDLE_UNSET and command is None and after == m
+                and c.alarm is None and not c._clock_fault)
+        self._estop_idle = m if idle else _IDLE_UNSET
+        self._send(command)
+        self._report()
+
+    def estop_state(self, mono):
+        """Return ('active' | 'released' | 'unknown', ROS ns the state began, 0 if unknown)."""
+        e = self._estop
+        if e is None or not 0 <= mono - e[1] < self.config.heartbeat_freshness_ns:
+            return 'unknown', 0
+        return ('active' if e[0] else 'released'), e[2]
+
     def _note(self, text):
         """Log a waiting or refusal reason once per change."""
         if text != self._last_note:
             self._last_note = text
             self.log('info', text)
 
-    def _report(self):
+    def _report(self, committed=False):
         """
         Log new hold reasons and any change of goal or phase.
 
         Return how many hold or refusal rows of the Controller were new; their inputs are
-        recorded here.
+        recorded here. committed: the caller's transactions have just committed in this
+        process (end of _step), so the trace uses that state without another read.
         """
         db, held = self.controller.db, 0
         try:
             rows = db.execute(
                 'SELECT seq,kind,data,now,request FROM dispatch_log WHERE seq>? ORDER BY seq',
                 (self._log_seq,)).fetchall()
-            m = self.controller.state
+            m = self.controller.current() if committed else self.controller.state
         except sqlite3.Error as error:
             self.log('error', f'storage_failure {error}')
             return held
@@ -358,8 +429,17 @@ class MissionBridge:
 
     def _claim(self, now, mono):
         try:
-            m = self.controller.state
-            if not m or m.phase != 'pending' or m.recovering or self.frame is None:
+            # _step's watch has just committed: its state, without another read. The
+            # claim itself re-reads inside its own transaction.
+            m = self.controller.current()
+            if not m or m.phase != 'pending' or m.recovering:
+                return
+            if self.estop_state(mono)[0] == 'active':
+                # Never queue a goal behind the emergency stop: the Controller turns it
+                # into an operator wait (or drops a first goal never issued).
+                self._send(self.controller.estop(True, now=now))
+                return
+            if self.frame is None:
                 return
             inputs = self.inputs(mono, now)
             # Only the return goal to base (after a receipt or an unreceived return)
@@ -386,7 +466,8 @@ class MissionBridge:
         if frame is not None:
             self._auto_dispatch(now, mono)
         self._claim(now, mono)
-        self._report()
+        # Every write of this step has just committed in this process: no second read.
+        self._report(committed=True)
 
     def _auto_dispatch(self, now, mono):
         """
@@ -406,6 +487,8 @@ class MissionBridge:
                 reasons = ['active_mission']
             elif not self.auto_allowed():
                 reasons = ['shutting_down']
+            elif self.estop_state(mono)[0] == 'active':
+                reasons = ['estop_active']
             else:
                 target, reason = self._select(now)
                 reasons = [reason]
@@ -721,6 +804,8 @@ class MissionBridge:
                 return False, 'active_mission'
             if self.session is None:
                 return False, 'no_heartbeat'
+            if self.estop_state(mono)[0] == 'active':
+                return False, 'estop_active'   # C provisional name (C-A9 #8)
             if self.frame is None:
                 return False, 'no_frame'
             target, reason = self._select(now)
@@ -985,6 +1070,8 @@ class MissionBridge:
             return False, 'refused: clock_unset'
         try:
             inputs, m = self._start(now, mono)
+            if self.estop_state(mono)[0] == 'active':
+                return self._refused('return_unreceived', ['estop_active'])
             reasons = self.controller.return_unreceived(
                 request_id or uuid.uuid4().hex, operator or CONSOLE_OPERATOR, inputs,
                 now=now)
@@ -1001,12 +1088,22 @@ class MissionBridge:
             return False, f'refused: storage_failure {error}'
 
     def resume(self, now, mono, *, request_id=None, operator=None):
-        """Operator resume in operator_wait: a new handover goal on a new observation."""
+        """
+        Operator resume in operator_wait: a new handover goal on a new observation.
+
+        A return waiting after an emergency stop (point base) is resumed instead with
+        _resume_return, which needs no B frame (C-A9 #8).
+        """
         self._who('resume', request_id, operator)
         if now <= 0:
             return False, 'refused: clock_unset'
         try:
             inputs, m = self._start(now, mono)
+            if m and m.phase == 'operator_wait' and m.point == 'base' and not m.recovering:
+                return self._resume_return(now, mono, inputs, request_id, operator)
+            if self.estop_state(mono)[0] == 'active':
+                # A would not cancel a goal sent now; it would drive off on the release.
+                return self._refused('resume', ['estop_active'])
             if self.frame is None:
                 return self._refused('resume', ['no_frame'])
             reasons = self.controller.resume(
@@ -1022,6 +1119,21 @@ class MissionBridge:
             return True, f'resumed: mission {m.mid}, new handover goal next'
         except sqlite3.Error as error:
             return False, f'refused: storage_failure {error}'
+
+    def _resume_return(self, now, mono, inputs, request_id, operator):
+        """C-A9 #8: one operator resume sends the return goal again; no B frame needed."""
+        estop, since = self.estop_state(mono)
+        reasons, command = self.controller.resume_return(
+            request_id or uuid.uuid4().hex, operator or CONSOLE_OPERATOR, inputs, now=now,
+            estop=estop, estop_since_ns=since)
+        if reasons:
+            return self._refused('resume', reasons)
+        self._send(command)
+        m = self.controller.state
+        self.log('info', f'return resumed by the operator after the emergency stop '
+                         f'mission_id={m.mid} goal={m.goal}')
+        self._report()
+        return True, f'resumed: mission {m.mid}, return goal {m.goal} sent'
 
     def close_on_site(self, confirmed, now, mono, *, request_id=None, operator=None):
         """
@@ -1086,6 +1198,8 @@ class MissionBridge:
                  'auto_on': auto['on'], 'auto_off_reasons': auto.get('reasons', []),
                  # [C proposal], not agreed with D: why auto mode, while on, waits.
                  'auto_hold_reasons': self._auto_wait if auto['on'] else [],
+                 # [C proposal], not agreed with A or D (C-A9 #8): active, released, unknown.
+                 'estop': self.estop_state(mono)[0],
                  'mission_id': '', 'phase': 'idle'}
         if m is None:
             return data

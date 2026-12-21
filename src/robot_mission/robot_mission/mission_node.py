@@ -8,6 +8,11 @@ env=gazebo or env=real: the same code talks to the real A through a_link:
 Nav2 action nav_action (NavigateToPose) goals and cancels, subscriptions to
 robot_status_topic (RobotStatus) and odom_topic (Odometry). It never publishes any
 velocity, e-stop or motor command. Gazebo and the robot differ only in parameters.
+Watchdog link (12-21, A reply fdbfb6ff): it publishes the liveness signal heartbeat_topic
+(std_msgs/String "<session> <seq>", 5 Hz on the steady clock) for A's mission_watchdog,
+reads stalled_topic (std_msgs/Bool, transient local; true blocks readiness and goal sends)
+and stop_reason_topic (std_msgs/UInt8, A safety_monitor). Every RobotStatus and every
+stop reason message is passed on as MissionBridge.on_estop(active, now, mono).
 
 Both serve, for the operator console, the Trigger services /mission_demo/approve,
 cancel, recover, receive, return_unreceived, resume, auto_on and auto_off, the SetBool service
@@ -48,6 +53,12 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
 - dock_point, dock_radius_m: A's charging position and radius, for display only; unset
   by default (C-A6). The dock_* state fields and their values (C-A6, C-D1).
 - Shutdown: own goals are canceled, then 0.5 s wait (no request).
+- mission/performance (std_msgs/String JSON, 1 s, only while subscribed): tick_ms,
+  tick_gap_ms, tcp_queue_ms, tcp_process_ms, maxima in ms over the last second or null
+  (d_link.Perf). C internal diagnostics, no part relies on it.
+- Heartbeat, /nav/stalled and /safety/stop_reason follow A's implementation (A reply
+  fdbfb6ff C-A3.3 #1, C-A8 #3, C-A9 #4), not a team-agreed message; the e-stop reading
+  (status or direct value 2, direct value fresh 0.5 s) is C provisional.
 Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07):
 /navigate_to_pose, /robot/status (RobotStatus.msg A v0.1), the map frame and /odom (A
 bridge.yaml); docs/interfaces/ros_interfaces.md 4장 is still unagreed.
@@ -89,6 +100,8 @@ CANCEL_ALL_EXPIRY_NS = 10 * NS_PER_SEC
 # tell a silent C from a quiet one. C provisional, not agreed with D (C-D1).
 STATE_PERIOD_NS = NS_PER_SEC
 STATE_TOPIC = '/mission_demo/mission_state'
+PERF_TOPIC = 'mission/performance'   # relative: follows the node namespace
+PERF_PERIOD_SEC = 1.0
 # Logged once at start outside mock, so nobody takes C's test values for agreed ones.
 PROVISIONAL_NOTE = (
     'C provisional, not agreed with A: stopped is C judgement from {odom} '
@@ -163,6 +176,11 @@ class MissionNode(Node):
             'stop_hold_sec': declare('stop_hold_sec', 0.5),
             # Off until A agrees that only C sends goals (C-A1 #9).
             'cancel_all_on_unknown_goal': declare('cancel_all_on_unknown_goal', False),
+            # Watchdog link: A's implemented names (A reply fdbfb6ff), not team-agreed.
+            'heartbeat_enable': declare('heartbeat_enable', True),
+            'heartbeat_topic': declare('heartbeat_topic', '/mission/heartbeat'),
+            'stalled_topic': declare('stalled_topic', '/nav/stalled'),
+            'stop_reason_topic': declare('stop_reason_topic', '/safety/stop_reason'),
         }
         # Config-file values, provisional until A confirms them (C-A2, C-A4 #5).
         points = {name: declare('point_' + name, None) for name in a_link.POINTS}
@@ -224,11 +242,13 @@ class MissionNode(Node):
                 f'cancel_all_on_unknown_goal={a["cancel_all_on_unknown_goal"]} '
                 f'signals: action {a["nav_action"]} (nav2_msgs/action/NavigateToPose, '
                 f'frame {a["map_frame"]}), subscribe {a["robot_status_topic"]} '
-                f'(RobotStatus) and {a["odom_topic"]} (Odometry). '
+                f'(RobotStatus) and {a["odom_topic"]} (Odometry), '
+                f'{a["stalled_topic"]} (Bool, transient local) and '
+                f'{a["stop_reason_topic"]} (UInt8); heartbeat {self.heartbeat_text()}. '
                 'No velocity or e-stop output.')
             self.bridge = MissionBridge(
                 db_path, publish=self.publish_command, log=self._write_log,
-                command_ready=self.nav.server_is_ready, config=config,
+                command_ready=self._a_ready, config=config,
                 robot_inputs=self.link.readiness, on_close=self._closed_on_site,
                 robot_moving=self.robot_moving, auto_allowed=self._auto_allowed,
                 dock=self.dock_state)
@@ -249,10 +269,17 @@ class MissionNode(Node):
         self.create_service(SetBool, '/mission_demo/close_on_site', self.on_close_on_site)
         self.state_pub = self.create_publisher(String, STATE_TOPIC, 10)
         self._state_text, self._state_mono = None, 0
-        self.d_server, self.console = None, None
+        self.perf, self._tick_mono = d_link.Perf(), None
+        self.perf_pub = self.create_publisher(String, PERF_TOPIC, 10)
+        self.d_server, self.console, self._d_wake = None, None, None
+        # TCP request lines handled until the next timer tick (d_link.REQUESTS_PER_TICK
+        # per tick, shared by the timer and the wake-ups).
+        self._d_budget = d_link.REQUESTS_PER_TICK
         if tcp['enable']:
             self._start_d_link(tcp, points, a['map_frame'])
-        self.create_timer(0.1, self.on_timer, clock=Clock(clock_type=ClockType.STEADY_TIME))
+        steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.create_timer(0.1, self.on_timer, clock=steady)
+        self.create_timer(PERF_PERIOD_SEC, self.publish_perf, clock=steady)
 
     def _start_d_link(self, tcp, points, map_frame):
         """Open the D console TCP server last, so nothing after it can refuse the start."""
@@ -274,7 +301,12 @@ class MissionNode(Node):
 
         self.console = d_link.Console(
             self.bridge, protocol, self.d_server.send, snapshot=self._state_data,
-            goal_pose=goal_pose, log=self.log)
+            goal_pose=goal_pose, log=self.log, perf=self.perf)
+        # The server thread triggers this guard condition when a line arrives, so the
+        # executor runs it at once instead of at the next 0.1 s tick. Triggering is
+        # thread safe; a burst is one trigger (Server.woken).
+        self._d_wake = self.create_guard_condition(self.on_d_wake)
+        self.d_server.wake = self._d_wake.trigger
         host, port = self.d_server.address
         self.log(
             'warn',
@@ -287,6 +319,7 @@ class MissionNode(Node):
         if self.console is not None:
             self.console.shutting_down = True
         if self.d_server is not None:
+            self.d_server.wake = None
             # Answer what is already queued with shutting_down, then send it out
             # (at most 0.1 s) before the sockets close.
             self.console.drain(self.d_server.inbox, self.now(), time.monotonic_ns(),
@@ -305,19 +338,30 @@ class MissionNode(Node):
                 'errors': server.errors if server else 0}
 
     def _serve_d_link(self):
-        """Handle what the TCP thread received, on this (the executor) thread."""
+        """Timer part of the TCP link: restart a dead thread, drain with a new budget."""
         if self.console is None or self.d_server is None:
             return
-        if self.closing or self.stop_requested():
-            self.console.shutting_down = True
         if not self.d_server.alive and self.d_server.start():
             self.log('error', 'D link: server thread had stopped; restarted')
-        now, mono = self.now(), time.monotonic_ns()
-        # At most d_link.REQUESTS_PER_TICK requests per tick: A supervision in this
-        # same timer keeps its 0.1 s pace whatever the console sends.
-        self.console.drain(self.d_server.inbox, now, mono, after_line=self._drain,
-                           live=self.d_server.live)
-        self.console.step(now, mono)
+        self._d_budget = d_link.REQUESTS_PER_TICK
+        self._drain_d_link()
+
+    def on_d_wake(self):
+        """Guard condition: the TCP thread queued something; handle it now."""
+        if self.console is not None and self.d_server is not None:
+            self._drain_d_link()
+
+    def _drain_d_link(self):
+        """Handle what the TCP thread received, on this (the executor) thread."""
+        self.d_server.woken()   # first: an event queued from here on wakes again
+        if self.closing or self.stop_requested():
+            self.console.shutting_down = True
+        # At most d_link.REQUESTS_PER_TICK request lines per 0.1 s tick, counted across
+        # the wake-ups: A supervision in the timer keeps its pace whatever the console
+        # sends. Lines beyond it wait for the next tick.
+        self._d_budget -= self.console.drain(
+            self.d_server.inbox, self.now(), time.monotonic_ns(), after_line=self._drain,
+            max_lines=max(0, self._d_budget), live=self.d_server.live)
 
     def _start_a(self, a, points, config):
         # Imported here so the mock run needs neither Nav2 nor the new interfaces.
@@ -326,7 +370,8 @@ class MissionNode(Node):
         from nav_msgs.msg import Odometry
         from project_robot_interfaces.msg import RobotStatus
         from rclpy.action import ActionClient
-        from rclpy.qos import qos_profile_sensor_data
+        from rclpy.qos import DurabilityPolicy, qos_profile_sensor_data, QoSProfile
+        from std_msgs.msg import Bool, UInt8
 
         self.NavigateToPose = NavigateToPose
         self.link = a_link.ALink(
@@ -346,6 +391,56 @@ class MissionNode(Node):
         # Best effort also matches a reliable publisher (Gazebo bridge or the robot).
         self.create_subscription(Odometry, a['odom_topic'], self.on_odom,
                                  qos_profile_sensor_data)
+        # A publishes /nav/stalled latched (depth 1, transient local; A reply C-A8 #3).
+        self.create_subscription(
+            Bool, a['stalled_topic'], self.on_stalled,
+            QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        self.create_subscription(UInt8, a['stop_reason_topic'], self.on_stop_reason, 10)
+        self.heartbeat, self.heartbeat_pub = None, None
+        if a['heartbeat_enable'] is True:
+            # A new session per start: A cancels every goal when it changes (C-A3.3 #2).
+            self.heartbeat = a_link.Heartbeat(uuid.uuid4().hex[:8])
+            self.heartbeat_pub = self.create_publisher(String, a['heartbeat_topic'], 10)
+            # Steady clock: a /clock pause or jump in Gazebo never stops the signal.
+            self.create_timer(a_link.HEARTBEAT_PERIOD_SEC, self.send_heartbeat,
+                              clock=Clock(clock_type=ClockType.STEADY_TIME))
+
+    def heartbeat_text(self):
+        if self.heartbeat is None:
+            return 'off (heartbeat_enable false)'
+        return (f'on {self.heartbeat_pub.topic_name} session={self.heartbeat.session} '
+                f'every {a_link.HEARTBEAT_PERIOD_SEC} s')
+
+    def send_heartbeat(self):
+        """Publish one liveness signal; none once the shutdown cleanup has started."""
+        if self.heartbeat is None or self.closing:
+            return
+        self.heartbeat_pub.publish(String(data=self.heartbeat.beat()))
+
+    def _a_ready(self):
+        """Nav2 action server up and /nav/stalled not true."""
+        return self.link.ready(self.nav.server_is_ready())
+
+    def on_stalled(self, msg):
+        self.link.on_stalled(msg.data)
+
+    def on_stop_reason(self, msg):
+        self.link.on_stop_reason(msg.data, time.monotonic_ns())
+        self._report_estop()
+
+    def _report_estop(self):
+        """
+        Pass one actual A report to MissionBridge.on_estop(active, now, mono).
+
+        Called only from the RobotStatus and /safety/stop_reason callbacks, never from a
+        timer: when A falls silent no report goes out and the bridge's freshness decides.
+        """
+        mono = time.monotonic_ns()
+        active = self.link.estop_report(mono)
+        if active is None:
+            return
+        self.bridge.on_estop(active, self.now(), mono)
+        self._drain()
 
     def now(self):
         return self.get_clock().now().nanoseconds
@@ -512,6 +607,7 @@ class MissionNode(Node):
         requests, events = self.link.on_status(msg, self.now(), time.monotonic_ns())
         self._run(requests)
         self._feed(events)
+        self._report_estop()
 
     def on_odom(self, msg):
         t = msg.twist.twist
@@ -566,6 +662,10 @@ class MissionNode(Node):
         self.bridge.on_status(msg.data, self.now(), time.monotonic_ns())
 
     def on_timer(self):
+        start = time.monotonic_ns()
+        if self._tick_mono is not None:
+            self.perf.sample('tick_gap_ms', start - self._tick_mono)
+        self._tick_mono = start
         if self.link is not None:
             requests, events = self.link.tick(self.now(), time.monotonic_ns())
             self._run(requests)
@@ -574,7 +674,20 @@ class MissionNode(Node):
         self.bridge.tick(self.now(), time.monotonic_ns())
         self._drain()
         self._serve_d_link()
-        self.publish_state()
+        # One mission state read per tick, for D and for ROS alike.
+        now, mono = self.now(), time.monotonic_ns()
+        data = self._state_data(now, mono)
+        state = (data, d_link.change_key(data))
+        if self.console is not None and self.d_server is not None:
+            self.console.step(now, mono, state=state)
+        self.publish_state(state, mono)
+        self.perf.sample('tick_ms', time.monotonic_ns() - start)
+
+    def publish_perf(self):
+        """Publish the maxima of the last period, only while someone subscribes."""
+        data = self.perf.take()
+        if self.perf_pub.get_subscription_count() > 0:
+            self.perf_pub.publish(String(data=json.dumps(data, sort_keys=True)))
 
     def _state_data(self, now, mono):
         data = self.bridge.mission_state(now, mono)
@@ -585,13 +698,20 @@ class MissionNode(Node):
         data['d_link'] = self.d_link_status()
         return data
 
-    def publish_state(self):
-        """Publish mission_state when it changed, or every STATE_PERIOD_NS."""
-        mono = time.monotonic_ns()
-        data = self._state_data(self.now(), mono)
-        # Time fields count only as present or not (d_link.change_key): a stop evidence
-        # refreshed every 0.1 s is not a change.
-        text = d_link.change_key(data)
+    def publish_state(self, state=None, mono=None):
+        """
+        Publish mission_state when it changed, or every STATE_PERIOD_NS.
+
+        state is (data, change_key) taken this tick (see on_timer), or None to read it.
+        """
+        if state is None:
+            mono = time.monotonic_ns()
+            data = self._state_data(self.now(), mono)
+            # Time fields count only as present or not (d_link.change_key): a stop
+            # evidence refreshed every 0.1 s is not a change.
+            state = (data, d_link.change_key(data))
+        data, text = state
+        mono = time.monotonic_ns() if mono is None else mono
         if text == self._state_text and mono - self._state_mono < STATE_PERIOD_NS:
             return
         self._state_text, self._state_mono = text, mono

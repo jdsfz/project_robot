@@ -729,8 +729,16 @@ def test_gazebo_uses_nav2_and_robot_status_only(ros):
     assert node.bridge.demo_pending is False
     assert mine['sub'].get('/robot/status') == 'project_robot_interfaces/msg/RobotStatus'
     assert mine['sub'].get('/odom') == 'nav_msgs/msg/Odometry'
-    # Only ROS's own /rosout and /parameter_events: no velocity or e-stop output.
-    assert set(mine['pub']) <= {'/rosout', '/parameter_events', '/mission_demo/mission_state'}
+    # Watchdog link (A reply fdbfb6ff): read /nav/stalled and /safety/stop_reason.
+    assert mine['sub'].get('/nav/stalled') == 'std_msgs/msg/Bool'
+    assert mine['sub'].get('/safety/stop_reason') == 'std_msgs/msg/UInt8'
+    # ROS's own topics, the state topic and the liveness signal for A's watchdog only:
+    # no velocity or e-stop output.
+    assert mine['pub'].get('/mission/heartbeat') == 'std_msgs/msg/String'
+    # C's own diagnostics (relative name mission/performance), JSON only while subscribed.
+    assert mine['pub'].get('/mission/performance') == 'std_msgs/msg/String'
+    assert set(mine['pub']) <= {'/rosout', '/parameter_events', '/mission_demo/mission_state',
+                                '/mission/heartbeat', '/mission/performance'}
     assert not set(mine['pub']) & {'/cmd_vel', '/cmd_vel_safe', '/cmd_vel_teleop',
                                    '/safety/estop'}
     battery = node.bridge.inputs(0).battery

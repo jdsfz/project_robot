@@ -146,7 +146,7 @@ class Stack:
 
     @contextmanager
     def node(self, *params, db=None):
-        """Run one mission node; yield a D client once the node sees A and B."""
+        """Run one mission node; yield a D client once the node sees A (B: switch_on)."""
         self.count += 1
         self.db = db or self.tmp / f'm{self.count}.db'
         with socket.socket() as probe:
@@ -202,15 +202,53 @@ def stack(tmp_path_factory):
     s.close()
 
 
-def switch_on(d):
-    """Switch auto mode on, retrying only while B's first frames are on their way."""
+# Refusals that only mean the node's first B frames or A status have not arrived yet.
+STARTUP_REASONS = {'source_lost', 'source', 'robot_state_lost'}
+
+
+def switch_on(d, expect=()):
+    """
+    Switch auto mode on, retrying only while B's first frames are on their way.
+
+    expect: refusal reasons the test itself caused (e.g. a missing map version). A reply
+    is retried only while its reasons, less these, are startup reasons alone, so a
+    node that also has not seen B yet answers ['source_lost', 'source', 'map_version']
+    first and ['map_version'] once B is matched. Any other reply, or one after 10 s, is
+    returned as it is for the test's strict assertion.
+    """
     end = time.monotonic() + 10
     while True:
         reply = d.request('auto_on')
-        if reply['accepted'] or time.monotonic() > end or not (
-                set(reply['reasons']) <= {'source_lost', 'source', 'robot_state_lost'}):
+        rest = set(reply['reasons']) - set(expect)
+        if reply['accepted'] or time.monotonic() > end or not rest or not (
+                rest <= STARTUP_REASONS):
             return reply
         time.sleep(0.2)
+
+
+def switch_on_ros(stack):
+    """
+    Switch auto mode on over the ROS test service; retry only startup refusals, 10 s.
+
+    Stack.node waits for A only (D's state shows no B readiness), so with a fast node
+    the first call can come before B's frames are matched. Any other refusal, or one
+    after the deadline, is returned as it is.
+    """
+    end = time.monotonic() + 10
+    while True:
+        answer = stack.call('auto_on')
+        reasons = (set(mission_bridge_reasons(answer.message))
+                   if answer is not None and not answer.success else set())
+        if (answer is None or answer.success or time.monotonic() > end
+                or not reasons or not reasons <= STARTUP_REASONS):
+            return answer
+        stack.spin(0.2)
+
+
+def mission_bridge_reasons(message):
+    """Reason codes of a bridge answer such as 'refused: source_lost,source'."""
+    from robot_mission.d_link import reasons_of
+    return reasons_of(message)
 
 
 def test_off_by_default_shows_a_hold_and_moves_nothing(stack):
@@ -240,15 +278,15 @@ def test_missing_node_condition_moves_nothing(stack, param, reason):
 def test_missing_version_refuses_to_switch_on(stack, param):
     stack.see(tracks=[7])
     with stack.node((param, "''")) as d:
-        assert switch_on(d)['reasons'] == [param[4:]]
+        assert switch_on(d, expect=[param[4:]])['reasons'] == [param[4:]]
         assert stack.watch(d, 1.0)['auto_mode'] is False and stack.moves == []
 
 
 def test_conditions_from_b_then_one_move_then_limits(stack):
     stack.see()
     with stack.node() as d:
-        answer = stack.call('auto_on')                    # the ROS test service
-        assert answer.success, answer.message
+        answer = switch_on_ros(stack)                     # the ROS test service
+        assert answer is not None and answer.success, answer and answer.message
         for seen, reason in (({'tracks': [7], 'confirmed': 0}, 'confirmed_state'),
                              ({'tracks': [7], 'valid': False}, 'no_valid_candidate'),
                              ({'tracks': [7, 8]}, 'ambiguous_target')):

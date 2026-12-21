@@ -11,6 +11,8 @@ import sys
 import threading
 import time
 
+import pytest
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import d_tcp_client as dc  # noqa: E402
@@ -30,12 +32,20 @@ class FakeServer:
         self.answers = {}
         self.conn = None
         self.stop = threading.Event()
-        threading.Thread(target=self._run, daemon=True).start()
+        self.errors = []                # unexpected exceptions of the worker, raised by close()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
 
     def send(self, msg):
         self.conn.sendall((json.dumps({'v': 1, 'sent_ms': 0, **msg}) + '\n').encode())
 
     def _run(self):
+        try:
+            self._serve()
+        except BaseException as error:  # noqa: B902 - handed to close(), never swallowed
+            self.errors.append(error)
+
+    def _serve(self):
         self.srv.settimeout(0.2)
         while not self.stop.is_set():
             try:
@@ -59,6 +69,7 @@ class FakeServer:
                     line, buf = buf.split(b'\n', 1)
                     self._handle(json.loads(line))
             self.conn.close()
+            self.conn = None
 
     def _handle(self, msg):
         self.received.append(msg)
@@ -80,9 +91,57 @@ class FakeServer:
         for m in self.answers[rid]:
             self.send(m)
 
-    def close(self):
+    def close(self, timeout=2.0):
+        """
+        Stop the worker, then close the sockets.
+
+        The listening socket is closed only after the worker left accept()/recv() (each
+        wakes within 0.2 s), so it never sees a closed descriptor. A worker that does not
+        stop, or failed, fails the test.
+        """
         self.stop.set()
-        self.srv.close()
+        self.thread.join(timeout)
+        alive = self.thread.is_alive()
+        for sock in (self.conn, self.srv):
+            if sock is not None and not alive:
+                sock.close()
+        if alive:
+            raise AssertionError(f'FakeServer worker still running {timeout:g}s after stop')
+        if self.errors:
+            raise self.errors[0]
+
+
+def test_fake_server_close_never_leaves_its_worker_on_a_closed_socket():
+    """Regression: close() used to close the socket under accept() (EBADF in the thread)."""
+    seen = []
+    old = threading.excepthook
+    threading.excepthook = seen.append
+    try:
+        for connect in (False, True, False, True):
+            srv = FakeServer()
+            client = socket.create_connection(('127.0.0.1', srv.port)) if connect else None
+            if connect:
+                assert wait_for(lambda: srv.conn is not None)
+            srv.close()
+            assert not srv.thread.is_alive() and srv.errors == []
+            assert srv.srv.fileno() == -1
+            if client:
+                client.close()
+    finally:
+        threading.excepthook = old
+    assert seen == []
+
+
+def test_fake_server_close_reports_a_worker_failure():
+    srv = FakeServer()
+    client = socket.create_connection(('127.0.0.1', srv.port))
+    try:
+        client.sendall(b'not json\n')
+        assert wait_for(lambda: not srv.thread.is_alive())
+        with pytest.raises(json.JSONDecodeError):
+            srv.close()
+    finally:
+        client.close()
 
 
 def wait_for(fn, timeout=3.0):

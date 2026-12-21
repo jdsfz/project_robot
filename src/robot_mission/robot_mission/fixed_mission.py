@@ -68,11 +68,13 @@ class Mission:
     ended_ns: int = 0
     since_ns: int = 0       # start of the current wait for A, or of operator_wait
     reason: str = ''        # why the goal was replaced, halted or locked
+    return_seq: int = 0     # return goals re-issued by resume_return; 0 keeps <mid>/base
+    estop_ns: int = 0       # first A emergency stop seen during the current goal (C-A9 #8)
 
     def owns(self, ref):
         """Whether ref is this mission's ID or any of its goal IDs."""
         return ref == self.mid or bool(re.fullmatch(
-            re.escape(self.mid) + r'/(base|handover(/\d+)?)', ref or ''))
+            re.escape(self.mid) + r'/(base|handover)(/\d+)?', ref or ''))
 
     def stop_goals(self):
         """Goal IDs whose stop evidence counts now."""
@@ -90,9 +92,13 @@ class Mission:
     @property
     def goal(self):
         # <mission ID>/handover[/n] or /base: C provisional format, D reads it from the
-        # DB, not agreed (C-D1).
+        # DB, not agreed (C-D1). <mission ID>/base/n (n >= 1) is a return goal re-issued
+        # after an emergency stop (C-A9 #8): A ignores a goal ID it has seen, so the
+        # second return needs its own. Same status: C provisional, not agreed with A or D.
         if self.point == 'handover' and self.goal_seq:
             return f'{self.mid}/handover/{self.goal_seq}'
+        if self.point == 'base' and self.return_seq:
+            return f'{self.mid}/base/{self.return_seq}'
         return f'{self.mid}/{self.point}'
 
     def next_goal(self):
@@ -155,6 +161,10 @@ class Controller:
         # the mission and clears this.
         self.alarm = None
         self._known = None  # last committed mission, for cancelling without storage
+        # Snapshot text of the newest events row as of the last committed transaction
+        # (None: no mission), and of the newest row inside the open transaction.
+        self._known_text, self._written = None, None
+        self._known_ok = False  # whether _known_text matches the last commit
         self._seen_ns = 0
         self._clock_fault = False  # kept until watch or handle has locked the mission
         self._frames, self._rx_ns = {}, {}  # newest frame and its arrival, by camera
@@ -184,26 +194,54 @@ class Controller:
     def close(self):
         self.db.close()
 
+    @staticmethod
+    def _mission(text):
+        """A new Mission from an events snapshot text, or None."""
+        if text is None:
+            return None
+        data = json.loads(text)
+        data['target'] = tuple(data['target'])
+        return Mission(**data)
+
+    def _newest(self):
+        row = self.db.execute('SELECT snapshot FROM events ORDER BY seq DESC LIMIT 1').fetchone()
+        return row[0] if row else None
+
     @property
     def state(self):
-        row = self.db.execute('SELECT snapshot FROM events ORDER BY seq DESC LIMIT 1').fetchone()
-        if row:
-            data = json.loads(row[0])
-            data['target'] = tuple(data['target'])
-            return Mission(**data)
+        """The newest mission read from the database now (sees other writers)."""
+        return self._mission(self._newest())
+
+    def current(self):
+        """
+        The newest mission as of this connection's last committed transaction, without a read.
+
+        Every MissionBridge entry point runs a transaction first (watch, handle, an
+        operator call), so this is the state that transaction left. After a storage
+        failure, or before any commit, it reads the database like state.
+        """
+        if self._known_ok and self.alarm is None:
+            return self._mission(self._known_text)
+        return self.state
 
     @contextmanager
     def _transaction(self, now=0):
         try:
             with self.db:
                 self.db.execute('BEGIN IMMEDIATE')
-                m = self.state
+                # _record and _refresh_stop keep _written at the newest row, so the
+                # commit needs no second read of it.
+                self._written = self._newest()
+                m = self._mission(self._written)
                 if self.alarm:
                     self._reconcile(m, now)
                 yield m
-            self._known = self.state
+            self._known_text = self._written
+            self._known = self._mission(self._known_text)
+            self._known_ok = True
             self.alarm = None
         except sqlite3.Error as error:
+            self._known_ok = False
             self.alarm = {'reason': 'storage_failure', 'error': str(error)}
             raise
 
@@ -219,8 +257,9 @@ class Controller:
             self._record('storage_failure', m)
 
     def _record(self, event, m):
-        self.db.execute('INSERT INTO events(event,snapshot) VALUES (?,?)',
-                        (event, json.dumps(asdict(m))))
+        text = json.dumps(asdict(m))
+        self.db.execute('INSERT INTO events(event,snapshot) VALUES (?,?)', (event, text))
+        self._written = text
 
     def _refresh_stop(self, m):
         """
@@ -233,8 +272,9 @@ class Controller:
                                'ORDER BY seq DESC LIMIT 2').fetchall()
         if (len(rows) == 2 and all(event == 'stopped' for _, event, _ in rows)
                 and all(self._same_stop(json.loads(snap), m) for _, _, snap in rows)):
-            self.db.execute('UPDATE events SET snapshot=? WHERE seq=?',
-                            (json.dumps(asdict(m)), rows[0][0]))
+            text = json.dumps(asdict(m))
+            self.db.execute('UPDATE events SET snapshot=? WHERE seq=?', (text, rows[0][0]))
+            self._written = text   # rows[0] is the newest row
         else:
             self._record('stopped', m)
 
@@ -307,6 +347,22 @@ class Controller:
                 reasons += dispatch.changed(inputs, frame, auto)
         self._auto_off(reasons, now)
         return reasons
+
+    def estop_repeat_idle(self, m, now):
+        """
+        Whether estop(True, now=now) may be skipped on m, a state it last left untouched.
+
+        Only the clock bookkeeping of _watch remains to do, and it is done here: a clock
+        behind what this Controller saw, a clock fault, a storage alarm, a clock behind
+        the mission, or a lock while auto mode is on all need the full call instead.
+        """
+        if (self.alarm is not None or self._clock_fault or now < self._seen_ns
+                or (m is not None and now < m.last_ns)):
+            return False
+        if locked(m) and self.auto['on']:
+            return False   # _watch would switch auto mode off
+        self._seen_ns = now   # as _watch records it
+        return True
 
     def watch(self, inputs, *, now, frame=None):
         """Call on every B frame, A status and timer tick; send the returned command.
@@ -712,7 +768,9 @@ class Controller:
             self._watch(m, now, inputs, frame)
             if self._handled(request_id):
                 return ['duplicate_request']
-            if not m or m.phase != 'operator_wait' or m.recovering:
+            # A return waiting after an emergency stop resumes only with resume_return.
+            if (not m or m.phase != 'operator_wait' or m.recovering
+                    or m.point != 'handover'):
                 reasons = ['not_waiting']
             elif self._clock_fault:
                 reasons = ['clock_reversed']
@@ -744,6 +802,108 @@ class Controller:
     def _stopped(self, m, now):
         return bool(m.stop_ns) and now - m.stop_ns <= self.freshness
 
+    # C-A9 #8 (A's request of 12-21, user request): a return stopped by A's emergency
+    # stop continues on one operator resume. A cancels every Nav2 goal when its emergency
+    # stop comes on (PR #58) and never moves again by itself, so C waits for the operator
+    # instead of locking. The state names (operator_wait with point base, reasons estop
+    # and estop_return) and every rule below are C provisional, not agreed with A or D.
+    def estop(self, active, *, now):
+        """
+        Take A's report that its emergency stop is on (active True); else do nothing.
+
+        Marks the issued goal as one an emergency stop has seen (estop_ns, checked when
+        its stop is confirmed). A cancels only the goals live when its stop comes on, so a
+        goal it accepts just after would drive on after the release; C therefore cancels a
+        live goal once itself (C-A9 #3, double safety) and nothing starts by itself later:
+        - return (base): the goal is cancelled, the phase kept, so A's canceled still
+          leads to the estop wait (estop_return); a return not issued yet waits for the
+          operator (reason estop).
+        - handover: a live goal, or a follow replacement under way, becomes halting
+          (reason estop), which ends in operator_wait instead of a new goal; a further
+          handover goal not issued yet waits for the operator; a first goal never
+          issued is dropped (cancelled, reason estop: there is no stop evidence to
+          resume on, so a new approval is needed).
+        Cancelling and halting phases and locks are kept. Return the cancel, or None.
+        """
+        if active is not True or now <= 0:
+            return None
+        command = None
+        with self._transaction(now) as m:
+            self._watch(m, now)
+            if (not m or m.phase in CLOSED or m.recovering or self._clock_fault
+                    or now < m.last_ns):
+                return None  # A lock stays a lock; the next watch handles a reversal.
+            handover, event = m.point == 'handover', 'estop'
+            seen = m.claim_ns and m.estop_ns < m.claim_ns
+            if handover and m.phase in ('sent', 'moving', 'replacing'):
+                # replacing: C's cancel is sent already; only the next goal is stopped.
+                m.phase, m.reason = 'halting', 'estop'
+                m.estop_ns = now
+                command = self._cancel_goal(m, now)
+            elif seen and (m.live or (m.phase == 'await_stop' and m.result == 'canceled')):
+                m.estop_ns = now
+                if not handover:
+                    command = self._cancel_goal(m, now)
+            elif m.phase == 'pending' and (m.issued or not handover):
+                m.wait_operator(now, 'estop')
+                event = 'estop_wait'
+            elif m.phase == 'pending':
+                m.phase, m.reason = 'cancelled', 'estop'
+                event = 'estop_dropped'
+            else:
+                return None
+            m.last_ns = now
+            self._record(event, m)
+        return command
+
+    @staticmethod
+    def _estop_cancel(m):
+        """Whether A's cancel of this return can be the emergency stop's (seen since claim)."""
+        return m.point == 'base' and m.result == 'canceled' and m.estop_ns >= m.claim_ns > 0
+
+    def resume_return(self, request_id, operator, inputs, *, now, estop='unknown',
+                      estop_since_ns=0):
+        """
+        Operator resume of a return waiting in operator_wait after an emergency stop.
+
+        estop is A's emergency stop as the caller knows it now: 'released' (since
+        estop_since_ns, C's ROS ns), 'active' or 'unknown'. Required: released, A ready
+        under the mission's session, and a fresh stop that A reported after the release.
+        On success the new return goal (<mission ID>/base/n) is claimed at once and its
+        move returned, so nothing waits to start later. Return (reasons, command).
+        """
+        if not request_id or not operator:
+            return ['operator_required'], None
+        with self._transaction(now) as m:
+            self._watch(m, now, inputs)
+            if self._handled(request_id):
+                return ['duplicate_request'], None
+            if (not m or m.phase != 'operator_wait' or m.recovering
+                    or m.point != 'base' or m.live):
+                reasons = ['not_waiting']
+            elif self._clock_fault:
+                reasons = ['clock_reversed']
+            else:
+                reasons = dispatch.robot_unmet(inputs, m.session, now, self.freshness)
+                if estop != 'released':
+                    reasons.append('estop_active' if estop == 'active' else 'estop_unknown')
+                if not self._stopped(m, now) or (
+                        estop == 'released' and m.stop_ns <= estop_since_ns):
+                    reasons.append('stop_evidence')
+            data = {'operator': operator, 'estop': estop, 'estop_since_ns': estop_since_ns}
+            if reasons:
+                self._log('refused', now, {'reasons': reasons, **data}, request_id)
+                return reasons, None
+            data |= {'waited_for': m.reason, 'previous_goal': m.goal if m.claim_ns else ''}
+            self._log('resume_return', now, data, request_id)
+            m.next_goal()
+            m.return_seq += 1
+            m.basis['return_resumed_by'] = operator
+            m.phase = 'sent'
+            m.claim_ns = m.since_ns = m.last_ns = now
+            self._record('resume_return', m)
+            return [], Command('move', m.goal, m.session, m.point, goal_seq=m.goal_seq)
+
     def return_unreceived(self, request_id, operator, inputs, *, now):
         """Operator approval in operator_wait to go back without receipt.
 
@@ -755,7 +915,8 @@ class Controller:
             self._watch(m, now, inputs)
             if self._handled(request_id):
                 return ['duplicate_request']
-            if not m or m.phase != 'operator_wait' or m.recovering:
+            if (not m or m.phase != 'operator_wait' or m.recovering
+                    or m.point != 'handover'):
                 reasons = ['not_waiting']
             elif self._clock_fault:
                 reasons = ['clock_reversed']
@@ -1003,6 +1164,8 @@ class Controller:
             elif m.result != 'success':
                 if m.point == 'handover':
                     m.wait_operator(now, 'goal_' + m.result)
+                elif self._estop_cancel(m):
+                    m.wait_operator(now, 'estop_return')  # C-A9 #8: resume_return
                 else:
                     m.phase, m.recovering, m.reason = 'failed', True, 'return_failed'
             elif m.point == 'handover':
