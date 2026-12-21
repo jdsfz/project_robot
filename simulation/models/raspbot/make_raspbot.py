@@ -32,6 +32,14 @@ COLLISION_BOXES = [
     ("camera_head", 0.0590, 0.1151, 0.0290, 0.075, 0.1274), # 카메라 짐벌
 ]
 
+# 2-1. 안전모 받침판 (시뮬 전용, 12-21): 차체 뒤쪽 위에 얇은 판. 보관함에서 사람이 작은 안전모를 올려 줌.
+#      안전모는 raspbot_bringup sim_helmet 이 받침판 위에 놓고 아래 DetachableJoint 로 붙였다 뗌.
+#      x, z = 판 가운데 (base_link 기준), z 는 판 윗면. 라이다(0.15 m)보다 아래이고 라이다와 0.12 m 안이라 스캔에 안 찍힘.
+TRAY = dict(x=-0.065, z=0.135, w=0.10, d=0.09, t=0.003)
+HELMET_MODEL = "carried_helmet"          # sim_helmet 이 만드는 안전모 모델 이름
+HELMET_ATTACH = "/raspbot/helmet/attach"
+HELMET_DETACH = "/raspbot/helmet/detach"
+
 # 3. 카메라 (CAD: 렌즈 앞면, 지름 14 mm 렌즈 가운데. 짐벌 정면 상태)
 CAM_X = 0.1151           # base_link → 렌즈 앞면 (CAD)
 CAM_Z = 0.1016           # 바닥 → 렌즈 가운데 높이 (CAD)
@@ -121,6 +129,12 @@ def build():
     body = mesh_visual("body", "chassis.glb")
     for bx in COLLISION_BOXES:
         body += box_collision(*bx)
+    tr = TRAY
+    tray_pose = f"{tr['x']:.4f} 0 {tr['z'] - tr['t'] / 2:.4f} 0 0 0"
+    tray_size = f"{tr['w']} {tr['d']} {tr['t']}"
+    body += f"""
+        <visual name="tray"><pose>{tray_pose}</pose><geometry><box><size>{tray_size}</size></box></geometry>
+          <material><ambient>0.6 0.6 0.62 1</ambient><diffuse>0.6 0.6 0.62 1</diffuse><specular>0.8 0.8 0.8 1</specular></material></visual>"""
 
     sensors = f"""
         <sensor name="camera" type="camera">
@@ -187,6 +201,14 @@ def build():
       <odom_publish_frequency>30</odom_publish_frequency>
     </plugin>
     <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher"/>
+    <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
+      <parent_link>base_link</parent_link>
+      <child_model>{HELMET_MODEL}</child_model>
+      <child_link>link</child_link>
+      <attach_topic>{HELMET_ATTACH}</attach_topic>
+      <detach_topic>{HELMET_DETACH}</detach_topic>
+      <suppress_child_warning>true</suppress_child_warning>
+    </plugin>
   </model>
 </sdf>
 """
