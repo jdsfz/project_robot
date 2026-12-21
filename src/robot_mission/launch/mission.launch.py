@@ -23,8 +23,14 @@ real   : mission_node only, use_sim_time false. use_fake_b, demo_approve_once, d
 
 params_file defaults to the installed config/mission.<env>.yaml. The env argument is always
 passed after the file, so it wins over an 'env' key inside a custom file.
+For the 12-21 Gazebo demo (B front layout, cancel-all allowed) pass the demo file:
+
+  f=$(ros2 pkg prefix robot_mission)/share/robot_mission/config/mission.gazebo_demo.yaml
+  ros2 launch robot_mission mission.launch.py env:=gazebo params_file:=$f
+
 namespace (empty by default) is applied to the nodes and prefixed to the absolute
-nav_action, robot_status_topic and odom_topic values. ROS_DOMAIN_ID is not set here.
+nav_action, robot_status_topic, odom_topic, heartbeat_topic, stalled_topic and
+stop_reason_topic values. ROS_DOMAIN_ID is not set here.
 
 If mission_node exits with a non-zero code while the launch is not shutting down (for
 example it refuses to start with env:=real and an unfilled config), the launch stops with
@@ -56,6 +62,10 @@ TOPIC_PARAMS = {
     'nav_action': '/navigate_to_pose',
     'robot_status_topic': '/robot/status',
     'odom_topic': '/odom',
+    # Watchdog link (12-21, A reply fdbfb6ff): A's names, not team-agreed.
+    'heartbeat_topic': '/mission/heartbeat',
+    'stalled_topic': '/nav/stalled',
+    'stop_reason_topic': '/safety/stop_reason',
 }
 
 

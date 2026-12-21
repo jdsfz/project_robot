@@ -458,12 +458,15 @@ class Server:
     """
     Listening socket and the single request connection, served by one thread.
 
-    The thread only frames lines and never calls the owner. Events for the owner (the
+    The thread only frames lines and calls nothing of the owner but wake. Events for the owner (the
     ROS executor thread) go to the deque inbox, oldest first:
-    ('connected', cid), ('line', cid, bytes), ('oversize', cid), ('closed', cid, why),
-    ('log', None, level, text). Lines waiting there are capped at MAX_PENDING_LINES:
-    beyond that the connection gets error overload and is closed, so a flooding
-    console costs neither memory nor executor time. send(cid, message) queues a
+    ('connected', cid), ('line', cid, bytes, received monotonic ns), ('oversize', cid),
+    ('closed', cid, why), ('log', None, level, text). wake, if the owner sets it, is
+    called from this thread when events arrive: once until the owner calls woken(), so
+    a burst is one wake-up (the node triggers a ROS guard condition with it). Lines
+    waiting there are capped at MAX_PENDING_LINES: beyond that the connection gets
+    error overload and is closed, so a flooding console costs neither memory nor
+    executor time. send(cid, message) queues a
     message for that connection; a message for a closed connection is dropped.
     error(code, detail) builds an error message when it is sent, so its sent_ms is
     the sending time.
@@ -486,6 +489,14 @@ class Server:
         self._out = b''      # bytes queued for the client, sent without blocking
         self.max_out = 4 * 1024 * 1024
         self.errors = 0      # errors caught in the server loop since start
+        self.wake = None     # owner's callable, see the class docstring
+        self._woke = False   # wake called and not yet acknowledged by woken()
+        # Wakes this thread's select when the owner queues a message, so a reply goes
+        # out at once instead of after the POLL_SEC wait. One byte per burst.
+        self._wake_r, self._wake_w = socket.socketpair()
+        self._wake_r.setblocking(False)
+        self._wake_w.setblocking(False)
+        self._kicked = False
         self._stop = threading.Event()
         self.thread = None
         self.start()
@@ -518,11 +529,32 @@ class Server:
 
     def log(self, level, text):
         """Hand a log line to the owner; this thread never calls a logger."""
-        self.inbox.append(('log', None, level, text))
+        self._put(('log', None, level, text))
+
+    def _put(self, event):
+        """Queue an event for the owner and wake it, once per burst."""
+        self.inbox.append(event)
+        wake = self.wake
+        if wake is not None and not self._woke:
+            self._woke = True
+            try:
+                wake()
+            except Exception:  # noqa: B902 - a dead executor must not stop serving
+                self.errors += 1   # the owner's timer still drains the inbox
+
+    def woken(self):
+        """Owner: acknowledge the wake-up before draining, so a later event wakes again."""
+        self._woke = False
 
     def send(self, cid, msg):
         """Queue a message for connection cid; dropped if that connection is gone."""
         self.outbox.put((cid, msg))
+        if not self._kicked:
+            self._kicked = True
+            try:
+                self._wake_w.send(b'\0')
+            except OSError:      # full (a wake-up is pending anyway) or closed
+                pass
 
     def close(self, timeout=0.3, flush_sec=0.0):
         """
@@ -544,10 +576,11 @@ class Server:
                     break
                 self._write()
         self._close_client('server closing', report=False)
-        try:
-            self.listener.close()
-        except OSError:
-            pass
+        for sock in (self.listener, self._wake_r, self._wake_w):
+            try:
+                sock.close()
+            except OSError:
+                pass
 
     # ------------------------------------------------------------ thread
     def _run(self):
@@ -561,7 +594,7 @@ class Server:
 
     def _once(self):
         self._flush()
-        watch = [self.listener] + ([self.client] if self.client else [])
+        watch = [self.listener, self._wake_r] + ([self.client] if self.client else [])
         writing = [self.client] if self.client is not None and self._out else []
         try:
             readable, writable, _ = select.select(watch, writing, [], self.POLL_SEC)
@@ -570,6 +603,16 @@ class Server:
             self.log('error', f'D link: select failed: {error!r}')
             self._stop.wait(RESTART_PAUSE_SEC)   # a repeating error must not spin
             return
+        if self._wake_r in readable:
+            try:
+                while self._wake_r.recv(4096):
+                    pass
+            except (BlockingIOError, OSError):
+                pass
+            self._kicked = False     # before the flush: a later send kicks again
+            self._flush()
+            if self.client is not None and self._out:
+                self._write()        # non-blocking; the rest waits for writable
         if self.listener in readable:
             self._accept()
         if self.client is not None and self.client in readable:
@@ -605,7 +648,7 @@ class Server:
         self._out = b''
         self.log('info', f'D link: console connected from {peer[0]}:{peer[1]} '
                          f'connection={self.cid}')
-        self.inbox.append(('connected', self.cid))
+        self._put(('connected', self.cid))
 
     def _receive(self):
         try:
@@ -625,7 +668,7 @@ class Server:
             if end < 0:
                 if len(self._buffer) > MAX_LINE:
                     if not self._dropping:
-                        self.inbox.append(('oversize', self.cid))
+                        self._put(('oversize', self.cid))
                     self._dropping, self._buffer = True, b''
                 return
             line, self._buffer = self._buffer[:end], self._buffer[end + 1:]
@@ -634,7 +677,7 @@ class Server:
                 continue
             line = line.rstrip(b'\r')
             if len(line) > MAX_LINE:
-                self.inbox.append(('oversize', self.cid))
+                self._put(('oversize', self.cid))
             elif line.strip():
                 if self._waiting(self.cid) >= self.max_pending:
                     self._say(self.client, OVERLOAD, f'more than {self.max_pending} lines '
@@ -642,7 +685,7 @@ class Server:
                     self._close_client(f'overload: more than {self.max_pending} lines '
                                        'waiting')
                     return
-                self.inbox.append(('line', self.cid, line))
+                self._put(('line', self.cid, line, time.monotonic_ns()))
 
     def _flush(self):
         while True:
@@ -679,7 +722,36 @@ class Server:
         self._buffer, self._dropping = b'', False
         if report:
             self.log('info', f'D link: connection={cid} closed ({why})')
-            self.inbox.append(('closed', cid, why))
+            self._put(('closed', cid, why))
+
+
+class Perf:
+    """
+    Interval maxima in ms for the node's performance topic; None when nothing was seen.
+
+    tick_ms: one 0.1 s timer callback; tick_gap_ms: between two of its starts;
+    tcp_queue_ms: from the server thread receiving a request line to the executor
+    starting it; tcp_process_ms: running it until its answer is queued for sending
+    (not the network round trip). Names and meaning: C provisional, internal.
+    """
+
+    NAMES = ('tick_ms', 'tick_gap_ms', 'tcp_queue_ms', 'tcp_process_ms')
+
+    def __init__(self):
+        """Start with no samples."""
+        self._max = dict.fromkeys(self.NAMES)
+
+    def sample(self, name, ns):
+        """Keep ns (as ms) if it is the largest of name in this period."""
+        ms = ns / 1e6
+        if self._max[name] is None or ms > self._max[name]:
+            self._max[name] = ms
+
+    def take(self):
+        """Return the maxima since the last take, rounded to 0.001 ms, and start anew."""
+        out = {k: None if v is None else round(v, 3) for k, v in self._max.items()}
+        self._max = dict.fromkeys(self.NAMES)
+        return out
 
 
 class Console:
@@ -697,8 +769,9 @@ class Console:
     A_EVENTS = ('accepted', 'rejected', 'success', 'aborted', 'canceled')
 
     def __init__(self, bridge, protocol, send, *, snapshot, goal_pose=None, log=None,
-                 clock=time.monotonic):
+                 clock=time.monotonic, perf=None):
         self.bridge, self.protocol, self.send = bridge, protocol, send
+        self.perf = perf     # a Perf, or None
         self.snapshot, self.goal_pose = snapshot, goal_pose
         self.log = log or (lambda level, text: None)
         self.clock = clock
@@ -741,9 +814,15 @@ class Console:
                     break
                 lines += 1
             inbox.popleft()
+            start = time.monotonic_ns()
+            if self.perf is not None and event[0] == 'line' and len(event) > 3:
+                self.perf.sample('tcp_queue_ms', start - event[3])
             self.on_event(event, now, mono)
-            if event[0] == 'line' and after_line is not None:
-                after_line()
+            if event[0] == 'line':
+                if after_line is not None:
+                    after_line()
+                if self.perf is not None:
+                    self.perf.sample('tcp_process_ms', time.monotonic_ns() - start)
         return lines
 
     # --------------------------------------------------------- server events
@@ -931,12 +1010,17 @@ class Console:
             'reasons': reply['reasons'], 'note': 'D TCP request, C-D1.6 C proposal'})
 
     # ---------------------------------------------------------- a_result, state
-    def step(self, now, mono):
-        """Send due a_result messages and the periodic or changed state."""
-        self._check_watches(now, mono)
-        self.publish_state(now, mono)
+    def step(self, now, mono, state=None):
+        """
+        Send due a_result messages and the periodic or changed state.
 
-    def _check_watches(self, now, mono):
+        state, if given, is (snapshot(now, mono), change_key of it) already taken by the
+        owner in this tick, so the mission state is read once for ROS and D.
+        """
+        self._check_watches(now, mono, state)
+        self.publish_state(now, mono, state=state)
+
+    def _check_watches(self, now, mono, state=None):
         if not self.watches:
             return
         start = min(w[3] for w in self.watches.values())
@@ -950,7 +1034,7 @@ class Console:
                 # D must not wait forever: say so when the mission closed without A's
                 # answer (close_on_site, recover...) or after WATCH_SEC.
                 if current is None:
-                    current = self.snapshot(now, mono)
+                    current = state[0] if state else self.snapshot(now, mono)
                 closed = not current.get('open') or current.get('mission_id') != mid
                 late = self.clock() - since > self.WATCH_SEC
                 if closed or late:
@@ -978,11 +1062,13 @@ class Console:
             self.log('error', f'D link: a_result of {rid} not stored: {error}')
         self._send(out)
 
-    def publish_state(self, now, mono, force=False):
+    def publish_state(self, now, mono, force=False, state=None):
         """Send state and holds, each on a real change and otherwise once per period."""
         t = self.clock()
-        c = self.snapshot(now, mono)
-        key = change_key(c)
+        c, key = state if state else (None, None)
+        if c is None:
+            c = self.snapshot(now, mono)
+            key = change_key(c)
         if (force or key != self._sent_state or self._state_at is None
                 or t - self._state_at >= STATE_PERIOD_SEC):
             self._sent_state, self._state_at = key, t

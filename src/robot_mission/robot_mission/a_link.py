@@ -49,6 +49,14 @@ answered (docs/parts/C_임무_운영_통합/협업요청.md):
   goal is logged as an error and nothing else is done (C-A1 #11).
 - A restart: a changed RobotStatus.session cancels C's own live goals (C-A1 #7);
   cancel_all_on_unknown_goal stays false until A agrees (C-A1 #9).
+- Watchdog link (12-21, A reply fdbfb6ff C-A3.3 · C-A8 #3 · C-A9 #4): the heartbeat
+  /mission/heartbeat std_msgs/String "<session> <seq>" at 5 Hz is A's implemented
+  format (mission_watchdog), not a team-agreed message. /nav/stalled true blocks
+  readiness and goal sends; so does a fresh stop reason 2 (checked in command before a
+  goal is sent). E-stop is read from RobotStatus.stop_reason == 2 or the
+  direct /safety/stop_reason == 2; the direct value counts as fresh for
+  STOP_REASON_FRESH_NS 0.5 s (C provisional, not agreed with A). Each actual report
+  is passed on with its state; silence passes nothing, so the bridge sees it as unknown.
 Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07): the
 action /navigate_to_pose (nav2_msgs/action/NavigateToPose) with goals in the map
 frame, /odom, RobotStatus on /robot/status at 5 Hz and its field meanings
@@ -77,6 +85,11 @@ CANCEL_CODES = {0: 'accepted', 1: 'rejected', 2: 'unknown_goal_id', 3: 'goal_ter
 
 # project_robot_interfaces/msg/RobotStatus: follows A proposal v0.1, not yet agreed (OPEN-07)
 STOP_NONE = 0
+STOP_ESTOP = 2   # RobotStatus.STOP_ESTOP, also the value of /safety/stop_reason (A sm)
+# /safety/stop_reason (20 Hz) is fresh this long. C provisional, not agreed with A (C-A9 #4).
+STOP_REASON_FRESH_NS = NS_PER_SEC // 2
+# Heartbeat period for A's mission_watchdog (A reply C-A3.3 #1: 5 Hz, timeout 1.0 s).
+HEARTBEAT_PERIOD_SEC = 0.2
 
 POINTS = ('handover', 'base')
 MAX_ENDED = 64        # final goals kept for late answers and the goal map (C internal)
@@ -193,6 +206,28 @@ def startup_problems(env, *, sim_defaults, points, map_frame, nav_action,
     return out
 
 
+class Heartbeat:
+    """
+    Text of C's liveness signal for A's mission_watchdog: "<session> <seq>".
+
+    Format from A's implementation (A reply C-A3.3 #1, mission_watchdog parse_beat):
+    a session token without spaces and a decimal counter. A new session (a C restart)
+    makes A cancel every goal at once (C-A3.3 #2). Not a team-agreed message.
+    """
+
+    def __init__(self, session):
+        """Take the session token; raise ValueError if it is empty or has spaces."""
+        if not isinstance(session, str) or not session or any(c.isspace() for c in session):
+            raise ValueError('heartbeat session must be a non-empty token without spaces')
+        self.session, self.seq = session, 0
+
+    def beat(self):
+        """Return the next signal text; the counter starts at 0."""
+        text = f'{self.session} {self.seq}'
+        self.seq += 1
+        return text
+
+
 class ALink:
     """Bookkeeping of the goals C sent to A and of A's latest status and odometry."""
 
@@ -228,6 +263,11 @@ class ALink:
         self.status, self.status_mono = None, None
         self.heartbeat_ns = 0
         self.odom_mono, self.still_since = None, None
+        # /nav/stalled (A #63, transient local): None until A said anything.
+        self.stalled = None
+        # /safety/stop_reason (A sm, 20 Hz) and its reception time.
+        self.direct_reason, self.direct_mono = None, None
+        self.estop = False   # last e-stop state from estop_report (for the change log)
 
     # ---------------------------------------------------------------- events
     @staticmethod
@@ -290,6 +330,12 @@ class ALink:
             reason = f'session {session!r} is not the current A session {self.session!r}'
         elif not server_ready:
             reason = 'navigation action server not available'
+        elif self.stalled is True:
+            reason = 'navigation stalled (/nav/stalled true)'
+        elif self.estop_seen(mono):
+            # Checked here, before sending, on the newest reports: a goal A accepts
+            # after its e-stop came on would drive on after the release (C-A9 #3).
+            reason = 'emergency stop active (stop_reason 2)'
         if reason:
             self.log('warn', f'A link: move not sent goal={goal} reason={reason}')
             if not self.goals[goal]['session']:
@@ -465,6 +511,64 @@ class ALink:
         self.heartbeat_ns = stamp
         return requests, [self._event('heartbeat', session, '', stamp)]
 
+    # ------------------------------------------------ watchdog link (A #56, #63, C-A9)
+    def on_stalled(self, value):
+        """Take one /nav/stalled value; log only a change. Return True if it changed."""
+        value = value is True
+        if value == self.stalled:
+            return False
+        if value:
+            self.log('error', 'A link: /nav/stalled true: bt_navigator is not answering; '
+                              'no goal is sent and dispatch is not ready')
+        elif self.stalled is not None:
+            self.log('warn', 'A link: /nav/stalled false: navigation answers again')
+        self.stalled = value
+        return True
+
+    def ready(self, server_ready):
+        """Whether a goal may be sent: action server up and navigation not stalled."""
+        return bool(server_ready) and self.stalled is not True
+
+    def on_stop_reason(self, value, mono):
+        """Take one /safety/stop_reason (UInt8) value."""
+        self.direct_reason, self.direct_mono = value, mono
+
+    def _direct(self, mono):
+        """The fresh /safety/stop_reason value, or None."""
+        if self.direct_mono is None or not (
+                0 <= mono - self.direct_mono <= STOP_REASON_FRESH_NS):
+            return None
+        return self.direct_reason
+
+    def estop_seen(self, mono):
+        """Whether a fresh source (RobotStatus or /safety/stop_reason) says STOP_ESTOP."""
+        status = getattr(self.status, 'stop_reason', None) if self.fresh(mono) else None
+        return STOP_ESTOP in (self._direct(mono), status)
+
+    def estop_report(self, mono):
+        """
+        Return the e-stop state to report now (True or False), or None if unknown.
+
+        Called once per actual report from A (a RobotStatus or a /safety/stop_reason
+        message), never from a timer. On: RobotStatus.stop_reason or the direct
+        /safety/stop_reason is STOP_ESTOP. Off: at least one fresh source and none says
+        STOP_ESTOP. Without any fresh source nothing is reported. A change is logged.
+        C provisional reading, not agreed with A (C-A9 #3·#4).
+        """
+        reasons = [r for r in (self._direct(mono),
+                               getattr(self.status, 'stop_reason', None)
+                               if self.fresh(mono) else None) if r is not None]
+        if not reasons:
+            return None
+        active = STOP_ESTOP in reasons
+        if active != self.estop:
+            self.estop = active
+            self.log('error' if active else 'warn',
+                     f'A link: e-stop {"ON" if active else "released"} (stop_reason '
+                     f'status={getattr(self.status, "stop_reason", None)} '
+                     f'direct={self._direct(mono)})')
+        return active
+
     def fresh(self, mono):
         return (self.status_mono is not None
                 and 0 <= mono - self.status_mono <= self.status_timeout_ns)
@@ -489,9 +593,12 @@ class ALink:
         if pose_valid:
             p = s.pose.position
             xy = (p.x, p.y) if _finite(p.x) and _finite(p.y) else None
+        direct = self._direct(mono)
         return {'battery': battery,
-                # C provisional interpretation, not agreed with A (C-A1 #8, C-A4 #2).
-                'sensors_ok': pose_valid and stop_reason == STOP_NONE,
+                # C provisional interpretation, not agreed with A (C-A1 #8, C-A4 #2);
+                # a fresh /safety/stop_reason other than 0 also counts (C-A9 #4).
+                'sensors_ok': (pose_valid and stop_reason == STOP_NONE
+                               and direct in (None, STOP_NONE)),
                 'robot_xy': xy, 'pose_valid': pose_valid, 'stop_reason': stop_reason,
                 'charging': getattr(s, 'charging', False) is True}
 

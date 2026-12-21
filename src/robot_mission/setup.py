@@ -31,6 +31,7 @@ setup(
             'observation_reader = robot_mission.observation_reader:main',
             'mission_node = robot_mission.mission_node:main',
             'mock_a = robot_mission.mock_a:main',
+            'performance_monitor = robot_mission.performance_monitor:main',
         ],
     },
 )

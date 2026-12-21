@@ -1,0 +1,118 @@
+# ======================================================================================
+# [주의] 이 파일의 값 중 [C 임의] 표시가 붙은 것은 C 파트가 시험을 위해 임의로 정한 잠정 값이며
+#        A·B·D 와 합의된 것이 아니다. 다른 파트는 이 값을 확정된 계약으로 쓰지 말 것.
+#        확정 요청은 docs/parts/C_임무_운영_통합/협업요청.md ("C가 시험을 위해 임의로 정해 쓰고 있는 것" 절).
+# 표시: [C 임의](확인할 파트·요청 번호) = C 잠정 값 / [A 기준](근거) = A 구현·기록에서 가져온 이름·값,
+#       정식 합의(OPEN-07) 전 / [C 내부] = 다른 파트와 무관한 C 내부 값 / [합의됨](근거) = 합의 완료.
+#       12-18 현재 [합의됨] 항목은 없다.
+# ======================================================================================
+# C 임무 노드 설정 — Gazebo **12-21 시연용** (B 앞쪽 구성). mission.gazebo.yaml 을 복사해 아래 세 곳만 바꿨다.
+#   ① 대기점·인계점 = B 앞쪽 구성 좌표 ② cancel_all_on_unknown_goal: true ③ 인계점 이름·설정 버전 표기.
+#   기본 Gazebo 설정(mission.gazebo.yaml)은 그대로 두었다. 이 파일은 params_file 로 골라야만 쓰인다:
+#     ros2 launch robot_mission mission.launch.py env:=gazebo \
+#         params_file:=$(ros2 pkg prefix robot_mission)/share/robot_mission/config/mission.gazebo_demo.yaml
+#   로봇을 B 앞쪽 자리에 두는 순서 (소스는 고치지 않음, 작업계획_및_진행기록.md "12/21 A 회신 반영" 절에 전체 명령):
+#     ① sim.launch.py gz_flags:="-r -s --headless-rendering" (월드는 기본 classroom.sdf 그대로)
+#     ② 약 15 s 뒤 python3 tools/demo_front/place.py (B 도구, Gazebo set_pose 로 로봇 (-1.6, 2.9, 0)·작업자 배치)
+#     ③ nav.launch.py start_x:=-1.6 start_y:=2.9 start_yaw:=0.0 mission_watchdog:=true
+#   12-21 a157731(A #64)부터 시뮬에서는 sim_truth_localizer 가 Gazebo 정답 위치로 map→odom 을 계속 맞춘다
+#   (sim_truth_loc 기본 = use_sim_time). 고정 map→odom(static)은 sim_truth_loc:=false 이거나 실물일 때만이다.
+# (아래는 mission.gazebo.yaml 과 같은 설명) C 임무 노드 설정 — Gazebo 환경 (교실 월드 classroom.sdf + A 의 sim.launch.py·nav.launch.py).
+# mission.launch.py env:=gazebo 가 기본으로 읽는다. C 는 /navigate_to_pose 목표·취소와 /robot/status 구독만 쓴다.
+# 좌표는 map 프레임(= 월드 좌표, test/A/시뮬_시험기록.md "SLAM 지도와 Nav2 …" 1절), 단위 m·rad.
+/**:
+  ros__parameters:
+    env: gazebo                          # [C 내부]
+    map_frame: map                       # [A 기준](A nav.launch.py·NAV-03 기록, OPEN-07 합의 전)
+    nav_action: /navigate_to_pose        # [A 기준](A 구현, OPEN-07 합의 전, C-A1 #1) A nav.launch.py 의 bt_navigator (NAV-03 기록)
+    robot_status_topic: /robot/status    # [A 기준](A 제안 v0.1, 합의 전, C-A1 #1) RobotStatus, 5 Hz
+    odom_topic: /odom                    # [A 기준](A bridge.yaml, 합의 전, C-A1 #1). C가 정지 판정에 쓰는 것은 [C 임의](C-A1 #4)
+
+    # 대기점 = 로봇 시작 위치·대기 구역.
+    #   simulation/examples/classroom/make_classroom.py:74  ROBOT = (0.00, -3.20, 1.571)
+    #   simulation/examples/classroom/make_classroom.py:103 STANDBY_POSE = ROBOT
+    #   src/raspbot_bringup/launch/nav.launch.py:35-37       start (0.0, -3.2, 1.5708) (a157731 기준 줄; 시뮬 map→odom 은 #64 부터 정답 위치 보정)
+    #   test/A/시뮬_시험기록.md "목표 이동 (NAV-03)" 목표 E (0.0, -3.2) 2/2 도착
+    # [C 임의](A 확인 필요, C-A2 #1) 위치는 A 기록에서 가져왔으나 대기점으로 쓰기로 한 것은 C의 선택
+    # 12-21 시연: B 앞쪽 구성 대기점 (−1.6, 2.9, 0). 근거: A 협업회신 fdbfb6ff 0절 4번 "결정됨"(사용자 결정 12-20),
+    #   A 리허설 #61 앞쪽 왕복 SUCCEEDED. 위 설명의 (0.0, -3.2) 근거는 이 파일에는 해당하지 않는다.
+    point_base: [-1.6, 2.9, 0.0]
+
+    # 인계점: 앞쪽 빈 공간(작업자가 있는 곳, 기계 위험구역과 앞 기둥 위험구역 사이), 안내판 앞.
+    #   위치 근거: test/A/시뮬_시험기록.md "목표 이동 (NAV-03)" 목표 C (0.0, 2.8) — 2/2 도착, 위험구역 밖
+    #   공간 근거: make_classroom.py:86 (앞쪽 빈 공간 폭 약 5 m·깊이 2 m)
+    #   yaw -0.70 (12-20, 그 전 1.5708 은 앞벽 방향이라 작업자가 화면 밖): 미착용 작업자 worker4_no_helmet
+    #   (1.80, 0.98)을 로봇 카메라(가로 60도, 위로 20도)에 담으려는 값. 정면 방위는 -0.79 지만 앞 랙
+    #   (rack_r1_c2) 가림을 줄이려고 조금 왼쪽을 본다.
+    #   확인 범위: nav2 공차 경계의 표본(위치 오차 0.10 m 16방향 × yaw 오차 -0.25/0/+0.25 rad)에서 작업자 중심의
+    #   가로 방향이 화면 안임을 계산했다. 표본 사이를 포함한 모든 정지 자세를 보장하는 것은 아니다.
+    #   한계: 기하 계산 값이고 이 yaw 로 주행한 적은 없다. 랙 쪽으로 0.1 m 치우쳐 서면 머리가 절반쯤 가려질 수 있다.
+    #   가짜 관측 static 의 대상 (2.5, -2.5)은 이 작업자와 다른 위치다. 영상에 보여도 B 가 인식했다는 뜻이 아니다.
+    # [C 임의, 다른 파트 미합의](A 확인 필요, C-A2 #2·#3) 인계점 위치와 yaw 모두 C 잠정
+    # 12-21 시연: B 앞쪽 구성 인계점 (0.2, 2.9, 0). 근거: A 협업회신 fdbfb6ff 0절 4번 "결정됨".
+    #   위 yaw -0.70 계산은 (0.0, 2.8) 기준이라 이 파일에는 해당하지 않는다.
+    #   도착 오차: A 리허설(#61) 0.37 m 부족 → A #64 시뮬 전용 위치 보정 뒤 0.096/0.097 m(A 기록, 왕복 2회). 시뮬에서만이고 실물은 해당 없음.
+    #   yaw 0 에서 작업자가 화면에 드는지는 C가 확인하지 않았다.
+    point_handover: [0.2, 2.9, 0.0]
+
+    # 상태 만료와 정차 판정 (노드 기본값과 같음).
+    #   status_timeout_sec: /robot/status(5 Hz)가 이 시간 넘게 안 오면 A 두절. env≠mock 에서는
+    #   임무의 heartbeat 신선도도 이 값으로 정한다 (sim_heartbeat_freshness_ns 는 쓰지 않음).
+    #   stop_*: 목표가 끝난 뒤 /odom 의 선속도 0.02 m/s 이하·회전 0.05 rad/s 이하가 0.5 s 유지되면 정지로 본다.
+    #   A 합의 전의 C 잠정 판정이다 (로그에 "C judgement ... provisional"로 표시). 문턱값은 C 제안, 협업요청 C-A1 #4.
+    status_timeout_sec: 2.0              # [C 임의](A 확인 필요, C-A1 #6) 상태 두절 판정 시한
+    stop_speed_mps: 0.02                 # [C 임의](A 확인 필요, C-A1 #4) /odom 정지 판정 — A의 정지 보고가 아님
+    stop_turn_radps: 0.05                # [C 임의](A 확인 필요, C-A1 #4)
+    stop_hold_sec: 0.5                   # [C 임의](A 확인 필요, C-A1 #4)
+
+    # handle 이 없는 목표(C 재시작 전에 보낸 목표)를 취소할 때 서버의 모든 목표를 취소할지.
+    #   목표를 보내는 쪽이 C 뿐이라는 전제를 A 가 확인하기 전이라 꺼 둔다 (협업요청 C-A1 #9).
+    #   꺼져 있으면 C 재시작 뒤 이전 목표를 취소할 수 없고 임무는 복구 잠금에 남는다.
+    #   12-21 시연에서만 켠다: A 협업회신 fdbfb6ff 0절 6번·C-A8 #2 "재시작한 C의 전체 취소 허용"(DEC-009,
+    #   시연 중 D·A 시험 스크립트·RViz 는 목표를 보내지 않음). 기본 mission.gazebo.yaml 과 실물은 계속 false.
+    cancel_all_on_unknown_goal: true     # [A 동의](협업회신 fdbfb6ff 0절 6번, 시연 한정)
+
+    # 노드가 모의 기본값(sim_handover_1, sim_map_v0, sim_config_v0)을 거부하므로 Gazebo 값으로 바꾼다.
+    sim_handover_point: gz_classroom_b_front   # [C 임의](C가 붙인 인계점 이름, C-A2 확정 시 맞춤)
+    # 지도: src/raspbot_bringup/maps/classroom.yaml (classroom.pgm git blob 33bc7d7, 커밋 39e9fbd 2026-12-18)
+    sim_map_version: classroom_pgm_33bc7d7        # [C 임의](지도 버전 표기 방식은 A 확인 필요, C-A2 #4)
+    sim_config_version: mission.gazebo_demo.yaml_2026-12-21   # [C 내부] 이 설정 파일의 버전 표기
+
+    # 모의 설정값 — Gazebo 에서 값을 정할 근거가 없어 모의 기본값을 그대로 명시한다.
+    #   env≠mock 에서는 노드가 이 키들이 설정에 명시돼 있어야 시작한다. 실제 의미의 값이 아님에 주의.
+    sim_loaded: true                   # [C 임의](팀 결정 필요) 모의: 적재 확인 수단 없음 (적재 센서·확인 절차 미정)
+    sim_min_battery: 0.2               # [C 임의](팀 결정 대기 OPEN-08 후속 5번, A 배터리 C-A4 #3) 출동 배터리 하한(0~1), 승인·자동 출동 공통
+    sim_frame_timeout_ns: 1000000000   # [C 임의](B 확인 필요, C-B1 #4) B 관측 프레임이 이 시간 넘게 없으면 입력 두절
+
+    # A 응답·정지 대기 시간 (ns). 모의 기본 2 s 는 Gazebo 에서 짧다:
+    #   test/A/시뮬_시험기록.md "위험구역·취소" 절 — 취소를 보낸 뒤 2 s 동안 0.21 m 더 움직임(취소 응답 지연 포함).
+    #   여기에 정지 유지 0.5 s(stop_hold_sec)가 더해지므로 2 s 면 정지 미확인 잠금이 날 수 있다.
+    #   여유를 두어 4 s 로 둔다. 최종 값은 A 실측이 필요하다 (협업요청 C-A1 #4).
+    # sim_response_timeout_ns 는 목표 수락 응답 시한도 겸한다: 지나면 rejected 로 끝내고, 늦게 수락되면 즉시 취소
+    #   (이후 1 s 간격으로 취소 재전송 — [C 임의](A 확인 필요, C-A1 #12)).
+    sim_response_timeout_ns: 4000000000   # [C 임의](A 실측 필요, C-A1 #4) 목표·취소를 보낸 뒤 A 응답·결과를 기다리는 시간
+    sim_stop_timeout_ns: 4000000000       # [C 임의](A 실측 필요, C-A1 #4) 목표 결과 뒤 정지 확인을 기다리는 시간
+
+    # 자동 모드에서만 쓰는 제한 (12-19). 임무가 어떻게 끝났든(완료·취소·거부 포함) 끝난 때부터 센다. 운영자 승인에는 적용하지 않는다.
+    #   재출동 제한은 대상 키(카메라·세션·track_id) 기준이라 같은 사람이 새 track_id 를 받으면 걸리지 않는다.
+    sim_redispatch_ns: 300000000000    # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 같은 대상 키 자동 재출동 제한 300 s
+    sim_auto_cooldown_ns: 30000000000  # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 모든 대상 자동 출동 대기 30 s
+
+    # 충전 위치 (12-19). 상태의 dock_arrival 표시와 기록에만 쓴다. 이 값으로 이동하거나 도킹을 요청하지 않는다.
+    #   A 값 복사(battery.yaml), 미합의(C-A6). 반경은 12-19 병합 뒤 A 값 0.20 으로 맞춤(그 전 C 값 0.15). A 가 바꾸면 다시 맞출 것
+    dock_point: [-2.0, -3.455]   # [A 기준](raspbot_bringup battery.yaml dock_x·dock_y, 미합의 C-A6) map 좌표 m
+    dock_radius_m: 0.20          # [A 기준](raspbot_bringup battery.yaml dock_radius, 미합의 C-A6) m
+
+    # D 대시보드 ↔ C TCP 서버 (12-19). 전문은 협업요청 C-D1.6.
+    #   [C 제안](D 미합의, C-D1.6) 키 이름·기본값·전문 모두 D와 합의 전이다.
+    #   주의: 인증·암호화가 없다. 기본은 로컬 전용(127.0.0.1). 다른 PC 의 D 화면에 열 때만
+    #   시험망 주소로 바꾸고, 공용망에는 열지 않는다.
+    d_tcp_enable: true                  # [C 제안](D 미합의, C-D1.6)
+    d_tcp_host: 127.0.0.1               # [C 제안](D 미합의, C-D1.6) 로컬 전용 바인드
+    d_tcp_port: 8765                    # [C 제안](D 미합의, C-D1.6) 임의로 고른 포트
+
+    # A 감시 노드 연결 (12-21, A 협업회신 fdbfb6ff C-A3.3 #1·C-A8 #3·C-A9 #4). 이름·형식은 A 구현을 따른 것이고 팀 합의 메시지가 아니다.
+    heartbeat_enable: true                     # [A 기준] 5 Hz "<세션> <번호>" (std_msgs/String)
+    heartbeat_topic: /mission/heartbeat        # [A 기준](mission_watchdog)
+    stalled_topic: /nav/stalled                # [A 기준](#63, Bool transient local) true 면 준비 아님·목표 안 보냄
+    stop_reason_topic: /safety/stop_reason     # [A 기준](safety_monitor UInt8 20 Hz) 2 = 비상 정지. 신선 0.5 s 는 [C 임의](C-A9 #4)
