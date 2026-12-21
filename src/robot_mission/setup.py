@@ -32,6 +32,7 @@ setup(
             'mission_node = robot_mission.mission_node:main',
             'mock_a = robot_mission.mock_a:main',
             'performance_monitor = robot_mission.performance_monitor:main',
+            'telemetry_server = robot_mission.telemetry_server:main',
         ],
     },
 )
