@@ -4,11 +4,12 @@
 요청 본문 판정(parse_request_body)과 핸들러(make_handler)를 노드에서 떼어 두어
 ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰는 node 속성:
   page, state(), camera_jpeg(robot_id)(모르는 로봇이면 KeyError),
-  submit(kind, mission_id, operator, robot_id),
+  submit(kind, mission_id, operator, robot_id), set_estop(on, operator, t_recv),
   max_body_bytes, body_read_timeout, get_logger()
 
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
   200 요청 생성
+  POST /api/estop {"on": bool, "operator"}: 200 즉시 A에 냄, on이 bool이 아니면 400 (작업 12)
   400 본문이 JSON 객체가 아님, 깨진 JSON·UTF-8, 길이 값이 숫자가 아님, 잘못된 요청 종류,
       robot_id 없음·목록 밖 (자동 켜기·끄기는 robot_id를 받지 않음),
       종류별 args 위반 (모르는 인자, 현장 종료의 on_site_confirmed가 true/false가 아님)
@@ -21,6 +22,7 @@ POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
 from http.server import BaseHTTPRequestHandler
 import json
 import re
+import time
 from urllib.parse import parse_qs
 
 JSON_TYPE = 'application/json'
@@ -145,7 +147,8 @@ def make_handler(node):
                 self._send(404, {'error': 'not found'})
 
         def _post(self):
-            if self.path != '/api/request':
+            t_recv = time.monotonic()   # 비상 정지 지연 측정의 시작 (작업 12 R11)
+            if self.path not in ('/api/request', '/api/estop'):
                 self._fail(404, 'not found')
                 return
             try:
@@ -159,6 +162,12 @@ def make_handler(node):
                 if len(raw) != length:
                     raise HttpError(400, f'본문이 선언한 길이보다 짧습니다 ({len(raw)} < {length})')
                 body = parse_request_body(raw)
+                if self.path == '/api/estop':
+                    # on은 bool만 받는다. 해제 확인은 화면 쪽 확인 창이 맡는다 (R9)
+                    if not isinstance(body.get('on'), bool):
+                        raise HttpError(400, f'on은 true 또는 false여야 합니다: {body.get("on")!r}')
+                    self._send(200, node.set_estop(body['on'], body.get('operator'), t_recv))
+                    return
                 req = node.submit(body.get('kind', ''), body.get('mission_id', ''),
                                   body.get('operator', ''), body.get('robot_id'),
                                   body.get('hold_id'), body.get('args'))
