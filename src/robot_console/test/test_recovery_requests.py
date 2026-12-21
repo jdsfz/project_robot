@@ -166,7 +166,9 @@ NEW_CODES = ('clock_unset', 'no_open_mission', 'not_locked', 'result_pending', '
              'robot_not_ready', 'refused_by_controller', 'storage_failure',
              # C 모의 통합(10_cmock)에서 본 not_waiting과 fixed_mission.py의 4종 거부 코드
              'not_waiting', 'operator_required', 'duplicate_request', 'clock_reversed',
-             'cancel_required', 'response_timeout_unset', 'evidence_required')
+             'cancel_required', 'response_timeout_unset', 'evidence_required',
+             # 작업 11 R4
+             'outcome_unknown')
 
 
 def test_new_reason_codes_have_korean_and_old_seven_kept():
@@ -272,3 +274,9 @@ def test_mock_close_without_confirm_rejected():
     assert events == ['c'] and r.stage == STAGE_C_REJECTED
     assert r.c_reasons == ['stop_evidence']
     assert link.snapshot()['state'] == 'PENDING'
+
+
+def test_outcome_unknown_label_says_state_unknown_and_new_request():
+    """작업 11 R4: outcome_unknown은 실행 여부를 모르니 임무 상태를 보고 새로 요청하라는 문구다."""
+    text = reason_label('outcome_unknown')
+    assert '실행 여부를 모름' in text and '새로 요청' in text
