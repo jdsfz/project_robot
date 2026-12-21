@@ -18,6 +18,12 @@
 - no_ground_hit: 발밑 광선이 바닥과 만나지 않음 (지평선 위)
 - out_of_range: 거리가 max_distance_m 초과
 - uncertain: 예상 오차가 그 거리의 허용 오차 초과
+- outside_area: 계산한 위치가 area_m(방) 밖
+
+발 가림 보정(높은 고정 카메라용, min_implied_height_m > 0일 때만): 발밑 위치에서
+박스 위 끝의 높이를 거꾸로 계산해 그 값보다 낮으면 발이 가려진 것으로 보고,
+박스 위 끝(머리)을 키 assumed_height_m로 가정해 투영한다 (12-21). 앉거나
+숙인 사람은 키 가정이 틀려 위치가 카메라 쪽으로 당겨진다.
 """
 
 from dataclasses import dataclass, field
@@ -33,6 +39,7 @@ FEET_OUT_OF_VIEW = 'feet_out_of_view'
 NO_GROUND_HIT = 'no_ground_hit'
 OUT_OF_RANGE = 'out_of_range'
 UNCERTAIN = 'uncertain'
+OUTSIDE_AREA = 'outside_area'
 
 
 @dataclass
@@ -47,7 +54,16 @@ class PositionConfig:
     limit_errors_m: list = field(default_factory=lambda: [0.5, 1.0])
     tf_tolerance_sec: float = 0.1      # 촬영 시각 TF가 아직 없을 때 가장 최근 TF를 쓸 수 있는 시각 차
 
+    # 발 가림 보정. 0이면 끔 (낮은 탑재 카메라는 끔)
+    min_implied_height_m: float = 0.0  # 발밑 기준으로 계산한 키가 이보다 작으면 머리 기준 사용
+    assumed_height_m: float = 1.7      # 머리 기준 투영에 쓰는 키 (안전모 포함)
+    # 유효 위치 범위 [x_min, x_max, y_min, y_max] (map). x_min >= x_max면 검사 안 함
+    area_m: list = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])
+
     def __post_init__(self):
+        self.area_m = [float(v) for v in self.area_m]
+        if len(self.area_m) != 4:
+            raise ValueError('area_m must be [x_min, x_max, y_min, y_max]')
         self.limit_distances_m = [float(v) for v in self.limit_distances_m]
         self.limit_errors_m = [float(v) for v in self.limit_errors_m]
         if (not self.limit_distances_m
@@ -112,7 +128,8 @@ class PositionResult:
     y: float = 0.0
     distance: float = 0.0              # 카메라 바로 아래에서 발밑까지 수평 거리 (m)
     expected_error: float = 0.0        # 발밑 pixel_error_px 오차일 때 위치 변화 (m)
-    foot_px: tuple = ()                # 사용한 발밑 픽셀 (u, v)
+    foot_px: tuple = ()                # 사용한 픽셀 (u, v). source='head'면 박스 위 끝
+    source: str = 'foot'               # 'foot' 또는 'head' (발 가림 보정)
 
 
 def transform_matrix(translation, quaternion):
@@ -143,6 +160,16 @@ def ground_point(camera, t_map_cam, u, v, ground_z=0.0):
     return p[0], p[1]
 
 
+def implied_height(camera, t_map_cam, u, v_top, foot_xy):
+    """발이 foot_xy에 있을 때 픽셀 (u, v_top) 광선의 높이 (map z)."""
+    d = t_map_cam[:3, :3] @ camera.ray(u, v_top)
+    o = t_map_cam[:3, 3]
+    run = math.hypot(d[0], d[1])
+    if run < 1e-9:
+        return math.inf
+    return o[2] + math.hypot(foot_xy[0] - o[0], foot_xy[1] - o[1]) / run * d[2]
+
+
 def estimate(box, camera: Optional[CameraModel], t_map_cam,
              cfg: PositionConfig, frame_size=None):
     """
@@ -160,22 +187,37 @@ def estimate(box, camera: Optional[CameraModel], t_map_cam,
         return PositionResult(False, NOT_TRACKED)
     u = (box[0] + box[2]) / 2.0
     v = float(box[3])
-    if v >= camera.height - cfg.bottom_margin_px:
+    o = t_map_cam[:3, 3]
+    plane, source = cfg.ground_z, 'foot'
+    clipped = v >= camera.height - cfg.bottom_margin_px
+    head_plane = cfg.ground_z + cfg.assumed_height_m
+    if (cfg.min_implied_height_m > 0 and box[1] > cfg.bottom_margin_px
+            and o[2] > head_plane):
+        foot = ground_point(camera, t_map_cam, u, v, cfg.ground_z)
+        if clipped or foot is None or implied_height(
+                camera, t_map_cam, u, box[1], foot
+        ) - cfg.ground_z < cfg.min_implied_height_m:
+            v, plane, source = float(box[1]), head_plane, 'head'
+    if source == 'foot' and clipped:
         return PositionResult(False, FEET_OUT_OF_VIEW, foot_px=(u, v))
-    p = ground_point(camera, t_map_cam, u, v, cfg.ground_z)
+    p = ground_point(camera, t_map_cam, u, v, plane)
     if p is None:
         return PositionResult(False, NO_GROUND_HIT, foot_px=(u, v))
-    o = t_map_cam[:3, 3]
     distance = math.hypot(p[0] - o[0], p[1] - o[1])
-    result = PositionResult(False, '', p[0], p[1], distance, 0.0, (u, v))
+    result = PositionResult(False, '', p[0], p[1], distance, 0.0, (u, v),
+                            source)
     limit = cfg.allowed_error(distance)
     if limit is None:
         result.reason = OUT_OF_RANGE
         return result
-    # 발밑을 위(멀어짐)·아래(가까워짐)로 옮겼을 때 더 큰 위치 변화
+    x1, x2, y1, y2 = cfg.area_m
+    if x1 < x2 and not (x1 <= p[0] <= x2 and y1 <= p[1] <= y2):
+        result.reason = OUTSIDE_AREA
+        return result
+    # 쓴 픽셀을 위·아래로 옮겼을 때 더 큰 위치 변화
     err = 0.0
     for dv in (-cfg.pixel_error_px, cfg.pixel_error_px):
-        q = ground_point(camera, t_map_cam, u, v + dv, cfg.ground_z)
+        q = ground_point(camera, t_map_cam, u, v + dv, plane)
         if q is None:
             err = math.inf
             break

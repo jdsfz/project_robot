@@ -16,10 +16,18 @@
                     expired_report_sec 동안 EXPIRED로 알린 뒤 지운다
 
 연결
-  살아 있는 트랙(후보·TRACKED·TEMPORARILY_LOST)의 마지막 박스와 이번 사람
+  살아 있는 트랙(후보·TRACKED·TEMPORARILY_LOST)의 예상 박스와 이번 사람
   박스의 IoU가 큰 쌍부터 하나씩 짝짓는다 (iou_match 이상만). 짝이 없는
   사람은 새 후보가 된다. 오래 가려진 뒤 다른 곳에서 나타난 사람은 새 ID를
   받을 수 있다. 같은 사람인지 다시 확인하는 일은 C가 한다 (C-1 #6).
+  예상 박스는 마지막 박스를 박스 위 가운데의 이동 속도만큼 옮긴 것이다
+  (12-21, 교차·빠른 이동 대비). 발밑은 가구에 가려 흔들려 쓰지 않는다.
+
+겹침 (12-21)
+  두 트랙의 겹친 넓이가 작은 박스의 overlap_ratio 이상이면 ID가 바뀌었을 수
+  있다고 본다. 겹치기 시작할 때와 떨어질 때 확정 이력을 비워, 다른 사람의
+  판정으로 확정되지 않게 한다. 계속 겹쳐 서 있으면 다시 시간 창을 채운 뒤
+  확정한다.
 
 출력 규칙
   TRACKED           이번 프레임 판정, bbox, last_seen = 촬영 시각,
@@ -73,6 +81,9 @@ class TrackerConfig:
     confirm_window_sec: float = 2.0   # 확정 시간 창
     confirm_ratio: float = 0.7        # 시간 창 안 같은 상태 비율
     confirm_min_samples: int = 6      # 시간 창 안 최소 판정 수
+    velocity_gain: float = 0.5        # 새 이동량을 속도에 반영하는 비율. 0이면 예측 안 함
+    predict_max_sec: float = 1.0      # 놓친 트랙을 이 시간까지만 앞으로 옮김
+    overlap_ratio: float = 0.2        # 겹침으로 보는 비율. 0이면 검사 안 함
 
     def __post_init__(self):
         if not 0.5 < self.confirm_ratio <= 1.0:
@@ -108,6 +119,8 @@ class _Track:
     hits: int = 1
     expired_at: float = 0.0
     history: deque = field(default_factory=deque)   # (촬영 시각, 헬멧 상태)
+    velocity: tuple = (0.0, 0.0)      # 박스 위 가운데 이동 속도 (px/s)
+    crowded: bool = False             # 지난 프레임에 다른 트랙과 겹쳤는지
 
 
 def iou(a, b):
@@ -117,6 +130,14 @@ def iou(a, b):
     union = ((a[2] - a[0]) * (a[3] - a[1])
              + (b[2] - b[0]) * (b[3] - b[1]) - inter)
     return inter / union if union > 0 else 0.0
+
+
+def overlap(a, b):
+    """겹친 넓이 / 작은 박스 넓이 (앞사람이 먼 사람을 가리는 경우도 크게 나옴)."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    small = min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1]))
+    return ix * iy / small if small > 0 else 0.0
 
 
 class Tracker:
@@ -146,7 +167,7 @@ class Tracker:
 
         live = [t for t in self.tracks if t.state != EXPIRED]
         pairs = sorted(
-            ((iou(t.box, p.person.box), ti, pi)
+            ((iou(self._predict(t, stamp), p.person.box), ti, pi)
              for ti, t in enumerate(live) for pi, p in enumerate(people)),
             reverse=True)
         used_t, used_p = set(), set()
@@ -178,13 +199,43 @@ class Tracker:
                 continue
             keep.append(t)
         self.tracks = keep
+        self._check_overlap(stamp)
 
         return sorted((self._output(t, stamp) for t in self.tracks
                        if t.state != TENTATIVE),
                       key=lambda o: o.track_id)
 
+    def _predict(self, t, stamp):
+        dt = min(stamp - t.last_seen, self.cfg.predict_max_sec)
+        dx, dy = t.velocity[0] * dt, t.velocity[1] * dt
+        return (t.box[0] + dx, t.box[1] + dy, t.box[2] + dx, t.box[3] + dy)
+
+    def _check_overlap(self, stamp):
+        """겹치기 시작하거나 떨어진 트랙의 확정 이력을 비운다."""
+        if self.cfg.overlap_ratio <= 0:
+            return
+        live = [t for t in self.tracks if t.state != EXPIRED]
+        boxes = [t.box if t.last_seen == stamp else self._predict(t, stamp)
+                 for t in live]
+        for i, t in enumerate(live):
+            crowded = any(
+                overlap(boxes[i], b) >= self.cfg.overlap_ratio
+                for j, b in enumerate(boxes) if j != i)
+            if crowded != t.crowded:
+                t.crowded = crowded
+                t.confirm_since = stamp
+                now = [h for h in t.history if h[0] == stamp]
+                t.history.clear()
+                t.history.extend(now)
+
     def _hit(self, t, person, stamp):
-        t.box = person.person.box
+        box = person.person.box
+        gain, dt = self.cfg.velocity_gain, stamp - t.last_seen
+        step = ((box[0] + box[2] - t.box[0] - t.box[2]) / 2 / dt,
+                (box[1] - t.box[1]) / dt)
+        t.velocity = tuple(v + gain * (s - v)
+                           for v, s in zip(t.velocity, step))
+        t.box = box
         t.last_seen = stamp
         t.result = person
         t.history.append((stamp, person.helmet.state))

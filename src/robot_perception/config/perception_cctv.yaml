@@ -1,0 +1,85 @@
+# B CCTV 관측 노드 설정 — Gazebo 기준 (12-21, DEC-011)
+# launch/cctv_perception.launch.py가 읽는다. 인식·추적 값은 perception.yaml과 같다.
+# 카메라 위치·토픽·frame_id는 B 제안이며 A(협업요청 A-3)·C(C-5)와 합의 전이다.
+cctv_perception_node:
+  ros__parameters:
+    camera_id: cctv_0
+    session_tag: ""                        # 비우면 시작마다 무작위 6자리. session_id = 카메라ID-꼬리표-s번호 (C-1.6 #6)
+    input_type: image                      # image | compressed | file
+    image_topic: /cctv/image_raw            # compressed면 /cctv/image_raw/compressed
+    # 영상 구독 QoS. Gazebo는 reliable (best_effort는 프레임이 빠져 STALE이 남, 12-21).
+    # 발행자가 BEST_EFFORT면(실물 카메라일 수 있음) reliable로는 영상을 못 받으니 best_effort로 바꾼다
+    image_reliability: reliable            # reliable | best_effort
+    camera_frame_id: cctv_optical_frame     # A-3 #5 제안. 메시지 frame_id가 비었을 때만 사용
+    output_frame_id: map                   # 관측 위치 좌표계
+    camera_info_topic: /cctv/camera_info    # 위치 계산용 보정 정보. 없으면 position_valid=false (no_calibration)
+    output_topic: /perception/cctv/observations   # C-5 #3 제안 (로봇 카메라 토픽과 분리)
+    publish_rate_hz: 5.0                   # C-1 #7: 최대 5 Hz
+    frame_log_period_sec: 5.0              # 프레임 camera_id·촬영 시각 로그 간격
+
+    # file 입력일 때만 사용
+    file_path: ''
+    file_rate_hz: 0.0                      # 0이면 파일의 원래 프레임률
+    file_loop: false
+
+    health:
+      max_latency_sec: 0.5                 # 촬영 시각 지연이 이보다 크면 STALE (관측 유효기간 1.0초의 절반)
+      disconnect_after_sec: 2.0            # 이 시간 동안 프레임이 없으면 DISCONNECTED
+      min_rate_hz: 5.0                     # 수신 주기가 이보다 낮으면 STALE (Gazebo 15 Hz, 발행 5 Hz). 0이면 검사 안 함
+      rate_window_sec: 2.0
+      recover_frames: 3                    # 이상 상태 뒤 정상 프레임 3장 연속이면 CAMERA_OK
+      max_future_sec: 0.2                  # C-1 #12 미래 시각 허용 오차 제안값
+      expected_width: 640                  # 0이면 검사 안 함. file 입력은 항상 검사 안 함
+      expected_height: 480
+      allowed_encodings: [rgb8, bgr8]      # Gazebo rgb8, 압축·파일 입력은 bgr8로 풀림
+
+    # 사람·안전모 인식 (12-14, B 제안 초기값 — 파일럿·팀 합의 전)
+    # 노드와 오프라인 실행(tools/ppe_training/run_pipeline.py)이 같이 읽는다 (노드 연결 12-15)
+    recognition:
+      enabled: true                        # false면 인식 없이 입력 상태만 발행. true인데 rfdetr를 못 불러오면 노드 시작 실패
+      person_detector:
+        model: RFDETRSmall
+        weights: ''                        # 빈 값이면 COCO 사전학습 가중치
+        threshold: 0.5
+        person_class_id: 1                 # rfdetr는 COCO 원래 번호 (person = 1)
+      ppe_detector:
+        model: RFDETRSmall
+        weights: ~/ppe_runs/rfdetr_s_v1/checkpoint_best_ema.pth   # head·helmet (12-13 학습, git 밖)
+        threshold: 0.5                     # 12-13 test: head P 0.942 R 0.950, helmet P 0.965 R 0.964
+      association:
+        head_top_ratio: 0.35               # 머리 중심이 사람 박스 위쪽 35% 안이어야 후보
+        head_above_tolerance: 0.5          # 사람 박스 위로 머리 높이의 0.5배까지 튀어나와도 허용
+        ambiguity_margin: 0.15             # 후보 1·2등 맞춤 점수 차가 이보다 작으면 ambiguous_association
+        min_head_px: 0.0                   # low_resolution 기준. 12-18 Pi 실측 뒤 정함 (0이면 검사 안 함)
+        min_person_px: 0.0                 # 머리 없이 사람이 이보다 작으면 low_resolution (0이면 검사 안 함)
+        top_edge_px: 2.0                   # 사람 박스 위쪽이 화면 위에서 이 안이면 out_of_view
+
+    # 임시 추적·연속 관측 확정 (12-15, B 제안 초기값 — 실측·C 합의 전, 상세설계서 6.3절·10장 묶음 A)
+    tracking:
+      iou_match: 0.3                       # 예상 박스와 IoU가 이 이상이어야 같은 트랙
+      min_hits: 2                          # 연속 검출 2번이면 TRACKED (한 프레임짜리 거짓 검출 제외)
+      expire_after_sec: 3.0                # 놓친 지 3초 초과면 EXPIRED (묶음 A 관측 만료 시간)
+      expired_report_sec: 1.0              # EXPIRED를 1초 동안 알린 뒤 지움
+      validity_sec: 1.0                    # valid_until = 촬영 시각 + 1.0초 (C-1 #7)
+      confirm_window_sec: 2.0              # 확정 시간 창 (묶음 A: 최근 2초)
+      confirm_ratio: 0.7                   # 시간 창 판정 중 같은 상태 70% 이상이면 확정
+      confirm_min_samples: 6               # 시간 창 안 판정이 6개 미만이면 확정 안 함 (5 Hz × 2초 = 10)
+      velocity_gain: 0.5                   # 이동 속도 반영 비율 (예상 박스, 12-21). 0이면 끔
+      predict_max_sec: 1.0                 # 놓친 트랙을 앞으로 옮기는 최대 시간
+      overlap_ratio: 0.2                   # 두 박스가 작은 쪽의 20% 이상 겹치면 확정 이력을 비움. 0이면 끔
+
+    # 지면 위치 산출 (12-16, B 제안 초기값 — OPEN-08 2번 미합의, 상세설계서 7.2절)
+    # 사람 박스 아래쪽 가운데를 촬영 시각 TF(map ← camera_optical_frame)로 바닥면에 투영
+    position:
+      ground_z: 0.0                        # map 바닥 높이 (m)
+      bottom_margin_px: 2.0                # 박스 아래쪽이 화면 아래 끝에서 2 px 안이면 발밑 잘림 → 무효
+      pixel_error_px: 2.0                  # 발밑 2 px 오차일 때 위치 변화를 예상 오차로 계산
+      # CCTV는 높이 2.5 m라 방 안 먼 곳(모서리에서 약 11 m)까지 낸다. 좌표는 구역 선택용(C-5 #1).
+      # 예상 오차는 2 px 흔들림만 본다. 책상이 발을 가린 오차는 여기 안 잡힌다 (12-21 시험 최대 3.25 m)
+      limit_distances_m: [12.0]
+      limit_errors_m: [1.0]
+      # 발 가림 보정 (12-21 Gazebo, 작업자 키 1.65·1.9 m. 실물은 키·앉은 자세로 다시 확인)
+      min_implied_height_m: 1.6            # 발밑 기준 키가 이보다 작으면 발이 가려진 것으로 봄
+      assumed_height_m: 1.7                # 그때 박스 위 끝을 이 키로 투영
+      area_m: [-4.225, 4.225, -3.875, 3.875]  # 교실 방 (시뮬 map). 밖이면 outside_area. 실물은 지도에 맞춰 바꿈
+      tf_tolerance_sec: 0.1                # 촬영 시각 TF가 아직 없으면 0.1초 안의 최근 TF 사용

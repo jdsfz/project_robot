@@ -20,7 +20,7 @@ from typing import Optional
 import cv2
 import numpy as np
 from rclpy.clock import Clock, ClockType
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
 from sensor_msgs.msg import CompressedImage, Image
 
 INPUT_TYPES = ('image', 'compressed', 'file')
@@ -124,11 +124,12 @@ class _Source:
 
 class RosImageSource(_Source):
 
-    def __init__(self, node, camera_id, frame_id, callback, topic):
+    def __init__(self, node, camera_id, frame_id, callback, topic,
+                 qos=qos_profile_sensor_data):
         super().__init__(node, camera_id, frame_id, callback)
         self.topic = topic
         node.create_subscription(
-            Image, topic, self._on_msg, qos_profile_sensor_data)
+            Image, topic, self._on_msg, qos)
 
     def _on_msg(self, msg):
         self.emit(stamp_to_sec(msg.header.stamp), msg.header.frame_id,
@@ -141,11 +142,12 @@ class RosImageSource(_Source):
 
 class RosCompressedSource(_Source):
 
-    def __init__(self, node, camera_id, frame_id, callback, topic):
+    def __init__(self, node, camera_id, frame_id, callback, topic,
+                 qos=qos_profile_sensor_data):
         super().__init__(node, camera_id, frame_id, callback)
         self.topic = topic
         node.create_subscription(
-            CompressedImage, topic, self._on_msg, qos_profile_sensor_data)
+            CompressedImage, topic, self._on_msg, qos)
 
     def _on_msg(self, msg):
         img = compressed_msg_to_array(msg)
@@ -196,13 +198,31 @@ class FileSource(_Source):
         return f'file {self.path} @ {self.rate_hz:.1f}Hz loop={self.loop}'
 
 
+def image_qos(reliability):
+    """
+    영상 구독 QoS. 'best_effort'(센서 기본) 또는 'reliable'.
+
+    reliable은 발행자도 RELIABLE이어야 연결된다.
+    """
+    if reliability == 'best_effort':
+        return qos_profile_sensor_data
+    if reliability == 'reliable':
+        return QoSProfile(depth=qos_profile_sensor_data.depth,
+                          reliability=ReliabilityPolicy.RELIABLE)
+    raise ValueError(f'unknown image reliability {reliability!r}; '
+                     "choose 'best_effort' or 'reliable'")
+
+
 def make_source(node, input_type, camera_id, frame_id, callback,
-                topic='', file_path='', file_rate_hz=0.0, file_loop=False):
+                topic='', file_path='', file_rate_hz=0.0, file_loop=False,
+                reliability='best_effort'):
     """input_type에 맞는 입력원을 만든다."""
     if input_type == 'image':
-        return RosImageSource(node, camera_id, frame_id, callback, topic)
+        return RosImageSource(node, camera_id, frame_id, callback, topic,
+                              image_qos(reliability))
     if input_type == 'compressed':
-        return RosCompressedSource(node, camera_id, frame_id, callback, topic)
+        return RosCompressedSource(node, camera_id, frame_id, callback, topic,
+                                   image_qos(reliability))
     if input_type == 'file':
         return FileSource(node, camera_id, frame_id, callback, file_path,
                           file_rate_hz, file_loop)
