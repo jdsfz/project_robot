@@ -9,9 +9,10 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
-from launch.conditions import IfCondition
+from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 PKG = Path(get_package_share_directory('raspbot_bringup'))
 PARAMS = str(PKG / 'config' / 'nav2.yaml')
@@ -36,15 +37,21 @@ def generate_launch_description():
         DeclareLaunchArgument('start_yaw', default_value='1.5708'),
         # C 생존 신호 감시 (T-C-15). C 가 신호를 아직 안 보내므로 기본은 끔
         DeclareLaunchArgument('mission_watchdog', default_value='false'),
+        # 시뮬 전용: Gazebo 정답 위치로 map→odom 보정. 기본은 use_sim_time 과 같게 (실물에서는 꺼짐)
+        DeclareLaunchArgument('sim_truth_loc', default_value=LaunchConfiguration('use_sim_time')),
 
-        # shortcut: 위치 추정 없이 map→odom 을 시작 위치로 고정. 시뮬 odom 은 거의 정확해서 충분,
-        #           실물은 바퀴가 미끄러져 오차가 쌓이므로 위치 보정 방법이 필요 (실습 09)
+        # 시뮬 odom(Gazebo MecanumDrive)은 미끄러짐으로 이동 거리를 ~15 % 크게 셈(12-21 실측) → 보정
+        Node(package='raspbot_bringup', executable='sim_truth_localizer', output='screen',
+             parameters=[{k: ParameterValue(LaunchConfiguration(k), value_type=float)
+                          for k in ('start_x', 'start_y', 'start_yaw')}, sim],
+             condition=IfCondition(LaunchConfiguration('sim_truth_loc'))),
+        # shortcut: 보정을 끄면 map→odom 을 시작 위치로 고정. 오차가 쌓임 → 실물은 위치 보정 방법 필요 (실습 09)
         Node(package='tf2_ros', executable='static_transform_publisher',
              arguments=['--x', LaunchConfiguration('start_x'),
                         '--y', LaunchConfiguration('start_y'),
                         '--yaw', LaunchConfiguration('start_yaw'),
                         '--frame-id', 'map', '--child-frame-id', 'odom'],
-             parameters=[sim]),
+             parameters=[sim], condition=UnlessCondition(LaunchConfiguration('sim_truth_loc'))),
         Node(package='nav2_map_server', executable='map_server', name='map_server',
              output='screen', parameters=[{'yaml_filename': LaunchConfiguration('map')}, sim]),
         nav2('nav2_planner', 'planner_server'),
