@@ -41,11 +41,14 @@ from nav_msgs.msg import Odometry
 from project_robot_interfaces.msg import (
     PpeState, RobotStatus, TargetObservation, TargetObservationArray)
 import rclpy
+from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
-from rclpy.qos import HistoryPolicy, qos_profile_sensor_data, QoSProfile, ReliabilityPolicy
+from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+from robot_console.camera_frames import FrameStore, RESULT_FRAME
 from robot_console.camera_image import (
-    check_transport, compressed_to_jpeg, compressed_value, raw_value)
+    check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
+    raw_value)
 from robot_console.console_state import (
     apply_link_event, AutoOffWatch, build_state, check_request_target, ESTOP_REFUSED_KINDS,
     FLEET_KINDS, InputMonitor, KIND_HINTS, KIND_LABELS, NO_A_KINDS, odom_value, parse_robots,
@@ -104,7 +107,7 @@ def summarize_observations(msg):
 
 
 class ConsoleNode(Node):
-    """D 관제 노드. lock이 monitor·tracker·link·last_image를 ROS 콜백과 웹 스레드 사이에서 보호한다."""
+    """D 관제 노드. lock이 monitor·tracker·link를 ROS 콜백과 웹 스레드 사이에서 보호한다."""
 
     def __init__(self):
         super().__init__('robot_console')
@@ -122,6 +125,14 @@ class ConsoleNode(Node):
         # TODO(미확정: README 인터페이스 절, OPEN-08) 아래 웹 기한·상한은 잠정값이다.
         self.max_body_bytes = p('http_max_body_bytes', 4096).value
         self.body_read_timeout = p('http_body_read_timeout', 2.0).value
+        # 작업 15 (C-D2, D 수용 12-21): 카메라 구독 신뢰성과 새 프레임 대기. 잘못된 값이면 시작을 거부한다.
+        try:
+            self.camera_reliability = check_reliability(p('camera_reliability', 'auto').value)
+            self.camera_wait_sec = check_camera_wait(
+                float(p('camera_wait_sec', 1.0).value), self.body_read_timeout)
+        except ValueError as e:
+            self.get_logger().error(str(e))
+            raise
         ui_config = {
             'poll_interval_ms': int(p('ui_poll_interval', 0.5).value * 1000),
             'fetch_timeout_ms': int(p('ui_fetch_timeout', 2.0).value * 1000),
@@ -161,7 +172,9 @@ class ConsoleNode(Node):
             raise ValueError(msg)
 
         self.lock = threading.Lock()
-        self.last_image = {r.robot_id: None for r in self.robots}
+        self.frames = FrameStore([r.robot_id for r in self.robots])
+        self.camera_subs = {}
+        self.camera_fallback = set()   # QoS가 맞지 않아 best_effort로 다시 구독해야 하는 로봇
         self.camera_fail = {r.robot_id: None for r in self.robots}  # 마지막으로 로그한 실패 이유
         self.session_watch = {r.robot_id: SessionWatch() for r in self.robots}
         web = Path(get_package_share_directory('robot_console')) / 'web' / 'index.html'
@@ -171,14 +184,8 @@ class ConsoleNode(Node):
                                  self.on_observations, OBSERVATION_QOS)
         for r in self.robots:
             rid = r.robot_id
-            if self.camera_transport == 'compressed':
-                self.create_subscription(CompressedImage, r.topic('/camera/image_raw/compressed'),
-                                         lambda m, rid=rid: self.on_compressed(rid, m),
-                                         qos_profile_sensor_data)
-            else:
-                self.create_subscription(Image, r.topic('/camera/image_raw'),
-                                         lambda m, rid=rid: self.on_image(rid, m),
-                                         qos_profile_sensor_data)
+            self._subscribe_camera(r, 'best_effort' if self.camera_reliability == 'best_effort'
+                                   else 'reliable')
             self.create_subscription(Odometry, r.topic('/odom'),
                                      lambda m, rid=rid: self.on_odom(rid, m), 10)
             self.create_subscription(RobotStatus, r.topic('/robot/status'),
@@ -207,6 +214,41 @@ class ConsoleNode(Node):
             f'관제 화면 http://{self.http_host}:{self.http_port}/ '
             f'(임무 연결: {link_text}, 로봇: {robots}, 카메라: {self.camera_transport})')
 
+    def _subscribe_camera(self, robot, reliability):
+        """
+        카메라를 깊이 1로 구독한다.
+
+        auto는 reliable로 시작하고, 발행 쪽 QoS가 맞지 않으면(비호환 QoS
+        이벤트) 틱에서 best_effort로 다시 구독한다 (작업 15 R1).
+        """
+        rid = robot.robot_id
+        qos = QoSProfile(
+            reliability=(ReliabilityPolicy.RELIABLE if reliability == 'reliable'
+                         else ReliabilityPolicy.BEST_EFFORT),
+            history=HistoryPolicy.KEEP_LAST, depth=1)
+        events = None
+        if self.camera_reliability == 'auto' and reliability == 'reliable':
+            events = SubscriptionEventCallbacks(
+                incompatible_qos=lambda _e, rid=rid: self.camera_fallback.add(rid))
+        if self.camera_transport == 'compressed':
+            msg_type, topic, cb = (CompressedImage, robot.topic('/camera/image_raw/compressed'),
+                                   lambda m, rid=rid: self.on_compressed(rid, m))
+        else:
+            msg_type, topic, cb = (Image, robot.topic('/camera/image_raw'),
+                                   lambda m, rid=rid: self.on_image(rid, m))
+        self.camera_subs[rid] = self.create_subscription(
+            msg_type, topic, cb, qos, event_callbacks=events)
+
+    def _camera_fallback_tick(self):
+        """비호환 QoS가 알려진 로봇을 best_effort로 다시 구독한다 (경고 로그는 로봇마다 한 번)."""
+        while self.camera_fallback:
+            rid = self.camera_fallback.pop()
+            robot = next(r for r in self.robots if r.robot_id == rid)
+            self.destroy_subscription(self.camera_subs[rid])
+            self.get_logger().warning(
+                f'{rid} 카메라 발행 QoS가 reliable과 맞지 않아 best_effort로 다시 구독합니다')
+            self._subscribe_camera(robot, 'best_effort')
+
     def _received(self, robot_id, name, value):
         """robot_id가 None이면 공통 입력, 아니면 그 로봇의 입력으로 기록한다."""
         monitor = self.shared if robot_id is None else self.robot_monitors[robot_id]
@@ -217,14 +259,12 @@ class ConsoleNode(Node):
         self._received(None, 'observations', summarize_observations(msg))
 
     def on_image(self, robot_id, msg):
-        with self.lock:
-            self.last_image[robot_id] = msg
+        self.frames.put(robot_id, msg)
         self._received(robot_id, 'camera', raw_value(
             msg.width, msg.height, msg.encoding, stamp_to_sec(msg.header.stamp)))
 
     def on_compressed(self, robot_id, msg):
-        with self.lock:
-            self.last_image[robot_id] = msg
+        self.frames.put(robot_id, msg)
         self._received(robot_id, 'camera', compressed_value(
             msg.format, len(msg.data), stamp_to_sec(msg.header.stamp)))
 
@@ -251,6 +291,7 @@ class ConsoleNode(Node):
 
     def tick(self):
         now, wall = time.monotonic(), time.time()
+        self._camera_fallback_tick()
         logs = []
         with self.lock:
             for event in self.link.poll(now):
@@ -344,7 +385,11 @@ class ConsoleNode(Node):
                 {rid: r['inputs']['stop_reason'] for rid, r in state['robots'].items()},
                 time.time())
             state['estop']['robots'] = list(self.estop_pubs)
-            return state
+        # 작업 15 R6: 서버가 아는 카메라 수신 Hz. 입력 view에 키만 더한다(받은 적 없으면 None)
+        for rid, r in state['robots'].items():
+            cam = r['inputs']['camera']
+            cam['rx_hz'] = None if cam['status'] == 'never' else self.frames.rx_hz(rid)
+        return state
 
     def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None, args=None):
         now, wall = time.monotonic(), time.time()
@@ -384,25 +429,45 @@ class ConsoleNode(Node):
                 f'{"" if sent else " — C 연결 없음, 보내지 않음"}')
             return req.view()
 
-    def camera_jpeg(self, robot_id):
-        """robot_id 로봇의 마지막 영상을 JPEG로. 모르는 로봇이면 KeyError, 영상 없으면 None."""
-        if robot_id not in self.last_image:
-            raise KeyError(robot_id)
-        with self.lock:
-            msg = self.last_image[robot_id]
-        if msg is None:
-            return None
+    def _convert(self, robot_id, msg):
+        """프레임 하나를 JPEG로 (바이트 또는 None, 실패 이유 또는 None). 프레임당 한 번만 불린다."""
         if isinstance(msg, CompressedImage):
             jpg, reason = compressed_to_jpeg(msg.format, msg.data, self.jpeg_quality)
             self._log_camera_fail(robot_id, reason)
-            return jpg
+            return jpg, reason
         arr = image_msg_to_array(msg)
         if arr is None:
-            return None
+            return None, '영상 변환 실패'
         if msg.encoding in TO_BGR:
             arr = cv2.cvtColor(arr, TO_BGR[msg.encoding])
         ok, buf = cv2.imencode('.jpg', arr, [cv2.IMWRITE_JPEG_QUALITY, int(self.jpeg_quality)])
-        return buf.tobytes() if ok else None
+        return (buf.tobytes(), None) if ok else (None, 'JPEG 인코딩 실패')
+
+    def camera_jpeg(self, robot_id):
+        """robot_id 로봇의 마지막 영상을 JPEG로. 모르는 로봇이면 KeyError, 영상 없으면 None."""
+        if not self.frames.known(robot_id):
+            raise KeyError(robot_id)
+        item = self.frames.latest(robot_id)
+        if item is None:
+            return None
+        return self.frames.jpeg(robot_id, item[0], item[1],
+                                lambda m: self._convert(robot_id, m))[0]
+
+    def camera_wait(self, robot_id, after):
+        """
+        번호가 after와 다른 프레임을 camera_wait_sec까지 기다려 (번호, JPEG 또는 None)으로 준다.
+
+        프레임이 없거나 기한 안에 새 프레임이 없으면 None. 모르는 로봇이면 KeyError. JPEG이 None이면
+        그 프레임의 변환 실패다 (작업 15 R3). 웹 스레드에서 불리며 ROS 콜백·node.lock을 잡지 않는다.
+        """
+        if not self.frames.known(robot_id):
+            raise KeyError(robot_id)
+        res = self.frames.wait_frame(robot_id, after, self.camera_wait_sec)
+        if res[0] != RESULT_FRAME:
+            return None
+        _, seq, msg = res
+        jpg, _ = self.frames.jpeg(robot_id, seq, msg, lambda m: self._convert(robot_id, m))
+        return seq, jpg
 
     def _log_camera_fail(self, robot_id, reason):
         """영상 변환 실패를 처음 한 번, 이유가 바뀔 때만 로그한다 (매 프레임 로그 금지)."""

@@ -5,6 +5,7 @@
 ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰는 node 속성:
   page, state(), camera_jpeg(robot_id)(모르는 로봇이면 KeyError),
   submit(kind, mission_id, operator, robot_id), set_estop(on, operator, t_recv),
+  camera_wait(robot_id, after)(번호, JPEG 또는 None)·없으면 None·모르는 로봇이면 KeyError,
   max_body_bytes, body_read_timeout, get_logger()
 
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
@@ -24,6 +25,8 @@ import json
 import re
 import time
 from urllib.parse import parse_qs
+
+from robot_console.camera_frames import parse_after
 
 JSON_TYPE = 'application/json'
 _DIGITS = re.compile(r'[0-9]+')
@@ -91,13 +94,15 @@ def make_handler(node):
         # 선언한 길이보다 본문이 짧을 때 스레드가 무한히 묶이지 않게 한다.
         timeout = node.body_read_timeout
 
-        def _send(self, code, body, ctype='application/json; charset=utf-8'):
+        def _send(self, code, body, ctype='application/json; charset=utf-8', extra=None):
             if isinstance(body, (dict, list)):
                 body = json.dumps(body, ensure_ascii=False).encode()
             self.send_response(code)
             self.send_header('Content-Type', ctype)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
             if self.close_connection:
                 self.send_header('Connection', 'close')
             self.end_headers()
@@ -133,7 +138,11 @@ def make_handler(node):
             elif path == '/api/state':
                 self._send(200, node.state())
             elif path == '/api/camera.jpg':
-                robot = parse_qs(query).get('robot', [''])[0]
+                params = parse_qs(query, keep_blank_values=True)
+                robot = params.get('robot', [''])[0]
+                if 'after' in params:
+                    self._camera_after(robot, params['after'][0])
+                    return
                 try:
                     jpg = node.camera_jpeg(robot)
                 except KeyError:
@@ -145,6 +154,34 @@ def make_handler(node):
                     self._send(200, jpg, 'image/jpeg')
             else:
                 self._send(404, {'error': 'not found'})
+
+        def _camera_after(self, robot, after_text):
+            """
+            GET /api/camera.jpg?robot=&after=N (작업 15 R3, C-D2 표 3·4).
+
+            after는 먼저 검사해 400. 새 프레임이 있으면 200 JPEG + X-Frame-Seq, 기한 안에 없으면 204,
+            모르는 로봇은 404(헤더 없음), JPEG 변환 실패는 404 + X-Frame-Seq.
+            """
+            try:
+                after = parse_after(after_text)
+            except ValueError as e:
+                self._send(400, {'error': str(e)})
+                return
+            try:
+                result = node.camera_wait(robot, after)
+            except KeyError:
+                self._send(404, {'error': f'알 수 없는 로봇: {robot!r}'})
+                return
+            if result is None:
+                self.send_response(204)
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                return
+            seq, jpg = result
+            if jpg is None:
+                self._send(404, {'error': '영상 변환 실패'}, extra={'X-Frame-Seq': str(seq)})
+            else:
+                self._send(200, jpg, 'image/jpeg', extra={'X-Frame-Seq': str(seq)})
 
         def _post(self):
             t_recv = time.monotonic()   # 비상 정지 지연 측정의 시작 (작업 12 R11)
