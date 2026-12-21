@@ -86,6 +86,15 @@ ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴�
 
 B 관측은 1차 범위에 따라 안전모 상태만 표시합니다.
 
+## 카메라 15 fps (작업 15, C-D2)
+
+C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운영_통합/협업요청.md`)을 **D 수용 12-21** 하고, C의 로컬 코드가 저장소에 없어 표의 이름·동작을 명세로 삼아 D가 새로 구현했습니다.
+
+- 파라미터(`config/console.yaml`): `camera_reliability`(`auto` 기본·`reliable`·`best_effort`, 깊이 1. `auto`는 reliable로 구독하다 발행 QoS가 맞지 않으면 best_effort로 다시 구독하고 경고 로그), `camera_wait_sec`(기본 1.0 s, 0 이하이거나 `http_body_read_timeout` 이상이면 노드가 시작하지 않음). 모르는 값이면 시작을 거부합니다.
+- 로봇마다 받은 프레임에 번호(1부터)를 붙이고, JPEG 변환은 프레임당 한 번만 합니다(브라우저가 여럿이어도 다시 변환하지 않음).
+- 화면은 영상 요청을 상태 조회(0.5 s)와 따로 하나씩 반복합니다(`after` = 받은 `X-Frame-Seq`). 숨겨진 탭에서는 멈추고, 오류면 1 s 쉬었다 다시 합니다. 카메라 아래에 `화면 N fps · 수신 M Hz`(최근 3 s 평균)를 보입니다. 수신 Hz는 `/api/state`의 카메라 입력 `rx_hz`(키 추가)이고, 콘솔에서 `cameraStats()`로도 볼 수 있습니다.
+- 화면 fps의 상한은 발행·전송 주기입니다. Gazebo 카메라는 `update_rate` 15(`simulation/models/raspbot/model.sdf`)이고, 이 WSL 환경에서는 640×480 raw가 약 4 Hz로만 도착했습니다(전송 쪽 한계, 측정은 작업 15 notes).
+
 ## HTTP API
 
 | 메서드 | 경로 | 설명 |
@@ -93,6 +102,7 @@ B 관측은 1차 범위에 따라 안전모 상태만 표시합니다.
 | GET | `/` | 관제 화면 |
 | GET | `/api/state` | 상태 (JSON, 아래 형태) |
 | GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
+| GET | `/api/camera.jpg?robot=r1&after=N` | 카메라 새 프레임 대기(C-D2). 번호가 `N`과 **다른** 프레임이 있으면 바로, 없으면 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`(그 프레임 번호). 프레임이 없거나 기한 안에 새 프레임이 없으면 204. `after`가 0 이상 18자리 이하 정수가 아니면 400, 모르는 로봇은 404(헤더 없음), 그 프레임의 JPEG 변환 실패는 404 + `X-Frame-Seq`. 노드를 다시 띄우면 번호가 1부터 다시 시작하므로 `after`가 서버 번호보다 크면 기다리지 않고 마지막 프레임을 줌 |
 | POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator", "hold_id", "args"}` (아래 응답 코드) |
 | POST | `/api/estop` | 비상 정지. 본문 `{"on": true/false, "operator"}`. `on`이 bool이 아니면 400. 받은 처리 안에서 바로 A `safety/estop`에 냄 |
 

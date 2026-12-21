@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 TRANSPORTS = ('raw', 'compressed')
+RELIABILITIES = ('auto', 'reliable', 'best_effort')
 JPEG_MAGIC = b'\xff\xd8'
 
 
@@ -19,6 +20,27 @@ def check_transport(value):
         raise ValueError(
             f"camera_transport={value!r}: 'raw' 또는 'compressed'만 지원한다")
     return value
+
+
+def check_reliability(value):
+    """camera_reliability 값을 검사한다. 모르는 값이면 ValueError (조용히 바꾸지 않는다)."""
+    if value not in RELIABILITIES:
+        raise ValueError(
+            f"camera_reliability={value!r}: 'auto', 'reliable', 'best_effort'만 지원한다")
+    return value
+
+
+def check_camera_wait(wait_sec, body_read_timeout):
+    """
+    camera_wait_sec를 검사한다 (작업 15 R4). 0 이하이거나 http_body_read_timeout 이상이면 ValueError.
+
+    기다림이 소켓 읽기 기한보다 길면 기다리는 동안 연결이 끊기기 때문이다.
+    """
+    if not 0 < wait_sec < body_read_timeout:
+        raise ValueError(
+            f'camera_wait_sec={wait_sec!r}: 0보다 크고 http_body_read_timeout'
+            f'({body_read_timeout!r})보다 작아야 한다')
+    return wait_sec
 
 
 def is_jpeg_format(fmt):
