@@ -5,17 +5,21 @@
 ## 무엇인가
 
 - `robot_mission.telemetry_server` (C): A·B ROS 입력 5개를 C가 한곳에서 구독해 TCP로 넘깁니다.
-  카메라 영상에는 B 관측(사람 박스·안전모 상태)을 그려 JPEG으로 보냅니다.
+  카메라 영상은 그리기 없이 JPEG으로만 압축해 최대 15 fps로 보냅니다. C는 영상에 라벨·박스를 그리지 않습니다.
+  라벨·박스는 D 화면이 B 관측 원문(종류 2)으로 표시합니다.
 - `robot_mission.telemetry_console` (D 어댑터, C 소유): D `robot_console.ConsoleNode`를 상속만 해서
   위 5개 입력을 ROS 직접 구독 대신 C 텔레메트리 TCP로 받습니다. D 화면·웹 API는 그대로입니다.
 - 기존 C 임무 TCP(`mission.launch.py`의 `d_tcp_port`, D `mission_link:=tcp`)는 바뀌지 않습니다.
 - 예외: 비상 정지 켬·해제는 지금처럼 D가 A `/safety/estop`(Bool)에 직접 냅니다.
+- 예외: D #75(5601a73)의 지도 `/map`(`nav_msgs/OccupancyGrid`)은 C 텔레메트리 대상이 아니고 D가 직접 구독합니다.
+  어댑터는 영상·관측·odom·상태·정지 사유 형식만 가로채므로 `/map`은 그대로 지나갑니다
+  (D 5601a73으로 어댑터 노드를 만들면 직접 구독은 `/clock`, `/map` 두 개뿐).
 
 ## 전달하는 5종류
 
 | 종류 | C가 구독하는 토픽 | 형 | C 구독 QoS | TCP로 보내는 것 |
 |---|---|---|---|---|
-| 1 | `/camera/image_raw` | `sensor_msgs/Image` | RELIABLE, KEEP_LAST 1 | `CompressedImage` JPEG (B 관측을 그린 영상, 원래 header 그대로) |
+| 1 | `/camera/image_raw` | `sensor_msgs/Image` | RELIABLE, KEEP_LAST 1 | `CompressedImage` JPEG (그리기 없음, 품질 80, 최대 15 fps, 원래 header 그대로) |
 | 2 | `/perception/observations` | `TargetObservationArray` | RELIABLE, KEEP_LAST 10 | 원문 그대로 (bbox 포함, 줄이지 않음) |
 | 3 | `/odom` | `nav_msgs/Odometry` | depth 10 | 원문 |
 | 4 | `/robot/status` | `RobotStatus` | RELIABLE, KEEP_LAST 10 | 원문 |
@@ -36,9 +40,19 @@
   다음 메시지가 올 때까지 해당 항목이 '수신 전'으로 보일 수 있습니다.
 - 손님마다 종류별 최신 1개만 보관합니다. 느린 손님 몫은 덮어써서 버리고, ROS 콜백은 소켓을 기다리지 않습니다.
 - 한 패킷 보내기가 2초를 넘게 막히거나 손님이 끊기면 그 손님만 정리합니다 (보낼 것이 없을 때도 0.5초마다 확인).
-- 영상 그리기는 별도 작업자 스레드에서 최신 영상 1장만 처리합니다. 그리는 동안 온 영상은 마지막 것만 남깁니다.
+- 영상 압축은 별도 작업자 스레드에서 `robot_mission.telemetry_image.JpegEncoder(jpeg_quality=80).encode(image_msg)`로
+  합니다. ROS 콜백과 다른 4종류 전달은 압축을 기다리지 않고, 손님마다 보내는 순서도 영상이 마지막입니다.
+- **15 fps 격자 (C 임의, 다른 파트 미합의):** 단조 시계로 예정 시각 = 이전 예정 + 1/15 초. 보낸 시각이 아니라
+  예정 시각에 더하므로 압축 시간이 쌓여 늦어지지 않습니다. 한 주기 넘게 늦으면 밀린 몫을 몰아 보내지 않고
+  지금부터 다시 잡습니다(`resyncs`). 예정 전에 온 영상은 버리지 않고 예정 시각까지 기다렸다 보내므로,
+  흔들리는(jitter) 15 Hz 카메라(A sim 카메라 15 Hz) 입력이 절반으로 줄지 않습니다. 기다리는 동안 새 영상이
+  오면 최신 것만 보냅니다(`skipped`). 어느 1초 창에서도 16장 이하이고, 늦게 보낸 다음 장과의 간격은 1/15초보다
+  짧을 수 있습니다.
+- 같은 영상(header stamp·frame_id가 같음)은 다시 보내지 않습니다(`duplicates`). stamp가 0이면 가리지 않습니다.
+- B 관측(종류 2)은 받은 그대로 직렬화해 보냅니다 (C가 고치거나 줄이지 않음).
 - 4194304바이트를 넘는 본문은 보내지 않고 `too_large`로 셉니다.
-- 5초마다(값이 바뀐 때만) 로그: 받은 영상, 그린 영상, 건너뛴 영상, 실패, 그린 박스 수, 종류별 발행 수, 손님 수
+- 5초마다(값이 바뀐 때만) 로그: 받은 영상, 압축한 영상, 덮인 영상, 같은 영상, 실패, 최근 fps, 격자 재설정 수,
+  종류별 발행 수, 손님 수
 
 ## 빌드·실행 (예시)
 
@@ -65,8 +79,9 @@ C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_console --ros-args \
 
 ## 호환 범위
 
-- D 어댑터가 지원한다고 적어 둔 D `robot_console` 판은 bfcadb3·ea62ab8입니다 (`telemetry_console.py`의
-  지원 목록). 그 뒤 D가 구독 구성이나 콜백 이름을 바꾸면 어댑터가 시작을 거부하므로 다시 맞춰야 합니다.
+- D 어댑터가 지원한다고 적어 둔 D `robot_console` 판은 bfcadb3·ea62ab8·5601a73(#75)입니다
+  (`telemetry_console.py`의 지원 목록). 5601a73은 `test_telemetry_console.py`와 아래 Gazebo 측정으로
+  확인했습니다. 그 뒤 D가 구독 구성이나 콜백 이름을 바꾸면 어댑터가 시작을 거부하므로 다시 맞춰야 합니다.
 - 화면이 새 프레임을 기다려 받는 `GET /api/camera.jpg?robot=r1&after=N` (200 + `X-Frame-Seq`, 기한 안에
   없으면 204)은 D bfcadb3(원격 main)에만 있습니다. ea62ab8 D에는 `after`가 없어 마지막 영상만 받습니다.
   15 fps 영상 경로를 쓰려면 bfcadb3 이상의 D로 빌드하세요.
@@ -78,5 +93,64 @@ C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_console --ros-args \
 ## 시험
 
 ```bash
-python3 -m pytest -q src/robot_mission/test/test_telemetry_server.py
+python3 -m pytest -q src/robot_mission/test/test_telemetry_server.py src/robot_mission/test/test_telemetry_console.py
 ```
+
+## 15 fps의 뜻과 시뮬 속도(RTF)
+
+- 15 fps는 **C 텔레메트리가 D로 보내는 영상의 상한**입니다(C만의 값, C 임의, 다른 파트 미합의). C가 카메라를
+  15 Hz로 만들지는 않습니다. 들어오는 영상보다 많이 보내지 않고, 같은 영상을 두 번 보내지 않습니다.
+- C의 15 fps 격자는 **벽시계(단조 시계)** 기준입니다. A sim 카메라는 `simulation/models/raspbot/model.sdf`의
+  `<update_rate>15</update_rate>`, 즉 **시뮬 시각** 기준 15 Hz입니다. 시뮬 배속(RTF)이 1보다 작으면 벽시계로는
+  카메라가 약 15 × RTF Hz로 나오고, C도 그만큼만 보냅니다. 예상값 = min(15, 15 × RTF) fps.
+  (예: RTF 0.52면 약 7.8 fps. A 시험 기록 `test/A/시뮬_시험기록.md`에 화면 없이 RTF 0.521 실측이 있고,
+  그때는 시뮬 시각 기준으로도 15 Hz에 못 미쳤다고 적혀 있습니다. 그러면 C 몫보다 더 낮아집니다.)
+- 어디서 느려졌는지 가르는 법 (모두 읽기만):
+  1. 카메라(시뮬 시각): `/camera/image_raw` header stamp 간격이 약 0.0667 s인가. 아니면 A·시뮬 쪽입니다.
+  2. 시뮬 배속: 일정한 벽시계 시간 동안 `/clock`이 얼마나 갔는가 → RTF. 카메라 벽시계 Hz ≈ 15 × RTF인가.
+  3. C: `telemetry_server` 5초 로그의 `rx`(받은 수)·`encoded`(보낸 수)·`fps`(벽시계)·`skipped`·`duplicates`·`resyncs`.
+     `fps`가 min(15, 카메라 벽시계 Hz)에 가깝고 `rx` 대비 `encoded`가 거의 같으면 C는 줄이지 않은 것입니다.
+     `skipped`가 많으면 카메라가 15보다 빠르거나 압축이 밀린 것, `resyncs`가 늘면 압축이 한 주기보다 오래 걸린 것입니다.
+  4. D: D HTTP `GET /api/camera.jpg?robot=r1&after=N`로 새 프레임(200 + `X-Frame-Seq`)을 받아 간격을 잽니다.
+     브라우저 화면의 표시 fps는 따로 재야 합니다.
+
+## Gazebo 측정 결과
+
+공통 조건:
+- 앞쪽 공간 시연 구성(`tools/demo_front/run.sh auto swap`), 화면 없는 Gazebo(`-r -s --headless-rendering`)
+- 격리된 `ROS_DOMAIN_ID`·`GZ_PARTITION`·포트
+- C 임무 TCP와 C 텔레메트리 TCP를 거쳐 D 관제(어댑터, D 5601a73)로 받음. 영상·관측의 ROS 직접 구독은 없음
+- 측정 지점: D HTTP 새 프레임(`/api/camera.jpg?after=N`, 200 응답 + `X-Frame-Seq`). 127.0.0.1
+- B는 실제 인식입니다. 카메라 구독만 RELIABLE로 바꾼 저장소 밖 B 전용 어댑터를 `B_ENTRYPOINT`로 썼고,
+  B 설정은 설치 원본 그대로입니다. 이 어댑터는 C 임의, B 미합의입니다.
+- 각 1회 측정입니다. 반복성은 확인하지 않았습니다.
+
+| 항목 | ① 기본 카메라 15 Hz (A 원본 월드) | ② 카메라 20 Hz (`C_DEMO_CAMERA_HZ=20`, C 실험, A 미합의) |
+|---|---|---|
+| 임무 결과 | 도착 전 중단 (`goal_aborted` → `operator_wait`, 12.4 s) | 복귀 완료 51.6 s (승인 → 도착 15.0 s → 착용 모델로 바꿈 → 수령 27.9 s → 완료) |
+| D 새 프레임 수·구간 | 560장 / 45.68 s | 1168장 / 85.65 s |
+| 전체 평균 | 12.24 fps | 13.63 fps |
+| 끊김 없는 가장 긴 구간 | 22.73 s 동안 12.98 fps | 32.21 s 동안 14.96 fps (10초 창 15.00·14.88·15.00) |
+| 프레임 간격 | p50 74 ms, p95 98 ms | p50 67 ms, p95 76 ms, p99 94 ms |
+| 3초 넘는 공백 | 1회 3.67 s (그 동안 `/clock` 0.41 s 진행) | 2회 3.64·3.66 s (각 공백 동안 `/clock` 약 0.6 s 진행) |
+| 전체 RTF (`/clock`/벽시계) | 0.775 | 0.783 (프레임이 온 동안 0.884) |
+| 프레임 번호 | 단조 증가, 빠진 번호 없음 | 단조 증가, 빠진 번호 없음 |
+| C 텔레메트리 | 끊김 0, 버림 0 | 끊김 0, 버림 0. C 입력 15.98/s, 보낸 영상 13.57/s |
+| B 관측 | 4.42 Hz | 4.52 Hz |
+
+- ①에서 A Nav2 `controller_server`가 TF `odom`→`map` 미래 외삽 오류를 남겼습니다(요청 시각이 마지막 TF보다 2 ms 늦음).
+  이 오류와 임무 중단의 인과, 영상 공백과의 관계는 확인하지 않았습니다.
+- ②의 20 Hz는 시연용 월드 사본에서 카메라 `update_rate`만 바꾼 것입니다. 물리·TF·B·안전 인자는 그대로입니다.
+  A 원본 월드·모델(15 Hz)은 바꾸지 않았고, A와 합의하지 않은 C 실험입니다.
+- 3초 넘는 공백 동안에는 `/clock`도 거의 멈췄습니다. 원인은 확인하지 않았습니다.
+
+## 한계
+
+- 영상 위 라벨·박스는 C가 그리지 않습니다. D 화면이 B 관측으로 표시하지 않으면 영상에는 아무 표시도 없습니다(D 몫).
+- 15 fps는 상한입니다. 카메라가 그보다 느리거나 RTF가 1보다 작으면 그만큼만 보냅니다.
+- 기본 카메라 15 Hz(A 원본)에서는 측정 1회 동안 평균 12.24 fps였고 임무가 도착 전에 중단되었습니다.
+  15 fps에 가까운 값(안정 구간 14.96 fps)은 A 미합의 20 Hz 카메라 실험 1회에서만 얻었습니다.
+- 두 측정 모두 3초 넘는 영상 공백이 있었습니다(그 동안 `/clock`도 거의 멈춤).
+- 브라우저 화면의 표시 fps는 재지 않았습니다(D HTTP 새 프레임까지만 측정).
+- 각 조건 1회 측정이며 반복성은 확인하지 않았습니다.
+- CCTV는 연동하지 않습니다.

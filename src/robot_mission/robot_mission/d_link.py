@@ -174,6 +174,9 @@ def _ms(event_ns, offset_ms):
     return event_ns // 1_000_000 + offset_ms
 
 
+ESTOP_VALUES = ('active', 'released', 'unknown')   # MissionBridge.estop_state
+
+
 def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
     """
     Map C's mission state to the D snapshot fields (C-D1.6 5).
@@ -198,7 +201,7 @@ def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
         goal = {'goal_id': c['goal'], 'x': x, 'y': y, 'yaw': yaw, 'frame': frame}
     reason = c.get('reason', '')
     target = c.get('target')
-    return {
+    out = {
         'ros_now_ns': now,
         # D snapshot names (mission_link.py snapshot)
         'mission_id': c.get('mission_id', ''),
@@ -253,6 +256,14 @@ def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
         'auto_hold_reasons': c.get('auto_hold_reasons', []),
         'env': c.get('env', ''),
     }
+    # C's emergency stop judgement (D asked 12-21, read by D since 5601a73 #75 as state.estop):
+    # [C proposal], not agreed with A. Absent from c (e.g. storage failure): left out, so D
+    # shows 'not provided'. Any value other than the three is sent as 'unknown', never as
+    # 'released'.
+    if 'estop' in c:
+        value = c['estop']
+        out['estop'] = value if isinstance(value, str) and value in ESTOP_VALUES else 'unknown'
+    return out
 
 
 def hold_item(hold, since_ms):

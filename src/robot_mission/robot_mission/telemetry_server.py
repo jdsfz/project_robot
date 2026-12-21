@@ -1,6 +1,7 @@
 """
-C 관제 전달 서버 (telemetry_server). D가 A·B ROS 입력을 직접 구독하지 않고 C에서 받도록
-한 곳에 모아 TCP로 넘긴다. C 임의, 다른 파트 미합의 (12-21 main 지시 공유 계약, 시험용).
+C 관제 전달 서버 (telemetry_server).
+
+D가 A·B ROS 입력을 직접 구독하지 않고 C에서 받도록 한 곳에 모아 TCP로 넘긴다. C 임의, 다른 파트 미합의 (12-21 main 지시 공유 계약, 시험용).
 
 구독 (D console_node와 같은 토픽·QoS, 로봇 1대 r1·접두어 없음)
   /perception/observations  TargetObservationArray  RELIABLE KEEP_LAST 10
@@ -10,9 +11,11 @@ C 관제 전달 서버 (telemetry_server). D가 A·B ROS 입력을 직접 구독
   /safety/stop_reason       std_msgs/UInt8          depth 10
 
 내보내기: 127.0.0.1:C_TELEMETRY_PORT(기본 18766)의 TCP 손님마다 telemetry_wire 패킷.
-  - B 관측은 Overlay.observe로도 넘기고, 원문을 종류 2로 그대로 보낸다.
-  - 영상은 최신 1장만 남기는 그리기 작업자가 Overlay.render로 JPEG을 만들고,
-    원래 영상 header를 그대로 쓴 CompressedImage(종류 1)로 보낸다.
+  - B 관측은 원문을 종류 2로 그대로 보낸다 (C가 고치거나 줄이지 않음).
+  - 영상은 라벨·박스를 그리지 않는다. 작업자 스레드가 최신 1장만 남겨 단조 시계 격자로 최대
+    TARGET_FPS(15)까지 telemetry_image.JpegEncoder(jpeg_quality=80)로 압축하고, 원래 영상 header를
+    그대로 쓴 CompressedImage(종류 1)로 보낸다. 같은 영상(stamp·frame_id)은 다시 보내지 않는다.
+    화면의 라벨·박스 표시는 D가 B 관측(종류 2)으로 한다.
   - 손님은 접속한 뒤 publish된 값만 받는다 (지난 값 재전송 없음).
   - 손님마다 종류별 최신 1개만 담아 둔다 (느린 손님은 덮어써서 버림). ROS 콜백은
     소켓을 기다리지 않는다. 손님이 끊기거나 보내기가 send_timeout을 넘으면 그 손님만 정리한다.
@@ -24,13 +27,16 @@ import os
 import select
 import socket
 import threading
+import time
 
 from robot_mission import telemetry_wire as wire
 
 MAX_CLIENTS = 4                 # C 임의
 PEER_CHECK_SEC = 0.5           # C 임의: 보낼 것이 없을 때 끊김 확인 주기
 SEND_TIMEOUT_SEC = 2.0          # C 임의: 한 패킷 보내기가 이보다 오래 막히면 그 손님을 끊음
-PENDING_OBSERVATIONS = 32       # C 임의: 그리기 전 쌓아 둘 B 관측 수 (넘치면 오래된 것부터 버림)
+TARGET_FPS = 15.0               # C 임의, 다른 파트 미합의: 영상 최대 전달 fps (A sim 카메라 15 Hz)
+JPEG_QUALITY = 80               # C 임의, 다른 파트 미합의
+STATS_WINDOW = 31               # 최근 fps 계산에 쓰는 보낸 시각 수
 SEND_ORDER = (wire.KIND_STOP_REASON, wire.KIND_ROBOT_STATUS, wire.KIND_OBSERVATIONS,
               wire.KIND_ODOM, wire.KIND_IMAGE)
 
@@ -212,67 +218,127 @@ class TelemetryHub:
                 c.thread.join(timeout=2.0)
 
 
-class RenderWorker:
-    """최신 영상 1장만 남기고 Overlay로 그린다. Overlay는 이 스레드에서만 쓴다."""
+class Pacer:
+    """
+    목표 주기 격자.
 
-    def __init__(self, overlay, emit, log=None, pending_observations=PENDING_OBSERVATIONS):
-        self._overlay = overlay
-        self._emit = emit                     # emit(image_msg, jpeg_bytes, drawn_count)
+    보낸 시각이 아니라 예정 시각에 주기를 더해 다음 예정을 잡으므로
+    인코딩 시간이 쌓여 늦어지지(drift) 않는다. 한 주기 넘게 늦으면 밀린 몫을 몰아 보내지 않고
+    지금부터 다시 잡는다. 시각은 단조 시계(초).
+    """
+
+    def __init__(self, rate_hz):
+        rate_hz = float(rate_hz)
+        if not rate_hz > 0:
+            raise ValueError(f'rate_hz must be > 0, got {rate_hz!r}')
+        self.period = 1.0 / rate_hz
+        self.next_due = None
+        self.resyncs = 0
+
+    def wait_time(self, now):
+        """지금 보내도 되면 0, 아니면 남은 초."""
+        return 0.0 if self.next_due is None else max(0.0, self.next_due - now)
+
+    def mark(self, now):
+        """now에 한 장을 보냈다."""
+        if self.next_due is None or now - self.next_due >= self.period:
+            if self.next_due is not None:
+                self.resyncs += 1
+            self.next_due = now + self.period
+        else:
+            self.next_due += self.period
+
+
+def frame_key(image_msg):
+    """같은 영상인지 가리는 열쇠 (stamp, frame_id). stamp가 0이면 None (가리지 않음)."""
+    try:
+        h = image_msg.header
+        stamp = (int(h.stamp.sec), int(h.stamp.nanosec))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if stamp == (0, 0):
+        return None
+    return stamp + (str(h.frame_id),)
+
+
+class FrameWorker:
+    """
+    카메라 영상을 목표 fps 이하로 JPEG 압축해 넘긴다. 그리기(라벨·박스)는 하지 않는다.
+
+    - 최신 1장만 남긴다: 보내기 전에 새 영상이 오면 덮어쓴다 (skipped).
+    - 같은 영상(같은 stamp·frame_id)은 다시 보내지 않는다 (duplicates).
+    - 예정 시각 전에 온 영상은 버리지 않고 예정 시각까지 기다렸다 보낸다. 그래서 흔들리는
+      15 Hz 입력도 15 fps 한도에서 절반으로 줄지 않는다.
+    - 압축은 이 작업자 스레드에서만 한다 (ROS 콜백·다른 토픽 전달을 막지 않음).
+    """
+
+    def __init__(self, encoder, emit, rate_hz=TARGET_FPS, log=None, clock=time.monotonic):
+        self._encoder = encoder               # encoder.encode(image_msg) -> JPEG bytes
+        self._emit = emit                     # emit(image_msg, jpeg_bytes)
         self._log = log or (lambda text: None)
+        self._clock = clock
+        self.pacer = Pacer(rate_hz)
         self._cond = threading.Condition()
         self._image = None
-        self._observations = []
-        self._pending_max = pending_observations
+        self._last_key = None
         self._closed = False
         self.received = 0
-        self.skipped = 0                      # 그리기 전에 새 영상으로 덮인 수
-        self.rendered = 0
+        self.skipped = 0                      # 보내기 전에 새 영상으로 덮인 수
+        self.duplicates = 0                   # 이미 받은 영상과 같아 버린 수
+        self.encoded = 0
         self.failed = 0
-        self.drawn_total = 0
-        self.last_drawn = 0
-        self.observations_dropped = 0
-        self._thread = threading.Thread(target=self._run, name='telemetry-render', daemon=True)
+        self.emit_times = []                  # 최근 보낸 시각 (단조, 최대 STATS_WINDOW개)
+        self._thread = threading.Thread(target=self._run, name='telemetry-frames', daemon=True)
         self._thread.start()
-
-    def observe(self, msg):
-        with self._cond:
-            self._observations.append(msg)
-            if len(self._observations) > self._pending_max:
-                del self._observations[0]
-                self.observations_dropped += 1
-            self._cond.notify()
 
     def submit(self, image_msg):
         with self._cond:
             self.received += 1
+            key = frame_key(image_msg)
+            if key is not None and key == self._last_key:
+                self.duplicates += 1
+                return
+            self._last_key = key
             if self._image is not None:
                 self.skipped += 1
             self._image = image_msg
             self._cond.notify()
 
+    def _next(self):
+        """보낼 영상 하나, 닫히면 None. 예정 시각까지 기다리는 동안 온 새 영상이 이긴다."""
+        with self._cond:
+            while not self._closed:
+                if self._image is None:
+                    self._cond.wait()
+                    continue
+                wait = self.pacer.wait_time(self._clock())
+                if wait <= 0:
+                    image, self._image = self._image, None
+                    self.pacer.mark(self._clock())
+                    return image
+                self._cond.wait(wait)
+            return None
+
     def _run(self):
         while True:
-            with self._cond:
-                while self._image is None and not self._observations and not self._closed:
-                    self._cond.wait()
-                if self._closed:
-                    return
-                observations, self._observations = self._observations, []
-                image, self._image = self._image, None
+            image = self._next()
+            if image is None:
+                return
             try:
-                for obs in observations:
-                    self._overlay.observe(obs)
-                if image is None:
-                    continue
-                jpeg, drawn = self._overlay.render(image)
-            except Exception as exc:  # noqa: B902 - 그리기 하나가 실패해도 작업자는 계속
+                jpeg = bytes(self._encoder.encode(image))
+            except Exception as exc:  # noqa: B902 - 한 장이 실패해도 작업자는 계속
                 self.failed += 1
-                self._log(f'telemetry render failed: {exc!r}')
+                self._log(f'telemetry jpeg encode failed: {exc!r}')
                 continue
-            self.rendered += 1
-            self.last_drawn = int(drawn)
-            self.drawn_total += int(drawn)
-            self._emit(image, jpeg, int(drawn))
+            self.encoded += 1
+            self.emit_times.append(self._clock())
+            del self.emit_times[:-STATS_WINDOW]
+            self._emit(image, jpeg)
+
+    def fps(self):
+        """Return fps over recent sends (0.0 with fewer than two)."""
+        t = list(self.emit_times)
+        return 0.0 if len(t) < 2 or t[-1] <= t[0] else (len(t) - 1) / (t[-1] - t[0])
 
     def close(self):
         with self._cond:
@@ -290,8 +356,8 @@ def compressed_from(image_msg, jpeg):
     return out
 
 
-def make_node(hub, overlay, stats_period=5.0):
-    """rclpy 노드. 테스트에서는 hub·overlay를 바꿔 끼운다."""
+def make_node(hub, encoder, stats_period=5.0, rate_hz=TARGET_FPS):
+    """Build the rclpy node. 테스트에서는 hub·encoder를 바꿔 끼운다."""
     from nav_msgs.msg import Odometry
     from project_robot_interfaces.msg import RobotStatus, TargetObservationArray
     from rclpy.node import Node
@@ -311,9 +377,12 @@ def make_node(hub, overlay, stats_period=5.0):
             super().__init__('c_telemetry_server')
             log = self.get_logger().info
             self.hub = hub
-            self.worker = RenderWorker(overlay, self._on_rendered, log=self.get_logger().warning)
+            self.worker = FrameWorker(encoder, self._on_frame, rate_hz=rate_hz,
+                                      log=self.get_logger().warning)
+            # B 관측은 받은 그대로 전달한다 (C가 고치거나 줄이지 않음)
             self.create_subscription(TargetObservationArray, '/perception/observations',
-                                     self._on_observations, observation_qos)
+                                     lambda m: self._send(wire.KIND_OBSERVATIONS, m),
+                                     observation_qos)
             self.create_subscription(Image, '/camera/image_raw', self.worker.submit, camera_qos)
             self.create_subscription(Odometry, '/odom',
                                      lambda m: self._send(wire.KIND_ODOM, m), 10)
@@ -324,30 +393,27 @@ def make_node(hub, overlay, stats_period=5.0):
                                      lambda m: self._send(wire.KIND_STOP_REASON, m), 10)
             self._last = None
             self.create_timer(stats_period, self._stats)
-            log(f'C telemetry 127.0.0.1:{hub.port} (r1, 접두어 없음, 카메라 RELIABLE depth 1)')
+            log(f'C telemetry 127.0.0.1:{hub.port} (r1, 접두어 없음, 카메라 RELIABLE depth 1, '
+                f'영상 최대 {rate_hz:g} fps, 그리기 없음)')
 
         def _send(self, kind, msg):
             self.hub.publish(kind, serialize_message(msg))
 
-        def _on_observations(self, msg):
-            self.worker.observe(msg)
-            self._send(wire.KIND_OBSERVATIONS, msg)
-
-        def _on_rendered(self, image_msg, jpeg, drawn):
+        def _on_frame(self, image_msg, jpeg):
             self._send(wire.KIND_IMAGE, compressed_from(image_msg, jpeg))
 
         def _stats(self):
             w, h = self.worker, self.hub
-            now = (w.received, w.rendered, w.skipped, w.failed, w.drawn_total,
+            now = (w.received, w.encoded, w.skipped, w.duplicates, w.failed,
                    dict(h.published), h.client_count())
             if now == self._last:
                 return
             self._last = now
             published = {wire.KIND_NAMES[k]: v for k, v in h.published.items()}
             self.get_logger().info(
-                f'telemetry frames rx={w.received} rendered={w.rendered} skipped={w.skipped} '
-                f'failed={w.failed} drawn_last={w.last_drawn} drawn_total={w.drawn_total} '
-                f'obs_dropped={w.observations_dropped} too_large={h.too_large} '
+                f'telemetry frames rx={w.received} encoded={w.encoded} skipped={w.skipped} '
+                f'duplicates={w.duplicates} failed={w.failed} fps={w.fps():.1f} '
+                f'resyncs={w.pacer.resyncs} too_large={h.too_large} '
                 f'published={published} '
                 f'clients={h.client_count()}')
 
@@ -361,14 +427,14 @@ def make_node(hub, overlay, stats_period=5.0):
 def main(args=None):
     import rclpy
     from rclpy.executors import ExternalShutdownException
-    from robot_mission.telemetry_overlay import Overlay
+    from robot_mission.telemetry_image import JpegEncoder
 
     port = wire.port_from_env(os.environ)
     rclpy.init(args=args)
     hub = node = None
     try:
         hub = TelemetryHub(port=port, log=lambda text: print(f'[telemetry] {text}', flush=True))
-        node = make_node(hub, Overlay())
+        node = make_node(hub, JpegEncoder(jpeg_quality=JPEG_QUALITY))
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass

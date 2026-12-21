@@ -9,7 +9,7 @@ C 임의, 다른 파트 미합의 — 통합 시연용으로 C가 정한 잠정 
   - ConsoleNode가 만들려는 구독 중 아래 5개는 만들지 않고 콜백만 잡아 둔다. 그 밖의 A·B 영상·상태
     타입 구독(접두어가 붙은 토픽, raw 카메라 등)은 시작을 거부한다. /clock(use_sim_time) 같은 다른
     구독은 그대로 둔다.
-        종류 1  /camera/image_raw/compressed  sensor_msgs/CompressedImage  (C가 주석을 그린 JPEG)
+        종류 1  /camera/image_raw/compressed  sensor_msgs/CompressedImage  (C가 압축만 한 JPEG, 라벨·박스 없음)
         종류 2  /perception/observations       TargetObservationArray (생략 없음)
         종류 3  /odom                          nav_msgs/Odometry
         종류 4  /robot/status                  RobotStatus
@@ -19,6 +19,8 @@ C 임의, 다른 파트 미합의 — 통합 시연용으로 C가 정한 잠정 
   - on_observations는 D summarize_observations 결과에 대상별 observation_id와
     bbox {x, y, width, height}를 더한다.
   - state()에 최상위 키 telemetry {source: 'c_tcp', connected, …}를 더한다 (검증용).
+  - 라벨·박스는 C가 영상에 그리지 않는다. D 화면이 종류 2(B 관측 원문)로 표시한다.
+  - D #75(5601a73)의 /map 지도 표시는 C 텔레메트리가 다루지 않는다 (D 직접 구독 그대로, 손대지 않음).
 
 전송 형식 (telemetry_wire.py, C 공용): 머리 struct '!4sBI' = magic b'CTM1', 종류(1~5), 길이
 (1..4194304), 그 뒤 rclpy 직렬화 CDR. 수신은 telemetry_wire.recv_packet(sock) → (kind, payload),
@@ -276,7 +278,7 @@ class TelemetryConsoleNode(ConsoleNode):
             # D 버전이 달라 입력을 다 잡지 못했다. 이미 띄운 웹·C 연결을 닫고 거부한다.
             self._stop_console(1.0)
             self.destroy_node()
-            raise ValueError(f'D 입력 {missing}을 잡지 못했습니다 (지원 D: bfcadb3, ea62ab8)')
+            raise ValueError(f'D 입력 {missing}을 잡지 못했습니다 (지원 D: bfcadb3, ea62ab8, 5601a73)')
         self.telemetry = TelemetryReceiver(
             HOST, telemetry_port() if port is None else port, self._on_packet, recv,
             log=self._log)

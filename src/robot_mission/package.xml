@@ -24,7 +24,7 @@
   <exec_depend>python3-psutil</exec_depend>
   <exec_depend>rosidl_runtime_py</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
-  <!-- telemetry_server·telemetry_overlay (C 임의, 다른 파트 미합의) -->
+  <!-- telemetry_server·telemetry_image(JPEG 인코딩만, 그리기 없음) (C 임의, 다른 파트 미합의) -->
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
   <!-- robot_console은 일부러 의존에 넣지 않음: telemetry_console(D 어댑터)을 쓸 때만 필요 (TELEMETRY.md) -->
