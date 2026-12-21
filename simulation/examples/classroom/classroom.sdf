@@ -1039,6 +1039,8 @@
           <geometry><box><size>0.0800 0.0840 0.0371</size></box></geometry></collision>
         <collision name="camera_head"><pose>0.0870 0 0.1012 0 0 0</pose>
           <geometry><box><size>0.0561 0.0580 0.0524</size></box></geometry></collision>
+        <visual name="tray"><pose>-0.0650 0 0.1335 0 0 0</pose><geometry><box><size>0.1 0.09 0.003</size></box></geometry>
+          <material><ambient>0.6 0.6 0.62 1</ambient><diffuse>0.6 0.6 0.62 1</diffuse><specular>0.8 0.8 0.8 1</specular></material></visual>
         <sensor name="camera" type="camera">
           <pose>0.1151 0 0.1016 0 -0.349066 0</pose>
           <gz_frame_id>camera_optical_frame</gz_frame_id>
@@ -1152,6 +1154,14 @@
       <odom_publish_frequency>30</odom_publish_frequency>
     </plugin>
     <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher"/>
+    <plugin filename="gz-sim-detachable-joint-system" name="gz::sim::systems::DetachableJoint">
+      <parent_link>base_link</parent_link>
+      <child_model>carried_helmet</child_model>
+      <child_link>link</child_link>
+      <attach_topic>/raspbot/helmet/attach</attach_topic>
+      <detach_topic>/raspbot/helmet/detach</detach_topic>
+      <suppress_child_warning>true</suppress_child_warning>
+    </plugin>
   </model>
   </world>
 </sdf>

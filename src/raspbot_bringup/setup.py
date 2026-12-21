@@ -33,6 +33,7 @@ setup(
             'mission_watchdog = raspbot_bringup.mission_watchdog:main',
             'estop_key = raspbot_bringup.estop_key:main',
             'sim_truth_localizer = raspbot_bringup.sim_truth_localizer:main',
+            'sim_helmet = raspbot_bringup.sim_helmet:main',
         ],
     },
 )
