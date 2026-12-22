@@ -61,6 +61,15 @@ def test_real_cctv_does_not_keep_gazebo_room():
     assert not x_min < x_max  # 실물 방 범위 전에는 방 밖 검사를 끔
 
 
+def test_robot_gazebo_keeps_room_and_real_turns_it_off():
+    base = _flatten(_params('perception.yaml', 'perception_node'))
+    real = _flatten(_params('perception_real.yaml', 'perception_node'))
+    cctv = _flatten(_params('perception_cctv.yaml', 'cctv_perception_node'))
+    assert base['position.area_m'] == cctv['position.area_m']
+    x_min, x_max = real['position.area_m'][:2]
+    assert not x_min < x_max
+
+
 def test_all_launch_declares_shared_arguments():
     import importlib.util
 
