@@ -174,6 +174,101 @@ REASON_LABELS = {
 }
 
 
+# 작업 22: 인터페이스 문서 8.7절 사유 코드와 임무 서버 코드(dispatch.py·fixed_mission.py·follow.py·
+# mission_bridge.py·d_link.py)가 실제로 내는 사유 중 위 표에 없던 것. 위 표의 문구는 바꾸지 않고(기존 시험이 고정)
+# 이 표를 더한다. 문구 뜻은 임무 서버 코드의 조건에서 가져왔다. 모르는 코드는 화면에 그대로 보인다.
+# TODO(미확정: 사유 코드 이름·뜻은 임무 서버 임의, 고정 계약 아님) 뜻이 분명하지 않은 것은 주석에 적었다.
+EXTRA_REASON_LABELS = {
+    # 대상·관측
+    'target': '출동 대상이 정해지지 않음 (대상 관측이 없거나 한 명으로 정해지지 않음)',
+    'confirmed_state': '안전모 미착용이 아직 확정되지 않음',
+    'no_frame': '인식 결과 프레임이 없음',
+    'no_valid_candidate': '쓸 수 있는 대상 관측이 없음',
+    'ambiguous_target': '미착용으로 확정된 대상이 둘 이상 — 한 명으로 정해지지 않음',
+    'old_frame': '인식 결과 프레임이 오래됨',
+    'conflicting_frame': '같은 촬영 시각에 내용이 다른 프레임이 옴 — 인식 결과 확인',
+    'duplicate_observation': '같은 관측으로 이미 임무를 열었음',
+    'confirmation': '자동 출동에 필요한 대상 확정(연속 관측)이 없음',
+    # 인식 입력
+    'source': '인식 입력원이 정상이 아니거나 대상 카메라와 다름',
+    'source_lost': '인식 입력이 끊김',
+    'source_changed': '인식 입력원이 자동 모드를 켠 때와 달라짐',
+    # 로봇 상태
+    'no_heartbeat': '로봇 상태(생존 신호)를 받지 못함',
+    'robot_ready': '로봇이 자동 임무를 받을 준비가 안 됨',
+    'robot_session': '로봇 세션이 임무의 세션과 다름',
+    'robot_state_stale': '로봇 상태가 오래됨',
+    'robot_state_lost': '로봇 상태가 끊김',
+    # TODO(미확정: 임무 서버 코드 주석에 뜻 설명 없음) 세션이 바뀐 원인(로봇 재시작 등)은 모른다.
+    'robot_session_changed': '로봇 세션이 바뀜 (로봇이 다시 시작됐을 수 있음)',
+    # 적재·센서·배터리
+    # TODO(미확정: 적재 확인 방법은 임무 서버 입력 loaded 값뿐) 무엇을 적재로 보는지는 모른다.
+    'load': '적재가 확인되지 않음',
+    'sensors': '로봇 센서가 정상이 아님',
+    'battery_unknown': '배터리 값을 모름',
+    'battery_low': '배터리가 하한보다 낮음',
+    'battery_floor_unset': '배터리 하한이 설정되지 않음',
+    # 전달점·지도·설정
+    'handover_point': '전달점이 정해지지 않음',
+    'handover_point_changed': '출동 뒤 전달점이 바뀜',
+    'map_version': '지도 버전을 모름',
+    'map_version_changed': '출동 뒤 지도 버전이 바뀜',
+    'map_changed': '자동 모드를 켠 뒤 지도 버전이 바뀜',
+    'config_version': '설정 버전을 모름',
+    'config_changed': '자동 모드를 켠 뒤 설정 버전이 바뀜',
+    'delivery_mode': '전달 방식이 맞지 않음',
+    'stop_timeout_unset': '정지 확인 기한이 설정되지 않음',
+    'frame_timeout_unset': '프레임 무수신 기한이 설정되지 않음',
+    # 추종·위험구역
+    'follow_unset': '추종 설정이 없음',
+    'robot_position': '로봇 위치를 모름',
+    'no_direction': '로봇과 대상이 겹쳐 접근 방향을 정할 수 없음',
+    'in_hazard_zone': '추종 목표가 위험구역 안',
+    'outside_drivable': '추종 목표가 주행 가능 영역 밖',
+    'invalid_area': '위험구역·주행 영역 설정이 올바르지 않음',
+    # 자동 모드·재출동
+    'auto_off': '자동 모드가 꺼져 있음',
+    'default_off': '자동 모드를 켠 적 없음 (기본 꺼짐)',
+    'operator_off': '운영자가 자동 모드를 끔',
+    'restart': '임무 서버가 다시 시작됨 (열린 임무는 복구 잠금, 자동 모드는 꺼짐)',
+    'redispatch_limit_unset': '재출동 제한 시간이 설정되지 않음',
+    'redispatch_time_unknown': '재출동 경과 시간을 알 수 없음 (시계가 되돌아감)',
+    'redispatch_wait': '같은 대상의 재출동 대기 중',
+    'redispatch_old_observation': '임무가 끝난 뒤의 새 관측이 아직 없음',
+    'cooldown_wait': '직전 임무 뒤 자동 출동 대기 중 (모든 대상 공통)',
+    'cooldown_unset': '자동 출동 대기 시간이 설정되지 않음',
+    'recovery_lock': '복구 잠금 중 — 현장 확인 뒤 복구 요청',
+    # 이동 중단
+    'target_changed': '대상이 바뀌어 이동 중단',
+    'target_lost': '대상을 놓쳐 이동 중단',
+    'target_expired': '대상 관측이 오래되어 이동 중단',
+    'input_lost': '인식 입력이 끊겨 이동 중단',
+    'input_invalid': '인식 입력이 올바르지 않아 이동 중단',
+    'position_invalid': '대상 위치가 올바르지 않음 (좌표 프레임 불일치)',
+    'goal_rejected': '로봇이 이동 목표를 거부함',
+    # TODO(미확정: goal_<결과> 이름) aborted는 로봇이 이동을 도중에 포기한 결과, canceled는 취소로 끝난 결과.
+    'goal_aborted': '로봇이 이동을 도중에 포기함',
+    'goal_canceled': '이동 목표가 취소로 끝남',
+    'return_failed': '복귀 이동 실패 — 복구 잠금',
+    'receipt_timeout': '수령 대기 시간 초과',
+    'operator_cancel': '운영자 취소',
+    # 잠금·기록·수령
+    'active_mission': '이미 진행 중인 임무가 있음',
+    'not_receipt': '수령 대기 단계가 아님',
+    # 임무 서버 코드에만 있는 사유
+    'abort_retry_used': '이동이 중단된 뒤 재개는 한 번만 허용 — 이미 사용함',
+    # TODO(미확정: 임무 서버가 임무 ID를 못 만드는 경우의 뜻) 자동 출동에서 임무 ID가 비어 있을 때만 나온다.
+    'mission_id': '임무 ID가 없음',
+    # TODO(미확정: 입력 상태가 없는 경우) 출동 조건을 확인할 입력을 받지 못했을 때 나온다.
+    'inputs': '출동 조건을 확인할 입력을 받지 못함',
+}
+
+
+def all_reason_labels():
+    """화면에 줄 사유 문구표 전체 (기존 표 + 작업 22 보강 표)."""
+    return {**EXTRA_REASON_LABELS, **REASON_LABELS}
+
+
 def reason_label(code):
     """
     사유 코드 하나를 화면 문구로. 모르는 코드는 그대로 둔다.
@@ -181,11 +276,12 @@ def reason_label(code):
     C는 'not_locked phase=OPERATOR_WAIT'처럼 뒤에 값을 붙일 수 있다. 통째로 표에 없으면 앞 단어로
     찾고, 붙은 값을 버리지 않게 원문을 괄호로 함께 보인다 (작업 10 R7).
     """
-    if code in REASON_LABELS:
-        return REASON_LABELS[code]
+    labels = all_reason_labels()
+    if code in labels:
+        return labels[code]
     head, _, _ = code.partition(' ')
-    if head != code and head in REASON_LABELS:
-        return f'{REASON_LABELS[head]} ({code})'
+    if head != code and head in labels:
+        return f'{labels[head]} ({code})'
     return code
 
 
