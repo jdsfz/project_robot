@@ -256,9 +256,9 @@ class HistoryNode:
     def __init__(self, path):
         self.path = path
 
-    def history_missions(self, query, limit):
+    def history_missions(self, query, limit, since_ms=None, until_ms=None):
         """목록."""
-        return mh.list_missions(self.path, query, limit)
+        return mh.list_missions(self.path, query, limit, since_ms, until_ms)
 
     def history_mission(self, mid):
         """상세."""

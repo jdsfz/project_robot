@@ -683,9 +683,13 @@ function renderLeft(s) {
 }
 
 // ---- 임무 이력 (작업 18, D-13): 임무 서버 DB 읽기 전용. 상태 폴링에 싣지 않고 열 때·새로고침 때만 읽는다 ----
-ui.hist = {list: null, detail: null, mid: null, q: '', loading: false, dirty: true, error: '', read: false, view: 'list', stats: null};
+ui.hist = {list: null, detail: null, mid: null, q: '', loading: false, dirty: true, error: '', read: false, view: 'list', stats: null, from: '', to: ''};
 const fv = (v) => (v === null || v === undefined || v === '') ? '—' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
 const nsText = (ns) => (typeof ns === 'number' && ns > 0) ? (ns / 1e9).toFixed(3) + ' s' : '—';
+const wallCell = (ms) => ms === null || ms === undefined ? '<span class="off-t">시각 없음</span>'
+  : (Number.isInteger(ms) ? `<span title="UTC ${esc(new Date(ms).toISOString())}">${esc(new Date(ms).toLocaleString('ko-KR', {hour12: false}))}</span>` : esc(fv(ms)));
+const runCell = (id) => id === null || id === undefined || id === '' ? '<span class="off-t">—</span>'
+  : `<span class="mono" title="${esc(id)}">${esc(String(id).slice(0, 8))}</span>`;
 const nsCell = (ns) => `<span title="${esc(fv(ns))} ns">${esc(nsText(ns))}</span>`;
 
 async function histRead(url) {
@@ -706,7 +710,13 @@ async function histRead(url) {
 }
 async function histLoadList() {
   ui.hist.detail = null; ui.hist.mid = null; ui.hist.read = true;
-  const d = await histRead('/api/history/missions?limit=100&q=' + encodeURIComponent(ui.hist.q));
+  // 날짜 조건: 입력한 날짜의 이 PC 현지 0시 (시작 이상, 끝은 그 다음 날 0시 미만)를 UTC ms로 보낸다
+  const day = (v, plus) => { if (!v) return ''; const [y, m, dd] = v.split('-').map(Number); return String(new Date(y, m - 1, dd + plus).getTime()); };
+  let url = '/api/history/missions?limit=100&q=' + encodeURIComponent(ui.hist.q);
+  const since = day(ui.hist.from, 0), until = day(ui.hist.to, 1);
+  if (since) url += '&since_ms=' + since;
+  if (until) url += '&until_ms=' + until;
+  const d = await histRead(url);
   if (d) ui.hist.list = d;
   ui.hist.dirty = true; renderHistory();
 }
@@ -719,7 +729,7 @@ async function histOpen(mid) {
 function histHead(d) {
   if (!d) return '';
   return `<div class="hist-head">DB 경로 <span class="mono">${esc(d.db_path || '(없음)')}</span><br>` +
-    `마지막 읽은 시각 ${hms(d.read_wall)} (이 화면 서버 시계)<br>${esc(d.schema_note)}<br>시각 열: ${esc(d.clock_note)}</div>`;
+    `마지막 읽은 시각 ${hms(d.read_wall)} (이 화면 서버 시계)<br>${esc(d.schema_note)} · <b>${esc(d.schema_text || '버전 정보 없음')}</b><br>시각 열: ${esc(d.clock_note)}</div>`;
 }
 function partNote(part) {
   return part && part.ok === false ? `<div class="why bad-t">${esc(part.reason)}</div>` : (part && part.note ? `<div class="why">${esc(part.note)}</div>` : '');
@@ -727,13 +737,17 @@ function partNote(part) {
 function histListHtml(d) {
   if (d.status !== 'ok') return `<div class="nd"><div class="why bad-t">${esc(d.message)}</div></div>`;
   let html = partNote(d.events);
+  const f = d.date_filter;
+  if (f && f.note) html += `<div class="why bad-t">${esc(f.note)}</div>`;
+  if (f && f.applied) html += `<div class="why">날짜 조건: 임무가 처음 기록된 PC 시각 기준${f.excluded_no_wall ? ` · 시각 없는 임무 ${f.excluded_no_wall}건 제외` : ''}</div>`;
   if (d.events && d.events.ok === false) return html;
   if (d.unreadable_rows) html += `<div class="why bad-t">읽을 수 없음: 임무 번호를 알 수 없는 기록 ${d.unreadable_rows}줄</div>`;
   const shown = d.missions.map((m) =>
     `<div class="nd hist" data-hist-mid="${esc(m.mid)}"><div class="who"><b class="mono">${esc(m.mid)}</b>` +
     `<span class="due mono">${m.events}건</span></div>` +
     `<div class="why">단계 <b class="mono">${esc(fv(m.phase))}</b> · 결과 ${esc(fv(m.result))} · 사유 ${esc(fv(m.reason))} · 방식 ${esc(fv(m.mode))}</div>` +
-    `<div class="why">첫 ${nsCell(m.first_ns)} · 마지막 ${nsCell(m.last_ns)}</div></div>`).join('');
+    `<div class="why">처음 기록 PC 시각 ${wallCell(m.first_wall_ms)} · 실행 ${runCell(m.first_run_id)}</div>` +
+    `<div class="why">ROS 시각 첫 ${nsCell(m.first_ns)} · 마지막 ${nsCell(m.last_ns)}</div></div>`).join('');
   return html + (shown || '<div class="empty">임무 기록 없음</div>') +
     (d.total > d.missions.length ? `<div class="why">${d.total}개 중 ${d.missions.length}개만 보입니다. 검색으로 좁히세요.</div>` : '');
 }
@@ -754,19 +768,19 @@ function histDetailHtml(d) {
   if (d.transitions_status.ok) {
     const rows = d.transitions.map((t) => {
       const ch = t.changes.map((c) => `${esc(c.field)} ${esc(fv(c.old))}→${esc(fv(c.new))}`).join('<br>') || '—';
-      return `<tr><td class="mono">${t.seq}</td><td>${nsCell(t.last_ns)}</td><td class="mono">${esc(fv(t.event))}</td><td class="mono">${esc(fv(t.phase))}</td>` +
+      return `<tr><td class="mono">${t.seq}</td><td>${wallCell(t.wall_ms)}</td><td>${nsCell(t.last_ns)}</td><td class="mono">${esc(fv(t.event))}</td><td class="mono">${esc(fv(t.phase))}</td>` +
         `<td class="mono">${esc(fv(t.point))}${t.goal_seq ? '/' + esc(t.goal_seq) : ''}${t.return_seq ? ' 복귀' + esc(t.return_seq) : ''}</td>` +
-        `<td class="wrap">${esc(fv(t.result))}${t.reason ? ' · ' + esc(t.reason) : ''}</td><td class="wrap">${ch}</td></tr>`;
+        `<td class="wrap">${esc(fv(t.result))}${t.reason ? ' · ' + esc(t.reason) : ''}</td><td class="wrap">${ch}</td><td>${runCell(t.run_id)}</td></tr>`;
     }).join('');
-    html += '<div class="sec">시간순 전이</div><div class="hist-scroll"><table class="hist-t"><tr><th>번호</th><th>기록 시각</th><th>사건</th><th>단계</th><th>목표</th><th>결과·사유</th><th>바뀐 것</th></tr>' +
-      (rows || '<tr><td colspan="7" class="off-t">기록 없음</td></tr>') + '</table></div>';
+    html += '<div class="sec">시간순 전이</div><div class="hist-scroll"><table class="hist-t"><tr><th>번호</th><th>PC 시각</th><th>ROS 시각</th><th>사건</th><th>단계</th><th>목표</th><th>결과·사유</th><th>바뀐 것</th><th>실행</th></tr>' +
+      (rows || '<tr><td colspan="9" class="off-t">기록 없음</td></tr>') + '</table></div>';
   }
   html += partNote(d.requests_status);
   const reqs = d.requests.map((q) =>
-    `<tr><td class="mono">${esc(q.request)}</td><td>${nsCell(q.now)}</td><td>${esc(fv(q.kind))}</td><td>${esc(fv(q.operator))}</td>` +
-    `<td class="wrap">${replyText(q.c_reply !== null ? q.c_reply : {accepted: q.accepted, reasons: q.reasons})}</td><td class="wrap">${replyText(q.a_result)}</td></tr>`).join('');
-  html += '<div class="sec">관련 요청 (조작자·조작)</div><div class="hist-scroll"><table class="hist-t"><tr><th>요청</th><th>기록 시각</th><th>조작</th><th>조작자</th><th>임무 서버 답</th><th>로봇 결과</th></tr>' +
-    (reqs || (d.requests_status.ok ? '<tr><td colspan="6" class="off-t">관련 요청 없음</td></tr>' : '')) + '</table></div>';
+    `<tr><td class="mono">${esc(q.request)}</td><td>${wallCell(q.wall_ms)}</td><td>${nsCell(q.now)}</td><td>${esc(fv(q.kind))}</td><td>${esc(fv(q.operator))}</td>` +
+    `<td class="wrap">${replyText(q.c_reply !== null ? q.c_reply : {accepted: q.accepted, reasons: q.reasons})}</td><td class="wrap">${replyText(q.a_result)}</td><td>${runCell(q.run_id)}</td></tr>`).join('');
+  html += '<div class="sec">관련 요청 (조작자·조작)</div><div class="hist-scroll"><table class="hist-t"><tr><th>요청</th><th>PC 시각</th><th>ROS 시각</th><th>조작</th><th>조작자</th><th>임무 서버 답</th><th>로봇 결과</th><th>실행</th></tr>' +
+    (reqs || (d.requests_status.ok ? '<tr><td colspan="8" class="off-t">관련 요청 없음</td></tr>' : '')) + '</table></div>';
   return html;
 }
 // 통계 보기 (작업 20, D-14): 같은 DB를 /api/history/stats 로 한 번 읽는다. 열 때·새로고침 때만.
@@ -782,6 +796,25 @@ function countRows(table, labels) {
     `<tr><td class="mono">${esc(k)}${labels && labels[k] ? ' ' + esc(labels[k]) : ''}</td><td class="mono">${n}</td></tr>`).join('');
   return rows || '<tr><td colspan="2" class="off-t">없음</td></tr>';
 }
+function tallyHtml(d, deep) {
+  const rate = d.success_rate === null ? '계산 안 함 (끝난 임무 없음)'
+    : `<b>${(d.success_rate * 100).toFixed(1)} %</b> (완료 ${d.completed} / 끝난 ${d.ended})`;
+  let html = `<div class="who"><b>전체 ${d.total}건</b> · 끝남 ${d.ended} · 진행 중 ${d.open} · 잠김 ${d.locked}</div>` +
+    `<div class="why">성공률 ${rate} · 미수령 ${d.unreceived}건(성공에 넣지 않음)</div>`;
+  if (!deep) return html;
+  const reasons = Object.entries(d.final_reasons).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${esc(k)} ${n}`).join(' · ');
+  return html + `<div class="why">완료 아닌 임무의 마지막 사유: ${reasons || '없음'}</div>`;
+}
+function groupsHtml(d) {
+  if (!d.groups_status || d.groups_status.ok === false && !d.groups_status.reason) return '';
+  let html = partNote(d.groups_status);
+  html += '<div class="sec">환경별 (임무가 처음 기록된 실행의 환경)</div>' + d.by_env.map((g) =>
+    `<div class="nd"><div class="who"><b class="mono">${esc(g.env)}</b></div>${tallyHtml(g, true)}</div>`).join('');
+  html += '<div class="sec">실행별</div>' + d.by_run.map((g) =>
+    `<div class="nd"><div class="who"><b class="mono" title="${esc(fv(g.run_id))}">${esc(g.run_id ? String(g.run_id).slice(0, 8) : '실행 정보 없음')}</b>` +
+    `<span class="due mono">${esc(g.env)}</span></div><div class="why">시작 PC 시각 ${wallCell(g.wall_ms)} · 설정 버전 ${esc(fv(g.config_version))}</div>${tallyHtml(g, true)}</div>`).join('');
+  return html;
+}
 function statsOneHtml(d) {
   if (d.status !== 'ok') return histHead(d) + `<div class="nd"><div class="why bad-t">${esc(d.message)}</div></div>`;
   let html = histHead(d) + partNote(d.events);
@@ -789,8 +822,8 @@ function statsOneHtml(d) {
   if (d.unreadable_rows) html += `<div class="why bad-t">읽을 수 없음: 임무 번호를 알 수 없는 기록 ${d.unreadable_rows}줄 (세지 않음)</div>`;
   const rate = d.success_rate === null ? '계산 안 함 (끝난 임무 없음)'
     : `<b>${(d.success_rate * 100).toFixed(1)} %</b> (완료 ${d.completed} / 끝난 ${d.ended})`;
-  html += `<div class="why">${esc(d.grouping_note)}</div>` +
-    `<div class="nd"><div class="who"><b>전체 ${d.total}건</b> · 끝남 ${d.ended} · 진행 중 ${d.open} · 잠김 ${d.locked}</div>` +
+  html += `<div class="why">${esc(d.grouping_note)}</div>` + groupsHtml(d) +
+    `<div class="sec">전체 합계</div><div class="nd"><div class="who"><b>전체 ${d.total}건</b> · 끝남 ${d.ended} · 진행 중 ${d.open} · 잠김 ${d.locked}</div>` +
     `<div class="why">성공률 ${rate}</div><div class="why">미수령은 성공에 넣지 않고 따로 셈: ${d.unreceived}건</div></div>` +
     `<div class="why">${esc(d.rate_note)}</div>` +
     '<div class="sec">끝난 임무 결과</div><table class="hist-t"><tr><th>단계</th><th>건수</th></tr>' + countRows(d.results, RESULT_LABEL) + '</table>' +
@@ -824,7 +857,8 @@ function renderHistory() {
   let html = (h.mid ? '' : views) + histHead(d);
   if (!h.mid) {
     html += `<div class="hist-bar"><input id="hist-q" type="search" placeholder="임무 ID 일부" value="${esc(h.q)}" aria-label="임무 ID 검색">` +
-      '<button data-hist="search">검색</button><button data-hist="refresh">새로고침</button></div>';
+      '<button data-hist="search">검색</button><button data-hist="refresh">새로고침</button></div>' +
+      `<div class="hist-bar"><label class="off-t" style="font-size:11.5px">PC 날짜</label><input id="hist-from" type="date" value="${esc(h.from)}" aria-label="시작 날짜"><span>~</span><input id="hist-to" type="date" value="${esc(h.to)}" aria-label="끝 날짜"></div>`;
   } else {
     html += '<div class="hist-bar"><button data-hist="refresh">새로고침</button></div>';
   }
@@ -1518,13 +1552,22 @@ function renderButtons(s, rid, r) {
       : am ? '<span class="pill p-ok">● 켜짐 (임무 서버 상태)</span>' : '<span class="pill p-off">꺼짐 (임무 서버 상태)</span>';
   const off = s.auto_off_unrequested;
   const offNote = off ? `<div class="asub bad-t"><b>⚠ 자동 모드 꺼짐 (요청 없음)</b> ${hms(off.wall)} · 사유 ${esc(off.reasons.length ? off.reasons.map(reasonText).join(', ') : '제공 안 됨')}</div>` : '';
+  const offReasonNote = offReasonHtml(ms, am, off);
   // 켜져 있는데 출동하지 않는 사유 (C state.auto_hold_reasons). 코드는 문구표로 바꿔 보인다 (작업 14 R7)
   const autoHold = ms.value && Array.isArray(ms.value.auto_hold_reasons) ? ms.value.auto_hold_reasons.filter((x) => typeof x === 'string' && x) : [];
   const holdNote = am === true && autoHold.length ? `<div class="asub bad-t">자동 출동 보류 사유: ${esc(autoHold.map(reasonText).join(', '))}</div>` : '';
   $('fleet-buttons').innerHTML = `<div class="arow"><b>전체 자동 출동</b>${autoPill}<span class="sw">` +
     fleet.map((k) => `<button class="${activeRequest(s, null, k) ? 'busy' : ''}" data-ask="${esc(k)}" data-robot="">${esc(short[k] || s.request_kinds[k])} 요청</button>`).join('') +
-    `</span></div>` + offNote + holdNote + busyFleet.map(([k, q]) => `<div class="asub">전체 ${label(k)} 요청 진행 중 · ${stageNote(s, q)}</div>`).join('');
+    `</span></div>` + offNote + offReasonNote + holdNote + busyFleet.map(([k, q]) => `<div class="asub">전체 ${label(k)} 요청 진행 중 · ${stageNote(s, q)}</div>`).join('');
   renderWho();
+}
+
+// 꺼진 사유 (C state.auto_off_reasons): 이 관제가 켜짐을 본 적이 없어도(재시작·단절 뒤) 꺼져 있으면 늘 보인다 (작업 21 V7).
+// 단절 중이면 마지막으로 받은 값임을 밝힌다. 「요청 없이 꺼짐」 알림(off)이 있으면 같은 사유가 거기 보이므로 겹치지 않는다.
+function offReasonHtml(ms, am, off) {
+  const reasons = ms.value && Array.isArray(ms.value.auto_off_reasons) ? ms.value.auto_off_reasons.filter((x) => typeof x === 'string' && x) : [];
+  if (am !== false || !reasons.length || off) return '';
+  return `<div class="asub bad-t">꺼진 사유: ${esc(reasons.map(reasonText).join(', '))}${ms.status !== 'ok' ? ` (단절, ${hms(ms.last_received)} 값)` : ''}</div>`;
 }
 
 function renderTop(s) {
@@ -1738,7 +1781,7 @@ $('who-toggle').onclick = () => {
 };
 
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && e.target.id === 'hist-q') { ui.hist.q = e.target.value; histLoadList(); }
+  if (e.key === 'Enter' && e.target.id === 'hist-q') { ui.hist.q = e.target.value; ui.hist.from = $('hist-from').value; ui.hist.to = $('hist-to').value; histLoadList(); }
 });
 
 document.addEventListener('click', (e) => {
@@ -1760,7 +1803,7 @@ document.addEventListener('click', (e) => {
   if (hist) {
     if (hist.dataset.histMid) histOpen(hist.dataset.histMid);
     else if (hist.dataset.hist === 'back') { ui.hist.mid = null; ui.hist.dirty = true; renderHistory(); }
-    else if (hist.dataset.hist === 'search') { ui.hist.q = $('hist-q').value; histLoadList(); }
+    else if (hist.dataset.hist === 'search') { ui.hist.q = $('hist-q').value; ui.hist.from = $('hist-from').value; ui.hist.to = $('hist-to').value; histLoadList(); }
     else if (ui.hist.mid) histOpen(ui.hist.mid);
     else if (ui.hist.view === 'stats') histLoadStats();
     else histLoadList();

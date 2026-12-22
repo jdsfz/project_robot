@@ -178,7 +178,8 @@ def test_new_reason_codes_have_korean_and_old_seven_kept():
     assert all(REASON_LABELS[c] and REASON_LABELS[c] != c for c in NEW_CODES)
     assert REASON_LABELS['robot_moving'] == '로봇이 움직이는 중 — 멈춘 뒤 다시 요청'
     assert REASON_LABELS['old_observation'] == '정지 뒤 새 관측 대기 — 잠시 뒤 다시 누르세요'
-    assert len(REASON_LABELS) == 7 + len(NEW_CODES)
+    # 작업 21: C 요청 문구 d_disconnected 하나가 더해졌다 (test_db_v1에서 문구 확인)
+    assert len(REASON_LABELS) == 7 + len(NEW_CODES) + 1
 
 
 def test_reason_with_suffix_matches_head_and_keeps_original():

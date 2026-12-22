@@ -103,7 +103,11 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 
 **임무 서버의 텔레메트리 어댑터(`robot_mission.telemetry_console`)로 띄울 때는 CCTV를 켜지 마세요.** 어댑터는 자기가 잡지 않은 영상 구독이 생기면 시작을 거부합니다(기본값은 꺼짐이라 영향 없음).
 
-## 임무 이력 (작업 18)
+## 임무 이력 (작업 18, 작업 21)
+
+**스키마 버전(작업 21)**: DB의 `PRAGMA user_version`을 읽어 화면 맨 위에 보입니다(0: 「12-22 이전 형식: 실제 시각·실행 구분 없음」, 1: 지금, 그보다 크면 「모르는 형식(버전 N)」이며 알고 있는 열로 읽을 수 있으면 읽음). 버전만 믿지 않고 `wall_ms`·`run_id`·`runs`가 실제로 있는지도 보며, 버전 1인데 없으면 그 사실을 알리고 있는 열만 읽습니다. 시각 두 가지를 섞지 않습니다: **PC 시각**은 임무 서버가 기록한 PC 벽시계(`wall_ms`, UTC ms)를 이 브라우저의 현지 시각으로 보인 것이고(없으면 「시각 없음」), **ROS 시각**은 전과 같은 ns 값(시뮬 시간일 수 있음)입니다. 순서는 시각이 아니라 `seq`입니다. 전이·요청 줄의 `run_id`는 앞 8자만 보이고 전체는 마우스를 올리면 보입니다.
+
+**날짜 검색**: 목록 위의 날짜 두 칸(이 PC 날짜). 임무가 **처음 기록된 행의 `wall_ms`** 기준이며 시작 이상·끝 미만입니다(끝 날짜는 그 날 24시까지 포함하도록 다음 날 0시 미만으로 보냄). 시각 없는 임무는 조건이 있으면 빼고 개수를 알립니다. 버전 0 파일은 날짜 조건을 쓸 수 없어 조건 없이 보이며 그렇게 표시합니다.
 
 설정 `mission_db_path`(기본 빈 값 = 꺼짐)에 임무 서버의 SQLite 파일 경로를 주면, 왼쪽 「임무 이력」 탭이 임무 목록·전이·관련 요청을 보입니다. **읽기 전용**(`file:…?mode=ro`)이고 조회마다 열었다 바로 닫으며 트랜잭션을 남기지 않습니다. 임무 서버는 WAL이 아니라 읽는 동안 쓰기가 기다리므로, 0.2 s 안에 못 열면 「임무 서버가 쓰는 중」으로 알리고 포기합니다. 임무 서버 DB 스키마는 아직 문서가 없어 현재 코드(`events`·`d_requests`·`d_replies`) 기준으로 읽고, 표·열이 달라지면 그 부분만 「읽을 수 없음」으로 둡니다. 시각은 임무 서버가 남긴 ns 값 그대로(시뮬 시간일 수 있어 벽시계로 바꾸지 않음)입니다. 임무 서버 `db_path`가 `:memory:`(기본)이면 읽을 수 없습니다.
 
@@ -114,7 +118,7 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 - 끝남: 단계가 `completed`·`unreceived`·`cancelled`·`rejected`. 그 밖은 **잠김**(복구 잠금: `recovering` 또는 단계 `failed`. 임무 서버 코드에서 `failed`는 끝난 단계가 아니라 복구 잠금) 또는 **진행 중**.
 - 성공률 = `completed` ÷ 끝난 임무. 진행 중·잠김은 분모에서 빼고, 끝난 임무가 없으면 「계산 안 함」입니다. 미수령(`unreceived`)은 임무 서버에 성공 정의가 없어 성공에 넣지 않고 따로 셉니다. 목표 성공률·합격선은 합의 전이라 판정하지 않습니다.
 - 실패 원인: 완료가 아닌 임무의 마지막 `reason`(비면 단계), 그리고 임무 중 한 번이라도 나온 `reason`(그 임무 수와 그중 완료 수)을 따로 셉니다. 모르는 값은 받은 글자 그대로입니다.
-- 실행·환경(모의·시뮬레이터·실물) 구분: 임무 서버 DB에 그런 열이 없어 DB 하나를 한 묶음으로 세고, 파일 이름·경로·시각으로 환경을 추정하지 않습니다.
+- 실행·환경 구분(작업 21): 스키마 버전 1 파일은 임무가 **처음 기록된 행의 `run_id`**로 `runs` 표를 찾아 환경(`env`, 받은 글자 그대로: `mock`·`gazebo`·`real` 등)별과 실행별(실행 ID, 시작 PC 시각, `env`, `config_version`)로 나눠 같은 수·성공률·사유를 셉니다. 한 임무가 실행 둘에 걸쳐도 처음 실행에 한 번만 셉니다. `run_id`가 없거나(12-22 이전 행) `runs`에 없는 ID는 「환경 미상」이고, 전체 합계도 함께 보입니다. 버전 0 파일은 구분 정보가 없어 한 묶음입니다. 파일 이름·경로·시각으로 환경을 추정하지 않습니다.
 
 ## HTTP API
 
@@ -125,7 +129,7 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 | GET | `/api/map.png?seq=N` | 지도 그림(PNG, `X-Map-Seq`). 지도가 없거나 그릴 수 없으면 404, `seq`가 지금 번호와 다르면 404 + `X-Map-Seq`, `seq`가 숫자가 아니면 400 |
 | GET | `/api/cctv.jpg[?after=N]` | CCTV 마지막 영상. `/api/camera.jpg`와 같은 규칙·응답 코드(`robot` 인자 없음): `after` 없이 부르면 마지막 프레임(없으면 404), `after=N`이면 번호가 다른 새 프레임을 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`, 없으면 204. `after`가 올바른 정수가 아니면 400, 변환 실패는 404 + `X-Frame-Seq`. `cctv_topic`이 빈 값(꺼짐)이면 404 |
 | GET | `/api/history/stats` | 임무 통계(작업 20). `mission_db_path`·`mission_db_paths`의 DB마다 `databases[]`에 따로(`total`·`ended`·`open`·`locked`·`results`·`success_rate`(없으면 null)·`final_reasons`·`seen_reasons`·`missions`). DB가 하나도 설정되지 않았으면 200 + `status: disabled`. 각 DB의 상태 문구 규칙은 이력과 같음 |
-| GET | `/api/history/missions?q=&limit=` | 임무 이력 목록(작업 18). `q`는 임무 ID 부분 검색(대소문자 무시), `limit` 1~500(기본 50), 아니면 400. 설정 `mission_db_path`가 빈 값·`:memory:`·파일 없음·잠김이면 **200** + `status`(`disabled`·`memory`·`no_file`·`locked`·`error`)와 `message`. 화면이 열 때·새로고침 때만 부르며 `/api/state`에는 싣지 않음 |
+| GET | `/api/history/missions?q=&limit=&since_ms=&until_ms=` | 임무 이력 목록(작업 18·21). `q`는 임무 ID 부분 검색(대소문자 무시), `limit` 1~500(기본 50), `since_ms`(이상)·`until_ms`(미만)는 UTC Unix ms로 0 이상 15자리 이하 정수, 비면 조건 없음, 숫자가 아니거나 시작이 끝 이상이면 400(`date_filter`에 적용 여부·제외 개수). 응답에 `schema_version`·`schema_text`. 아니면 400. 설정 `mission_db_path`가 빈 값·`:memory:`·파일 없음·잠김이면 **200** + `status`(`disabled`·`memory`·`no_file`·`locked`·`error`)와 `message`. 화면이 열 때·새로고침 때만 부르며 `/api/state`에는 싣지 않음 |
 | GET | `/api/history/mission?mid=` | 임무 하나의 시간순 전이(`transitions`)와 관련 요청(`requests`). `mid`가 없거나 128자 초과면 400, DB는 읽혔는데 그 임무가 없으면 404. 표·열을 못 읽으면 그 부분만 `*_status.ok=false` |
 | GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
 | GET | `/api/camera.jpg?robot=r1&after=N` | 카메라 새 프레임 대기(C-D2). 번호가 `N`과 **다른** 프레임이 있으면 바로, 없으면 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`(그 프레임 번호). 프레임이 없거나 기한 안에 새 프레임이 없으면 204. `after`가 0 이상 18자리 이하 정수가 아니면 400, 모르는 로봇은 404(헤더 없음), 그 프레임의 JPEG 변환 실패는 404 + `X-Frame-Seq`. 노드를 다시 띄우면 번호가 1부터 다시 시작하므로 `after`가 서버 번호보다 크면 기다리지 않고 마지막 프레임을 줌 |

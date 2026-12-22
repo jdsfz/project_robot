@@ -341,9 +341,10 @@ class ConsoleNode(Node):
             self.get_logger().warning(f'지도 {seq}번을 그리지 않음: {meta["error"]}')
         self._received(None, 'map', meta)
 
-    def history_missions(self, query, limit):
+    def history_missions(self, query, limit, since_ms=None, until_ms=None):
         """임무 목록 (화면이 열 때·새로고침할 때만 부른다. 상태 폴링에 싣지 않는다)."""
-        return mission_history.list_missions(self.mission_db_path, query, limit)
+        return mission_history.list_missions(self.mission_db_path, query, limit, since_ms,
+                                             until_ms)
 
     def history_mission(self, mid):
         """임무 하나의 전이와 관련 요청."""
