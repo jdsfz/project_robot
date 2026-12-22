@@ -12,6 +12,10 @@ robot_console:
     # 지도 토픽 (nav_msgs/OccupancyGrid, Nav2 map_server). RELIABLE·TRANSIENT_LOCAL·깊이 1로 구독해
     # 늦게 떠도 받는다. 받으면 지도 칸에 map 기준으로 그린다 (작업 17).
     map_topic: /map
+    # 임무 이력 (작업 18, D-13): 임무 서버(C)의 SQLite 파일 경로. 빈 값이면 임무 이력이 꺼진다.
+    # 읽기 전용(mode=ro)으로 화면이 열 때·새로고침 때만 짧게 열었다 닫는다. 쓰지 않는다.
+    # 임무 서버의 db_path가 :memory:(기본)이면 읽을 수 없다 (시연은 db_path를 파일로 준다).
+    mission_db_path: ''
     # 카메라 구독 신뢰성(깊이 1). auto = reliable로 구독하고 발행 쪽 QoS가 맞지 않으면 best_effort로 다시 구독
     # (경고 로그). reliable·best_effort로 고정할 수 있다. 다른 값이면 노드가 시작하지 않는다.
     # C-D2 제안, D 수용 12-21 (docs/parts/C_임무_운영_통합/협업요청.md C-D2)

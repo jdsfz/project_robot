@@ -7,6 +7,7 @@ ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰�
   submit(kind, mission_id, operator, robot_id), set_estop(on, operator, t_recv),
   map_png(seq)(번호, PNG 또는 None, 지도가 없으면 None),
   camera_wait(robot_id, after)(번호, JPEG 또는 None)·없으면 None·모르는 로봇이면 KeyError,
+  history_missions(query, limit)·history_mission(mid)(임무 이력 dict, 작업 18),
   max_body_bytes, body_read_timeout, get_logger()
 
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
@@ -28,6 +29,7 @@ import time
 from urllib.parse import parse_qs
 
 from robot_console.camera_frames import parse_after
+from robot_console.mission_history import check_mid, parse_limit
 
 JSON_TYPE = 'application/json'
 _DIGITS = re.compile(r'[0-9]+')
@@ -141,6 +143,8 @@ def make_handler(node):
                 self._send(200, node.state())
             elif path == '/api/map.png':
                 self._map_png(query)
+            elif path in ('/api/history/missions', '/api/history/mission'):
+                self._history(path, query)
             elif path == '/api/camera.jpg':
                 params = parse_qs(query, keep_blank_values=True)
                 robot = params.get('robot', [''])[0]
@@ -158,6 +162,30 @@ def make_handler(node):
                     self._send(200, jpg, 'image/jpeg')
             else:
                 self._send(404, {'error': 'not found'})
+
+        def _history(self, path, query):
+            """
+            GET /api/history/missions?q=&limit= 와 GET /api/history/mission?mid= (작업 18 H4).
+
+            DB가 없거나 꺼졌거나 잠겨 있으면 200 + status(ok가 아님)·message: 화면이 그 문구를 그대로 보인다
+            (장애가 아니라 읽는 쪽 상태이므로 503으로 하지 않는다). limit·mid가 잘못되면 400,
+            DB는 읽혔는데 그 임무가 없으면 404. 상태 폴링(/api/state)에는 싣지 않는다.
+            """
+            params = parse_qs(query, keep_blank_values=True)
+            try:
+                if path.endswith('/missions'):
+                    limit = parse_limit(params.get('limit', [''])[0])
+                    self._send(200, node.history_missions(params.get('q', [''])[0], limit))
+                    return
+                mid = check_mid(params.get('mid', [''])[0])
+            except ValueError as e:
+                self._send(400, {'error': str(e)})
+                return
+            result = node.history_mission(mid)
+            if result.get('not_found'):
+                self._send(404, {'error': f'그 임무가 없습니다: {mid!r}', **result})
+            else:
+                self._send(200, result)
 
         def _map_png(self, query):
             """

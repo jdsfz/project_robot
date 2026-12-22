@@ -20,6 +20,7 @@ D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3
   GET  /                화면
   GET  /api/state       전체 상태 JSON
   GET  /api/camera.jpg?robot=r1  그 로봇의 마지막 카메라 영상 (없으면 404)
+  GET  /api/history/missions?q=&limit=, /api/history/mission?mid=  임무 이력 (C DB 읽기 전용, 작업 18)
   POST /api/estop       {"on": bool, "operator"} → A safety/estop에 바로 publish
   POST /api/request     {"kind", "robot_id", "mission_id", "operator", "hold_id"} → 요청 생성
 
@@ -45,6 +46,7 @@ from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from robot_console import mission_history
 from robot_console.camera_frames import FrameStore, RESULT_FRAME
 from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
@@ -179,6 +181,8 @@ class ConsoleNode(Node):
 
         self.lock = threading.Lock()
         self.map_topic = p('map_topic', '/map').value
+        # 작업 18 (D-13): C 임무 DB 읽기 전용 조회. 빈 값이면 임무 이력이 꺼진다.
+        self.mission_db_path = p('mission_db_path', '').value
         self.map_seq = 0
         self.map_msg = None            # (seq, 검증을 통과한 OccupancyGrid 값) 또는 None
         self.map_png_cache = None      # (seq, png)
@@ -290,6 +294,14 @@ class ConsoleNode(Node):
         if not meta['valid']:
             self.get_logger().warning(f'지도 {seq}번을 그리지 않음: {meta["error"]}')
         self._received(None, 'map', meta)
+
+    def history_missions(self, query, limit):
+        """임무 목록 (화면이 열 때·새로고침할 때만 부른다. 상태 폴링에 싣지 않는다)."""
+        return mission_history.list_missions(self.mission_db_path, query, limit)
+
+    def history_mission(self, mid):
+        """임무 하나의 전이와 관련 요청."""
+        return mission_history.mission_detail(self.mission_db_path, mid)
 
     def _map_publishers_tick(self):
         """지도 발행자 수를 1 s마다 센다. 0이면 마지막 지도를 보여 주되 발행자가 없다고 알린다."""

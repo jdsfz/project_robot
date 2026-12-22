@@ -96,6 +96,10 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 - 화면은 영상 요청을 상태 조회(0.5 s)와 따로 하나씩 반복합니다(`after` = 받은 `X-Frame-Seq`). 숨겨진 탭에서는 멈추고, 오류면 1 s 쉬었다 다시 합니다. 카메라 아래에 `화면 N fps · 수신 M Hz`(최근 3 s 평균)를 보입니다. 수신 Hz는 `/api/state`의 카메라 입력 `rx_hz`(키 추가)이고, 콘솔에서 `cameraStats()`로도 볼 수 있습니다.
 - 화면 fps의 상한은 발행·전송 주기입니다. Gazebo 카메라는 `update_rate` 15(`simulation/models/raspbot/model.sdf`)이고, 이 WSL 환경에서는 640×480 raw가 약 4 Hz로만 도착했습니다(전송 쪽 한계, 측정은 작업 15 notes).
 
+## 임무 이력 (작업 18)
+
+설정 `mission_db_path`(기본 빈 값 = 꺼짐)에 임무 서버의 SQLite 파일 경로를 주면, 왼쪽 「임무 이력」 탭이 임무 목록·전이·관련 요청을 보입니다. **읽기 전용**(`file:…?mode=ro`)이고 조회마다 열었다 바로 닫으며 트랜잭션을 남기지 않습니다. 임무 서버는 WAL이 아니라 읽는 동안 쓰기가 기다리므로, 0.2 s 안에 못 열면 「임무 서버가 쓰는 중」으로 알리고 포기합니다. 임무 서버 DB 스키마는 아직 문서가 없어 현재 코드(`events`·`d_requests`·`d_replies`) 기준으로 읽고, 표·열이 달라지면 그 부분만 「읽을 수 없음」으로 둡니다. 시각은 임무 서버가 남긴 ns 값 그대로(시뮬 시간일 수 있어 벽시계로 바꾸지 않음)입니다. 임무 서버 `db_path`가 `:memory:`(기본)이면 읽을 수 없습니다.
+
 ## HTTP API
 
 | 메서드 | 경로 | 설명 |
@@ -103,6 +107,8 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 | GET | `/` | 관제 화면 |
 | GET | `/api/state` | 상태 (JSON, 아래 형태) |
 | GET | `/api/map.png?seq=N` | 지도 그림(PNG, `X-Map-Seq`). 지도가 없거나 그릴 수 없으면 404, `seq`가 지금 번호와 다르면 404 + `X-Map-Seq`, `seq`가 숫자가 아니면 400 |
+| GET | `/api/history/missions?q=&limit=` | 임무 이력 목록(작업 18). `q`는 임무 ID 부분 검색(대소문자 무시), `limit` 1~500(기본 50), 아니면 400. 설정 `mission_db_path`가 빈 값·`:memory:`·파일 없음·잠김이면 **200** + `status`(`disabled`·`memory`·`no_file`·`locked`·`error`)와 `message`. 화면이 열 때·새로고침 때만 부르며 `/api/state`에는 싣지 않음 |
+| GET | `/api/history/mission?mid=` | 임무 하나의 시간순 전이(`transitions`)와 관련 요청(`requests`). `mid`가 없거나 128자 초과면 400, DB는 읽혔는데 그 임무가 없으면 404. 표·열을 못 읽으면 그 부분만 `*_status.ok=false` |
 | GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
 | GET | `/api/camera.jpg?robot=r1&after=N` | 카메라 새 프레임 대기(C-D2). 번호가 `N`과 **다른** 프레임이 있으면 바로, 없으면 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`(그 프레임 번호). 프레임이 없거나 기한 안에 새 프레임이 없으면 204. `after`가 0 이상 18자리 이하 정수가 아니면 400, 모르는 로봇은 404(헤더 없음), 그 프레임의 JPEG 변환 실패는 404 + `X-Frame-Seq`. 노드를 다시 띄우면 번호가 1부터 다시 시작하므로 `after`가 서버 번호보다 크면 기다리지 않고 마지막 프레임을 줌 |
 | POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator", "hold_id", "args"}` (아래 응답 코드) |
