@@ -9,6 +9,7 @@
 """
 import math
 import signal
+import time
 
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
@@ -59,7 +60,8 @@ class RaspbotDriver(Node):
                          for i, w in enumerate(('fl', 'rl', 'fr', 'rr'))}
         self.direction = {w: d(f'direction.{w}', 1).value for w in WHEELS}
         self.use_ultrasonic = d('ultrasonic', True).value
-        self.camera_tilt = d('camera_tilt', 70).value
+        self.camera_pan = d('camera_pan', 122).value
+        self.camera_tilt = d('camera_tilt', 25).value
 
         self.bot = None
         if d('mock', False).value:
@@ -71,8 +73,12 @@ class RaspbotDriver(Node):
                 # Raspbot() 은 I2C 버스만 열고, 라이브러리가 통신 오류를 삼킴 → 해 없는 읽기(라인 트래커)로 확인
                 if self.bot.read_data_array(0x0a, 1) is None:
                     raise OSError('보드가 I2C 읽기에 응답하지 않음')
-                self.bot.Ctrl_Servo(1, 90)  # 카메라 좌우 정면 (manual_jiy.py 와 같은 서보 번호)
+                self.bot.Ctrl_Servo(1, self.camera_pan)  # 카메라 좌우 (ID 1)
+                # 접근 방향에 따라 약 2° 달라짐(B 실측 12-21) → 늘 위에서 내려와 맞춤
+                self.bot.Ctrl_Servo(2, min(110, self.camera_tilt + 10))
+                time.sleep(0.3)
                 self.bot.Ctrl_Servo(2, self.camera_tilt)
+                time.sleep(0.5)
                 if self.use_ultrasonic:
                     self.bot.Ctrl_Ulatist_Switch(1)
             except Exception as e:  # noqa: BLE001  라이브러리 없음·I2C 오류 모두
