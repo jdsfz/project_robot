@@ -202,6 +202,23 @@
   .scan .cr { position:absolute; right:10px; top:10px; color:#d1d5db; font-size:11px; }
   .scan .cmode { display:table; color:#f3f4f6; font-size:11px; margin:3px 0 0; padding:1px 6px; border-radius:5px; background:rgba(0,0,0,.55); }
   .scan .ft { position:absolute; left:10px; bottom:8px; color:#cbd5e1; font-size:11px; }
+  /* CCTV (작업 19): 작은 화면 .sub 은 오른쪽 아래, 크게 보면 .scan.cctvbig 에서 탑재 카메라와 자리를 바꾼다 */
+  .scan img.sub { inset:auto 10px 34px auto; width:26%; min-width:120px; max-width:320px; height:auto; aspect-ratio:16/9; border:2px solid #fff; border-radius:7px; background:#000; z-index:2; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.4); }
+  .scan.has img#camera.sub { display:block; }
+  .scan.has img#cctv { display:none; }
+  .scan.cctv-has img#cctv { display:block; opacity:1; filter:none; }
+  .scan.cctv-stale img#cctv { opacity:.4; filter:grayscale(.7); }
+  .scan #cctv-status, .scan #cctv-name, .scan #cctv-foot { display:none; }
+  .scan .cap { position:absolute; right:10px; bottom:10px; max-width:60%; color:#d1d5db; font-size:10.5px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .scan.cctvbig #cam-none, .scan.cctvbig #cam-status, .scan.cctvbig #cam-name, .scan.cctvbig #cam-foot, .scan.cctvbig #cctv-cap { display:none; }
+  .scan.cctvbig #cctv-status, .scan.cctvbig #cctv-name, .scan.cctvbig #cctv-foot { display:block; }
+  .scan.cctvbig img.sub { bottom:50px; }
+  .scan.cctvbig #cctv-name, .scan.cctvbig #cctv-foot { background:rgba(0,0,0,.55); padding:1px 6px; border-radius:5px; color:#f3f4f6; }
+  .stage #pane-cam.big #cctv-name { left:92px; right:auto; top:12px; bottom:auto; }
+  .stage #pane-cam.big #cctv-foot { right:10px; bottom:8px; line-height:1.4; white-space:normal; }
+  .scan.cctv-has .pip { display:none; }
+  .scan.cctvbig:not(.has) .pip { display:grid; cursor:pointer; z-index:2; }
+  .stage .pane.mini .scan img.sub, .stage .pane.mini .scan #cctv-name, .stage .pane.mini .scan #cctv-foot, .stage .pane.mini .scan #cctv-cap { display:none; }
   .pip { position:absolute; right:10px; bottom:10px; width:124px; height:62px; border-radius:7px; border:1.5px dashed #9ca3af; background:rgba(255,255,255,.06); color:#d1d5db; font-size:10.5px; display:grid; place-items:center; text-align:center; }
   .trip { border:1px solid var(--line); border-radius:12px; padding:9px 11px; }
   .trip .row { display:flex; justify-content:space-between; gap:10px; font-size:12px; }
@@ -362,7 +379,11 @@
             <div class="none" id="cam-none">탑재 카메라 수신 전</div>
             <span class="cl" id="cam-status"></span><span class="cr mono" id="cam-name"></span>
             <span class="ft mono" id="cam-foot"></span>
-            <div class="pip">CCTV<br>수신 전 (영상원 미정)</div>
+            <!-- CCTV (작업 19): 작은 화면으로 오른쪽 아래에 있고, 눌러 탑재 카메라와 맞바꾼다. 꺼짐·수신 전은 상자만 -->
+            <img id="cctv" alt="CCTV">
+            <span class="cl" id="cctv-status"></span><span class="cr mono" id="cctv-name"></span>
+            <span class="ft mono" id="cctv-foot"></span><span class="cap mono" id="cctv-cap"></span>
+            <div class="pip" id="cctv-pip">CCTV<br>꺼짐 (설정 없음)</div>
           </div>
           <span class="pane-tag">카메라</span>
         </div>
@@ -873,6 +894,89 @@ function showFrame(blob) {
   while (camState.shown.length && performance.now() - camState.shown[0] > CAM_FPS_WINDOW_MS) camState.shown.shift();
 }
 
+// ---- CCTV (작업 19, D-09) ----
+// 영상은 상태 조회와 따로 /api/cctv.jpg?after=N 으로 받는다 (카메라와 같은 방식). 설정이 꺼져 있으면(서버 state.cctv.enabled=false)
+// 요청하지 않는다. 받은 적 없으면 「수신 전」, 한 번 받은 뒤 기한을 넘기면 「단절」, 설정이 없으면 「꺼짐」이다.
+const cctvState = {on: false, gen: 0, seq: null, shown: [], url: null, big: false};
+async function cctvLoop(gen) {
+  while (gen === cctvState.gen) {
+    if (document.hidden) { await sleepMs(500); continue; }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const r = await fetch(`/api/cctv.jpg?after=${cctvState.seq === null ? 0 : cctvState.seq}`, {cache: 'no-store', signal: ctl.signal});
+      if (gen !== cctvState.gen) return;
+      const seq = r.headers.get('X-Frame-Seq');
+      if (r.status === 200) {
+        const blob = await r.blob();
+        if (gen !== cctvState.gen) return;
+        const old = cctvState.url;
+        cctvState.url = URL.createObjectURL(blob);
+        $('cctv').src = cctvState.url;
+        if (old) URL.revokeObjectURL(old);
+        cctvState.seq = seq;
+        cctvState.shown.push(performance.now());
+        while (cctvState.shown.length && performance.now() - cctvState.shown[0] > CAM_FPS_WINDOW_MS) cctvState.shown.shift();
+      } else if (r.status === 204) {
+        await sleepMs(0);
+      } else if (r.status === 404 && seq !== null) {
+        cctvState.seq = seq;
+      } else {
+        await sleepMs(CAM_RETRY_MS);
+      }
+    } catch (e) {
+      if (gen !== cctvState.gen) return;
+      await sleepMs(CAM_RETRY_MS);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+function renderCctv(s) {
+  const c = s.cctv || {enabled: false, name: 'CCTV'};
+  const v = s.shared.cctv;
+  const scan = $('scan');
+  if (c.enabled && !cctvState.on) { cctvState.on = true; cctvState.gen += 1; cctvLoop(cctvState.gen); }
+  const has = c.enabled && v.status !== 'never';
+  if (!has) cctvState.big = false;
+  const big = cctvState.big;
+  scan.classList.toggle('cctv-has', has);
+  scan.classList.toggle('cctv-stale', has && v.status === 'stale');
+  scan.classList.toggle('cctvbig', big);
+  const img = $('cctv'), cam = $('camera');
+  img.classList.toggle('sub', !big);
+  cam.classList.toggle('sub', big);
+  for (const [el, sub, label] of [[img, !big, 'CCTV'], [cam, big, '탑재 카메라']]) {
+    if (sub) { el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', `${label} 크게 보기`); el.title = `${label} · 눌러 크게 보기`; }
+    else { el.removeAttribute('role'); el.removeAttribute('tabindex'); el.removeAttribute('aria-label'); el.title = ''; }
+  }
+  // CCTV를 크게 보는 중 탑재 카메라 영상이 아직 없으면 되돌아가는 상자를 둔다 (작은 영상이 없으므로)
+  const pip = $('cctv-pip');
+  const back = big && !scan.classList.contains('has');
+  pip.classList.toggle('back', back);
+  if (back) { pip.setAttribute('role', 'button'); pip.setAttribute('tabindex', '0'); pip.setAttribute('aria-label', '탑재 카메라 크게 보기'); }
+  else { pip.removeAttribute('role'); pip.removeAttribute('tabindex'); pip.removeAttribute('aria-label'); }
+  pip.innerHTML = back ? '탑재 카메라<br>수신 전 · 눌러 돌아가기' : !c.enabled ? 'CCTV<br>꺼짐 (설정 없음)' : 'CCTV<br>수신 전';
+  const val = v.value || {};
+  const hz = v.rx_hz == null ? '—' : v.rx_hz.toFixed(1);
+  const fps = fpsOf(cctvState.shown, performance.now(), CAM_FPS_WINDOW_MS);
+  $('cctv-status').innerHTML = !has ? '' : v.status === 'ok' ? '<span class="pill p-ok">● 정상</span>' : `<span class="pill p-bad">⨯ 단절 · ${hms(v.last_received)} 영상</span>`;
+  $('cctv-name').textContent = c.name + (val.width != null ? ` · ${val.width}×${val.height}` : '');
+  $('cctv-cap').textContent = !has ? '' : `${c.name} · ${hz} Hz${v.status === 'stale' ? ' · 단절' : ''}`;
+  $('cctv-foot').textContent = !has ? '' :
+    `촬영 ${typeof val.stamp === 'number' ? val.stamp.toFixed(3) + ' s' : '—'} (영상 헤더, 시뮬 시간일 수 있음) · 수신 ${secs(v.age_s)} 전 · ${hz} Hz · 화면 ${fps === null ? '—' : fps.toFixed(1)} fps`;
+}
+// 작은 영상을 누르거나 Enter·Space를 누르면 CCTV와 탑재 카메라를 맞바꾼다
+function cctvSwap(target) {
+  if (!target.closest || !target.closest('#scan img.sub, #scan .pip.back')) return false;
+  cctvState.big = !cctvState.big;
+  if (ui.s) renderCctv(ui.s);
+  return true;
+}
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && cctvSwap(e.target)) e.preventDefault();
+});
+
 // ---- 안전모 판정 문구 (작업 16): 지도 표식과 B 관측 표가 같은 표를 쓴다 ----
 // /api/state 값(helmet·helmet_confirmed)은 영문 코드 그대로 두고 화면에서만 바꾼다.
 const HELMET_TEXT = {WORN: '착용', NOT_WORN: '미착용', UNKNOWN: '알 수 없음'};
@@ -1196,7 +1300,7 @@ function linkPill(s) {
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
   $('inputs-shared').innerHTML = Object.entries(s.shared).map(([k, v]) =>
-    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
+    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : k === 'cctv' && v.enabled === false ? '<span class="pill p-off">꺼짐 (설정 없음)</span>' : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
     `${k === 'mission' ? linkPill(s) : ''}</span></div>`).join('');
   // 로봇별 입력: 열 제목 한 줄, 행은 robot_order 순서
   const rn = ['odom', 'robot_status', 'camera', 'battery', 'stop_reason'];
@@ -1491,6 +1595,7 @@ function render(s) {
   renderSteps(s);
   renderInputs(s);
   renderDetail(s);
+  renderCctv(s);
 }
 
 // ---- 선택과 확인 창 ----
@@ -1590,6 +1695,7 @@ document.addEventListener('keydown', (e) => {
 
 document.addEventListener('click', (e) => {
   if (stageActivate(e.target)) return;
+  if (cctvSwap(e.target)) return;
   const ask = e.target.closest('[data-ask]');
   if (ask) { openDialog(ask.dataset.ask, ask.dataset.robot, ask.dataset.mission, ask.dataset.hold); return; }
   const sel = e.target.closest('[data-select]');

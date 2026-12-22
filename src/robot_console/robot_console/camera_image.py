@@ -14,11 +14,11 @@ RELIABILITIES = ('auto', 'reliable', 'best_effort')
 JPEG_MAGIC = b'\xff\xd8'
 
 
-def check_transport(value):
-    """camera_transport 값을 검사한다. 모르는 값이면 ValueError (조용히 raw로 바꾸지 않는다)."""
+def check_transport(value, name='camera_transport'):
+    """camera_transport(또는 name) 값을 검사한다. 모르는 값이면 ValueError (조용히 raw로 바꾸지 않는다)."""
     if value not in TRANSPORTS:
         raise ValueError(
-            f"camera_transport={value!r}: 'raw' 또는 'compressed'만 지원한다")
+            f"{name}={value!r}: 'raw' 또는 'compressed'만 지원한다")
     return value
 
 

@@ -24,6 +24,15 @@ robot_console:
     # http_body_read_timeout보다 작아야 하며, 아니면 노드가 시작하지 않는다. 기다려도 없으면 204.
     camera_wait_sec: 1.0
 
+    # 고정 CCTV 영상 (작업 19, D-09). 공통 입력이라 로봇 접두어를 붙이지 않는다. 기본은 빈 값(꺼짐: 구독 안 함).
+    # 켜려면 예: -p cctv_topic:=/cctv/image_raw. cctv_transport는 camera_transport와 같은 값만(raw | compressed),
+    # 다른 값이면 노드가 시작하지 않는다. 신뢰성은 camera_reliability를 그대로 쓴다. 기한은 timeouts.cctv.
+    # C 텔레메트리 어댑터(robot_mission.telemetry_console)로 띄울 때는 켜지 말 것: 어댑터가 잡지 않은 영상 구독을
+    # 만들면 시작을 거부한다 (D-C3 협의 대상).
+    cctv_topic: ''
+    cctv_transport: raw
+    cctv_name: CCTV
+
     # 웹 서버·화면 (잠정값)
     http_max_body_bytes: 4096     # POST 본문 상한. 넘으면 413
     http_body_read_timeout: 2.0   # 선언한 길이만큼 본문이 안 오면 이 시간(초) 뒤 408

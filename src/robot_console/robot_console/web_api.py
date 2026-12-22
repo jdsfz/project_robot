@@ -7,6 +7,7 @@ ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰�
   submit(kind, mission_id, operator, robot_id), set_estop(on, operator, t_recv),
   map_png(seq)(번호, PNG 또는 None, 지도가 없으면 None),
   camera_wait(robot_id, after)(번호, JPEG 또는 None)·없으면 None·모르는 로봇이면 KeyError,
+  cctv_jpeg()·cctv_wait(after)(CCTV판, 꺼져 있으면 KeyError),
   history_missions(query, limit)·history_mission(mid)(임무 이력 dict, 작업 18),
   max_body_bytes, body_read_timeout, get_logger()
 
@@ -145,6 +146,8 @@ def make_handler(node):
                 self._map_png(query)
             elif path in ('/api/history/missions', '/api/history/mission'):
                 self._history(path, query)
+            elif path == '/api/cctv.jpg':
+                self._cctv(query)
             elif path == '/api/camera.jpg':
                 params = parse_qs(query, keep_blank_values=True)
                 robot = params.get('robot', [''])[0]
@@ -212,7 +215,30 @@ def make_handler(node):
                 self._send(200, result[1], 'image/png', extra={'X-Map-Seq': str(result[0])},
                            cache='public, max-age=31536000, immutable')
 
-        def _camera_after(self, robot, after_text):
+        def _cctv(self, query):
+            """
+            GET /api/cctv.jpg[?after=N] (작업 19 V3). 카메라 /api/camera.jpg와 같은 규칙·응답 코드.
+
+            robot 인자는 없다 (공통 입력). cctv_topic이 빈 값(꺼짐)이면 404. after는 먼저 검사해 400,
+            새 프레임이 있으면 200 JPEG + X-Frame-Seq, 기한 안에 없으면 204, 변환 실패는 404 + X-Frame-Seq.
+            after 없이 부르면 마지막 프레임을 바로(없으면 404).
+            """
+            params = parse_qs(query, keep_blank_values=True)
+            if 'after' in params:
+                self._camera_after('', params['after'][0], lambda _r, a: node.cctv_wait(a),
+                                   'CCTV 꺼짐 (cctv_topic 설정 없음)')
+                return
+            try:
+                jpg = node.cctv_jpeg()
+            except KeyError:
+                self._send(404, {'error': 'CCTV 꺼짐 (cctv_topic 설정 없음)'})
+                return
+            if jpg is None:
+                self._send(404, {'error': '영상 없음'})
+            else:
+                self._send(200, jpg, 'image/jpeg')
+
+        def _camera_after(self, robot, after_text, wait=None, unknown=None):
             """
             GET /api/camera.jpg?robot=&after=N (작업 15 R3, C-D2 표 3·4).
 
@@ -225,9 +251,9 @@ def make_handler(node):
                 self._send(400, {'error': str(e)})
                 return
             try:
-                result = node.camera_wait(robot, after)
+                result = (wait or node.camera_wait)(robot, after)
             except KeyError:
-                self._send(404, {'error': f'알 수 없는 로봇: {robot!r}'})
+                self._send(404, {'error': unknown or f'알 수 없는 로봇: {robot!r}'})
                 return
             if result is None:
                 self.send_response(204)
