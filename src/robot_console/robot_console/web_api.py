@@ -8,7 +8,7 @@ ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰�
   map_png(seq)(번호, PNG 또는 None, 지도가 없으면 None),
   camera_wait(robot_id, after)(번호, JPEG 또는 None)·없으면 None·모르는 로봇이면 KeyError,
   cctv_jpeg()·cctv_wait(after)(CCTV판, 꺼져 있으면 KeyError),
-  history_missions(query, limit)·history_mission(mid)(임무 이력 dict, 작업 18),
+  history_missions(query, limit)·history_mission(mid)(임무 이력 dict, 작업 18)·history_stats()(작업 20),
   max_body_bytes, body_read_timeout, get_logger()
 
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
@@ -144,6 +144,8 @@ def make_handler(node):
                 self._send(200, node.state())
             elif path == '/api/map.png':
                 self._map_png(query)
+            elif path == '/api/history/stats':
+                self._send(200, node.history_stats())
             elif path in ('/api/history/missions', '/api/history/mission'):
                 self._history(path, query)
             elif path == '/api/cctv.jpg':

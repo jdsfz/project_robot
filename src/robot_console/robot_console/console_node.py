@@ -48,7 +48,7 @@ from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from robot_console import mission_history
+from robot_console import mission_history, mission_stats
 from robot_console.camera_frames import FrameStore, RESULT_FRAME
 from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
@@ -195,6 +195,8 @@ class ConsoleNode(Node):
         self.map_topic = p('map_topic', '/map').value
         # 작업 18 (D-13): C 임무 DB 읽기 전용 조회. 빈 값이면 임무 이력이 꺼진다.
         self.mission_db_path = p('mission_db_path', '').value
+        # 작업 20 (D-14): 통계에 더할 DB 경로 목록 (실행·환경을 구분해 따로 세려고). 빈 문자열은 무시한다.
+        self.mission_db_paths = [x for x in p('mission_db_paths', ['']).value if x]
         self.map_seq = 0
         self.map_msg = None            # (seq, 검증을 통과한 OccupancyGrid 값) 또는 None
         self.map_png_cache = None      # (seq, png)
@@ -346,6 +348,10 @@ class ConsoleNode(Node):
     def history_mission(self, mid):
         """임무 하나의 전이와 관련 요청."""
         return mission_history.mission_detail(self.mission_db_path, mid)
+
+    def history_stats(self):
+        """임무 통계 (mission_db_path와 mission_db_paths의 DB마다 따로)."""
+        return mission_stats.stats_all([self.mission_db_path] + self.mission_db_paths)
 
     def _map_publishers_tick(self):
         """지도 발행자 수를 1 s마다 센다. 0이면 마지막 지도를 보여 주되 발행자가 없다고 알린다."""
