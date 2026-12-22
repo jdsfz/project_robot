@@ -11,13 +11,28 @@ import sqlite3
 import pytest
 
 from robot_mission.fixed_mission import LATE_ESTOP_NS
-from test_estop_return import est, locked, make, moves, MS, release, resume, returning, waiting  # noqa: F401,E501
+from test_estop_return import est, locked, moves, MS, release, resume, returning, waiting
+from test_mission_node import Run
 
 WINDOW = min(LATE_ESTOP_NS, 500 * MS)   # the mock freshness is 0.5 s
 
 
+@pytest.fixture(name='make')
+def run_factory(tmp_path):
+    """Build bridges like the make fixture of test_estop_return and close them at the end."""
+    runs = []
+
+    def factory(*, file=False):
+        runs.append(Run(str(tmp_path / 'm.db') if file else ':memory:'))
+        return runs[-1]
+
+    yield factory
+    for run in runs:
+        run.bridge.close()
+
+
 def overtaken(make, **kw):
-    """A return that A cancelled and that stopped, with no emergency stop report yet."""
+    """Return a run whose return A cancelled and stopped, with no emergency stop report yet."""
     r = returning(make, **kw)
     r.reply('canceled')
     r.reply('stopped')
@@ -26,7 +41,7 @@ def overtaken(make, **kw):
 
 
 def stays_locked(r, reason='return_failed'):
-    """The lock survives this and later reports, and no resume passes."""
+    """Check that the lock survives this and later reports and that no resume passes."""
     before = moves(r)
     est(r, True)
     r.now += 20 * MS

@@ -12,7 +12,7 @@ C 는 실행 파일을 직접 띄워 그 pid 만 끊는다 (ros2 launch 를 죽�
 자기가 띄운 프로세스 그룹만 정리한다. 이름으로 찾아 끄지 않는다.
 
 --no-watchdog 은 대조 실행: 감시를 끄면 멈추지 않고 인계점까지 가야 정상(종료 코드 0).
-종료 코드: 0 기대대로, 1 기대와 다름, 2 시험이 성립하지 않음(준비 실패 등).
+종료 코드: 0 기대대로, 1 기대와 다름, 2 시험이 성립하지 않음(준비 실패, 증거 부족, 잘못된 인자 등).
 """
 
 import argparse
@@ -41,6 +41,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / 'src/robot_mission/config/mission.gazebo_demo.yaml'
 MISSION = ROOT / 'install/robot_mission/lib/robot_mission/mission_node'
 HANDOVER = (0.2, 2.9)              # mission.gazebo_demo.yaml point_handover
+NAV_READY = ROOT / 'tools/demo_front/nav_ready.py'
+NAV_READY_SEC = 60.0               # Nav2 를 띄운 때부터 (nav_ready.py 의 시한)
 KILL_AFTER_M = 0.3                 # 전체 1.8 m 중 이만큼 간 뒤 끊음
 
 
@@ -52,7 +54,7 @@ class Probe:
     def __init__(self, out):
         self.out, self.procs = out, []
         self.odom, self.pose, self.cmd, self.goals, self.states = [], [], [], [], []
-        self.sim, self._last = [], {}
+        self.sim, self._last, self.marks = [], {}, {}
         rclpy.init()
         self.node = n = rclpy.create_node('tc15_probe')
         n.create_subscription(Odometry, '/odom', self.on_odom, 50)
@@ -116,6 +118,20 @@ class Probe:
         finally:
             self.node.destroy_client(client)
 
+    def wait_nav(self, since):
+        """Nav2 가 모두 active 일 때까지 기다린다. 승인 전에 부른다 (inactive 면 목표가 거부됨)."""
+        out = self.out / 'nav_ready.json'
+        q = self.start('nav_ready', [
+            sys.executable, str(NAV_READY), str(CONFIG), str(self.out / 'nav.log'), str(out),
+            str(since), f'{NAV_READY_SEC:g}', '--nav-only'])
+        self.spin(NAV_READY_SEC + 10, lambda: q.poll() is not None)   # 그동안 표본도 계속 받음
+        problem = tc15_judge.nav_problem(q.poll(), out)
+        if problem:
+            raise NotATest(f'Nav2 준비 안 됨: {problem}')
+
+    def alive(self, *procs):
+        return all(p.poll() is None for p in procs)
+
     def stop_all(self):
         def send(sig):
             for p in reversed(self.procs):
@@ -140,17 +156,19 @@ def rtf(sim, start, end):
 
 def run(p, a):
     gz = '-r -s --headless-rendering' if not a.gui else '-r'
-    p.start('sim', ['ros2', 'launch', 'raspbot_bringup', 'sim.launch.py', f'gz_flags:={gz}'])
+    sim = p.start('sim', ['ros2', 'launch', 'raspbot_bringup', 'sim.launch.py', f'gz_flags:={gz}'])
     if not p.spin(40, lambda: len(p.odom) > 20):
         raise NotATest('Gazebo /odom 이 오지 않음')
     subprocess.run([sys.executable, str(ROOT / 'tools/demo_front/place.py')], check=True,
                    timeout=60)
-    p.start('nav', ['ros2', 'launch', 'raspbot_bringup', 'nav.launch.py', 'start_x:=-1.6',
-                    'start_y:=2.9', 'start_yaw:=0.0',
-                    f'mission_watchdog:={"false" if a.no_watchdog else "true"}'])
+    nav_t0 = time.monotonic()
+    nav = p.start('nav', ['ros2', 'launch', 'raspbot_bringup', 'nav.launch.py', 'start_x:=-1.6',
+                          'start_y:=2.9', 'start_yaw:=0.0',
+                          f'mission_watchdog:={"false" if a.no_watchdog else "true"}'])
     p.start('fake_b', ['ros2', 'launch', 'robot_perception', 'perception.launch.py',
                        'source:=fake', 'scenario:=static'])
     c = p.start_c('mission')
+    p.wait_nav(nav_t0)
     if not p.spin(60, lambda: p.states and p.states[-1][1].get('a_ready')):
         raise NotATest('C mission_state.a_ready 가 true 가 되지 않음')
     p.spin(3)                                  # 가짜 B 확정 상태와 감시 노드 첫 신호
@@ -162,47 +180,45 @@ def run(p, a):
         p.spin(3)
     else:
         raise NotATest('출동 요청이 받아들여지지 않음')
-    if not p.spin(30, lambda: tc15_judge.EXECUTING in p._last.values()):
-        raise NotATest('Nav2 목표가 실행되지 않음')
+    if not p.spin(30, lambda: p.pose and tc15_judge.EXECUTING in p._last.values()):
+        raise NotATest('Nav2 목표가 실행되지 않거나 로봇 위치가 없음')
     x0 = p.pose[-1][1:]
     if not p.spin(40, lambda: math.dist(p.pose[-1][1:], x0) >= KILL_AFTER_M):
         raise NotATest('로봇이 출발하지 않음')
 
+    if not p.alive(sim, nav, c):
+        raise NotATest('끊기 전에 시뮬·Nav2·C 중 하나가 꺼짐')
     load = os.getloadavg()[0]
     kill = time.monotonic()
     os.kill(c.pid, signal.SIGKILL if a.signal == 'KILL' else signal.SIGSTOP)
     print(f'C pid {c.pid} 에 SIG{a.signal}, 시작 {x0} → {p.pose[-1][1:]}', flush=True)
     p.spin(a.hold)
-    dead_end, end, restart = time.monotonic(), None, None
+    stopped = (c.poll() is not None if a.signal == 'KILL' else
+               Path(f'/proc/{c.pid}/stat').read_text().rsplit(')', 1)[1].split()[0] == 'T')
+    dead_end, end = time.monotonic(), None
     if a.restart_hold > 0:
         if a.signal == 'KILL':
-            p.start_c('mission_restart')
+            c = p.start_c('mission_restart')
         else:
             os.kill(c.pid, signal.SIGCONT)
         p.spin(a.restart_hold)
         end = time.monotonic()
-        seen = [s for t, s in p.states if t > dead_end]
-        last = seen[-1] if seen else {}
-        restart = {k: last.get(k) for k in ('phase', 'recovering', 'reason', 'auto_on',
-                                            'a_result', 'mission_id')}
+    p.marks = {'kill': kill, 'dead_end': dead_end, 'end': end}
     m, fail = tc15_judge.judge(kill=kill, dead_end=dead_end, end=end, handover=HANDOVER,
                                odom=p.odom, pose=p.pose, cmd=p.cmd, goals=p.goals)
-    log = (p.out / 'nav.log').read_text(encoding='utf-8', errors='replace')
-    a_log = [ln for ln in log.splitlines() if 'mission_watchdog' in ln and
+    restart, more = tc15_judge.judge_c(kill=kill, dead_end=dead_end, end=end, states=p.states,
+                                       stopped=stopped, sig=a.signal, alive=p.alive(c))
+    fail += more
+    if not p.alive(sim, nav):
+        fail.append('evidence: 관찰이 끝나기 전에 시뮬 또는 Nav2 가 꺼짐')
+    log = (p.out / 'nav.log').read_text(encoding='utf-8', errors='replace').splitlines()
+    fail += tc15_judge.judge_log(log, kill=kill, watchdog=not a.no_watchdog)
+    a_log = [ln for ln in log if 'mission_watchdog' in ln and
              re.search('C 신호|취소|무응답', ln)]
-    if not a.no_watchdog:
-        if not any('C 신호 끊김' in ln for ln in a_log):
-            fail.append('a_log: A 의 끊김 감지 기록 없음')
-        if not any('취소된 목표 1개' in ln for ln in a_log):
-            fail.append('a_log: A 의 취소 응답 기록 없음')
-    if end is not None and a.signal == 'KILL' and (restart['auto_on'] is not False
-                                                    or restart['recovering'] is not True):
-        fail.append(f'restart: 자동 꺼짐·복구 잠금이 아님 {restart}')
-    if end is not None and a.signal == 'STOP' and not restart['phase']:
-        fail.append('restart: 이어간 C 의 mission_state 없음')
     m |= {'rtf_3s_after_kill': rtf(p.sim, kill, kill + 3), 'rtf_all': rtf(p.sim, kill, dead_end),
           'load1': round(load, 1), 'worst_case_m_at_0.2mps': round(0.2 * m['odom_stop_sec'], 2),
-          'after_restart': restart}
+          'after_restart': restart,
+          'full_c_a3_4_hold': min(a.hold, a.restart_hold) >= tc15_judge.ACCEPT_SEC}
     return m, fail, a_log
 
 
@@ -212,10 +228,15 @@ def main():
     ap.add_argument('--signal', choices=('KILL', 'STOP'), default='KILL')
     ap.add_argument('--trigger', choices=('approve', 'auto'), default='approve')
     ap.add_argument('--no-watchdog', action='store_true')
-    ap.add_argument('--hold', type=float, default=60.0, help='C 가 죽은 채 관찰 (C-A3.4 #3: 60 s)')
-    ap.add_argument('--restart-hold', type=float, default=60.0, help='C-A3.4 #4: 60 s, 0 이면 안 함')
+    ap.add_argument('--hold', type=tc15_judge.seconds(tc15_judge.MIN_HOLD_SEC), default=60.0,
+                    help='C 가 죽은 채 관찰. C-A3.4 #3: 60 s, 최소 10 s (--no-watchdog 은 20 s)')
+    ap.add_argument('--restart-hold', default=60.0,
+                    type=tc15_judge.seconds(tc15_judge.MIN_HOLD_SEC, zero_ok=True),
+                    help='C-A3.4 #4: 60 s, 최소 10 s, 0 이면 안 함')
     ap.add_argument('--gui', action='store_true')
     a = ap.parse_args()
+    if a.no_watchdog and a.hold < tc15_judge.MIN_CONTROL_SEC:
+        ap.error(f'--no-watchdog 은 --hold {tc15_judge.MIN_CONTROL_SEC:g} 이상 (도착까지 봐야 함)')
     if os.environ.get('TC15_ISOLATED') != str(ROOT):
         sys.exit('iso_sim.sh 로 실행할 것 (격리 사본·도메인 필요)')
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
@@ -223,21 +244,18 @@ def main():
     code, result = 2, {'args': {k: str(v) for k, v in vars(a).items()}}
     try:
         m, fail, a_log = run(p, a)
-        if any(f.startswith(('precondition', 'evidence')) for f in fail):
-            code = 2
-        elif a.no_watchdog:      # 대조: 멈추지 않고 도착해야 감시 덕분이라고 말할 수 있음
-            code = 0 if any(f.startswith('arrived') for f in fail) else 1
-        else:
-            code = 1 if fail else 0
-        result |= {'measured': m, 'fail': fail, 'a_log': a_log}
-    except (NotATest, subprocess.SubprocessError) as e:
-        result['error'] = str(e)
+        code, unexpected = tc15_judge.verdict(m, fail, control=a.no_watchdog)
+        result |= {'measured': m, 'fail': fail, 'unexpected': unexpected,
+                   'a_log': a_log}
+    except Exception as e:      # noqa: B902 — 예상 밖 오류도 '시험 불성립'(2)이지 제품 실패(1)가 아니다
+        result['error'] = f'{type(e).__name__}: {e}'
     finally:
         p.stop_all()
         result['exit'] = code
         (a.out / 'result.json').write_text(json.dumps(result, ensure_ascii=False, indent=1))
         (a.out / 'samples.json').write_text(json.dumps(
-            {k: getattr(p, k) for k in ('odom', 'pose', 'cmd', 'goals', 'sim')}))
+            {k: getattr(p, k) for k in ('odom', 'pose', 'cmd', 'goals', 'sim', 'states',
+                                        'marks')}))
         print(json.dumps(result, ensure_ascii=False, indent=1), flush=True)
     sys.exit(code)
 

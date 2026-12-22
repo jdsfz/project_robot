@@ -158,7 +158,7 @@ class MissionBridge:
 
     def __init__(self, db_path, *, publish, log, command_ready, config=SimConfig(),
                  demo_approve_once=False, robot_inputs=None, on_close=None,
-                 robot_moving=None, auto_allowed=None, dock=None):
+                 robot_moving=None, auto_allowed=None, dock=None, limit_abort_retry=False):
         """
         Take publish(command_dict) and log(level, text) callables.
 
@@ -172,6 +172,7 @@ class MissionBridge:
         uses it to open no mission while it shuts down.
         dock(mono), if given, returns (dock_evidence.judge result, its inputs); only
         shown and recorded, never used to decide.
+        limit_abort_retry is passed on to the Controller (simulation only).
         """
         self.config = config
         self.publish, self.command_ready = publish, command_ready
@@ -196,7 +197,8 @@ class MissionBridge:
                 stop_timeout_ns=config.stop_timeout_ns,
                 frame_timeout_ns=config.frame_timeout_ns,
                 redispatch_ns=config.redispatch_ns,
-                cooldown_ns=config.auto_cooldown_ns))
+                cooldown_ns=config.auto_cooldown_ns),
+            limit_abort_retry=limit_abort_retry)
         self.frame, self.frame_mono = None, 0
         self._frame_ns = 0      # ROS time at which self.frame arrived
         self._wait_last, self._wait_seen = None, {}   # see _record_wait

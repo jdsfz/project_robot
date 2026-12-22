@@ -98,6 +98,9 @@ EXPLICIT = ('loaded', 'min_battery', 'frame_timeout_ns', 'response_timeout_ns',
             'stop_timeout_ns')
 # Replaced by RobotStatus values outside mock; never logged as if they were real.
 FROM_A = ('battery', 'sensors_ok')
+# Only here one resume per mission may retry an aborted handover goal (abort_retry_used);
+# env=real keeps the resume rule without a limit. C provisional, not agreed with A or D.
+ABORT_LIMIT_ENVS = ('mock', 'gazebo')
 # A cancel-all still unsent after this is dropped. C provisional, not agreed with A (C-A1 #9).
 CANCEL_ALL_EXPIRY_NS = 10 * NS_PER_SEC
 # mission_state is published on change and at least this often, so the console can
@@ -232,7 +235,8 @@ class MissionNode(Node):
             self.bridge = MissionBridge(
                 db_path, publish=self.publish_command, log=self._write_log,
                 command_ready=lambda: self.pub.get_subscription_count() > 0,
-                config=config, demo_approve_once=once, auto_allowed=self._auto_allowed)
+                config=config, demo_approve_once=once, auto_allowed=self._auto_allowed,
+                limit_abort_retry=env in ABORT_LIMIT_ENVS)
             self.create_subscription(String, '/mission_demo/status', self.on_status, 50)
         else:
             # A reports at 5 Hz; its status is alive for status_timeout_sec.
@@ -262,7 +266,7 @@ class MissionNode(Node):
                 command_ready=self._a_ready, config=config,
                 robot_inputs=self.link.readiness, on_close=self._closed_on_site,
                 robot_moving=self.robot_moving, auto_allowed=self._auto_allowed,
-                dock=self.dock_state)
+                dock=self.dock_state, limit_abort_retry=self.env in ABORT_LIMIT_ENVS)
         # 진단 전용 (obs_interval): 판정·한도·명령에 쓰지 않는다.
         self.obs_diag = obs_interval.ObsIntervalDiag(
             receipt_limit_ns=config.frame_receipt_timeout_ns)
