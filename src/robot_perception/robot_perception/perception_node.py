@@ -35,7 +35,9 @@ import cv2
 import numpy as np
 from project_robot_interfaces.msg import (
     PpeState, TargetObservation, TargetObservationArray)
+from rcl_interfaces.msg import SetParametersResult
 import rclpy
+from rclpy._rclpy_pybind11 import RCLError
 from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -148,14 +150,24 @@ class PerceptionNode(Node):
         self.zone_tracker = None
         self.zone_margin = bool(p('zones.use_margin', True).value)
         self.zone_hysteresis = float(p('zones.hysteresis_m', 0.3).value)
+        # 지도·보정 버전 (C-1 #15): B·C가 실행 설정에서 같은 값을 읽는다.
+        # 비워 두면 검사하지 않는다. 값이 바뀌면 새 세션으로 다시 시작한다.
+        self.map_version = str(p('map_version', '').value)
+        self.calibration_id = str(p('calibration_id', '').value)
+        self.zones_all = None         # 구역 파일 (map_version, ZoneTracker)
         zones_file = os.path.expanduser(p('zones.file', '').value)
         if zones_file:
-            map_version, zone_list = zones.load_zones(
+            file_version, zone_list = zones.load_zones(
                 zones_file, self.output_frame_id)
-            self.zone_tracker = zones.ZoneTracker(zone_list)
+            self.zones_all = (file_version, zones.ZoneTracker(zone_list))
             self.get_logger().info(
                 f'zones {[z.zone_id for z in zone_list]} '
-                f'map_version={map_version!r} from {zones_file}')
+                f'map_version={file_version!r} from {zones_file}')
+        self._apply_zone_version()
+        self.get_logger().info(
+            f'map_version={self.map_version!r} '
+            f'calibration_id={self.calibration_id!r}')
+        self.add_on_set_parameters_callback(self._on_parameters)
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         info_topic = p('camera_info_topic', '/camera/camera_info').value
@@ -180,6 +192,36 @@ class PerceptionNode(Node):
             f'-> {output_topic} @ {rate}Hz '
             f'(camera_frame default {camera_frame!r}) recognition='
             + ('on' if self.pipeline else 'off'))
+
+    def _apply_zone_version(self):
+        """구역 파일의 map_version이 실행 설정과 다르면 구역 이벤트를 끈다."""
+        self.zone_tracker = None
+        if self.zones_all is None:
+            return
+        file_version, tracker = self.zones_all
+        if self.map_version and file_version != self.map_version:
+            self.get_logger().error(
+                f'zones file map_version {file_version!r} != '
+                f'map_version {self.map_version!r}: zone events off')
+            return
+        self.zone_tracker = tracker
+
+    def _on_parameters(self, params):
+        """map_version·calibration_id가 바뀌면 새 세션으로 다시 시작한다."""
+        changed = False
+        for prm in params:
+            if prm.name == 'map_version' and str(prm.value) != self.map_version:
+                self.map_version, changed = str(prm.value), True
+            elif (prm.name == 'calibration_id'
+                  and str(prm.value) != self.calibration_id):
+                self.calibration_id, changed = str(prm.value), True
+        if changed:
+            self._apply_zone_version()
+            self.health.request_new_session()
+            self.get_logger().warn(
+                f'map_version={self.map_version!r} '
+                f'calibration_id={self.calibration_id!r} changed: new session')
+        return SetParametersResult(successful=True)
 
     def _tracker_config(self):
         d = TrackerConfig()
@@ -318,7 +360,22 @@ class PerceptionNode(Node):
                 self._publish_frame(msg, f, outputs)
             return
 
-        self.pub.publish(msg)
+        self._publish(msg)
+
+    def _publish(self, msg):
+        """
+        발행한다.
+
+        종료 신호(SIGTERM 등)로 컨텍스트가 닫힌 뒤 처리 중이던 프레임은
+        버린다 (12-22: 그대로 발행하면 RCLError traceback, 종료 코드 1).
+        """
+        if not rclpy.ok(context=self.context):
+            return
+        try:
+            self.pub.publish(msg)
+        except RCLError:
+            if rclpy.ok(context=self.context):
+                raise  # 종료 때문이 아닌 발행 실패는 숨기지 않음
 
     def _publish_frame(self, msg, f, outputs):
         """인식한 프레임 하나에 위치를 붙여 발행한다."""
@@ -341,7 +398,7 @@ class PerceptionNode(Node):
         if self.zone_tracker:
             self.zone_tracker.forget({o.track_id for o in outputs})
         self._log_positions(positions, f)
-        self.pub.publish(msg)
+        self._publish(msg)
 
     def _recognize(self, f):
         """프레임 하나 인식·추적. 촬영 시각이 거꾸로면 None."""

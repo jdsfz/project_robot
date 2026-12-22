@@ -31,7 +31,8 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
 # 두 launch가 같은 이름으로 받는 인자
-SHARED = ('profile', 'use_sim_time', 'recognition', 'zones_file')
+SHARED = ('profile', 'use_sim_time', 'recognition', 'zones_file',
+          'map_version', 'calibration_id')
 
 
 def generate_launch_description():
@@ -57,6 +58,8 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value=''),
         DeclareLaunchArgument('recognition', default_value='true'),
         DeclareLaunchArgument('zones_file', default_value=''),
+        DeclareLaunchArgument('map_version', default_value=''),
+        DeclareLaunchArgument('calibration_id', default_value=''),
         DeclareLaunchArgument('source', default_value='real',
                               choices=['real', 'fake']),
         DeclareLaunchArgument('scenario', default_value='demo'),

@@ -8,6 +8,7 @@ import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
+from robot_perception.frame_health import SOURCE_CAMERA_OK
 from robot_perception.perception_node import PerceptionNode
 from sensor_msgs.msg import Image
 
@@ -108,7 +109,9 @@ class FakePipeline:
         persons = [Detection('person', 0.9, (1, 1, 5, 6))] if self.present \
             else []
         heads = [Detection('head', 0.8, (2, 1, 4, 2))] if self.present else []
-        return associate(persons, heads, AssociationConfig()), 0.001
+        # 8×6 영상이라 위 끝 검사(top_edge_px)는 끈다
+        return associate(persons, heads,
+                         AssociationConfig(top_edge_px=0.0)), 0.001
 
 
 def test_tracks_published_with_tracker(ros):
@@ -502,3 +505,58 @@ def test_zone_event_none_outside_zone(ros, tmp_path):
     expect, events = _zone_run(tmp_path, '[[-9, -9], [-8, -9], [-8, -8], [-9, -8]]')
     assert events
     assert all(e == (TargetObservation.ZONE_NONE, '') for e in events)
+
+
+def _version_node(tmp_path, map_version):
+    from rclpy.parameter import Parameter
+
+    from robot_perception.perception_node import PerceptionNode
+    zones_file = tmp_path / 'zones_v.yaml'
+    zones_file.write_text(
+        'map_version: room-1\nzones:\n  - zone_id: zz\n    frame_id: map\n'
+        '    points: [[0, 0], [1, 0], [1, 1], [0, 1]]\n', encoding='utf-8')
+    params = [
+        Parameter('camera_id', value='test_cam'),
+        Parameter('image_topic', value=TOPIC),
+        Parameter('camera_info_topic', value=''),
+        Parameter('output_topic', value='/test_perception/observations_v'),
+        Parameter('output_frame_id', value='map'),
+        Parameter('zones.file', value=str(zones_file)),
+        Parameter('map_version', value=map_version),
+    ]
+    return PerceptionNode(pipeline=FakePipeline(), parameter_overrides=params)
+
+
+def test_zone_off_when_map_version_differs(ros, tmp_path):
+    node = _version_node(tmp_path, 'room-2')
+    try:
+        assert node.zone_tracker is None          # 지도 버전이 다르면 끔
+    finally:
+        node.destroy_node()
+    node = _version_node(tmp_path, 'room-1')
+    try:
+        assert node.zone_tracker is not None
+    finally:
+        node.destroy_node()
+    node = _version_node(tmp_path, '')
+    try:
+        assert node.zone_tracker is not None      # 비워 두면 검사하지 않음
+    finally:
+        node.destroy_node()
+
+
+def test_map_version_change_starts_new_session(ros, tmp_path):
+    from rclpy.parameter import Parameter
+    node = _version_node(tmp_path, 'room-2')
+    try:
+        assert node.zone_tracker is None
+        res = node.set_parameters([Parameter('map_version', value='room-1')])
+        assert res[0].successful
+        assert node.zone_tracker is not None      # 맞는 버전으로 바꾸면 켬
+        h = node.health                           # 영상이 아직 없어 정상이 아님
+        assert h.need_new_session                 # 회복 때 새 세션
+        h.status = SOURCE_CAMERA_OK               # 정상 상태에서는 바로
+        node.set_parameters([Parameter('calibration_id', value='cal-2')])
+        assert h.force_new_session
+    finally:
+        node.destroy_node()
