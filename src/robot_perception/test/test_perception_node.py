@@ -400,3 +400,105 @@ def test_session_id_differs_after_restart(ros):
     first, second = make(), make()
     assert first != second
     assert first.startswith('test_cam-') and first.endswith('-s1')
+
+
+def _zone_run(tmp_path, zone_points):
+    """보정·TF가 있는 카메라로 고정된 한 사람을 보고 위험구역 이벤트를 모은다."""
+    import math
+
+    from geometry_msgs.msg import TransformStamped
+    import numpy as np
+    from robot_perception import ground_projection as gp
+    from sensor_msgs.msg import CameraInfo
+    from tf2_ros import StaticTransformBroadcaster
+
+    zones_file = tmp_path / 'zones.yaml'
+    zones_file.write_text(
+        'map_version: t\nzones:\n  - zone_id: zz\n    frame_id: map\n'
+        f'    points: {zone_points}\n', encoding='utf-8')
+    info_topic = '/test_perception/camera_info_z'
+    out = '/test_perception/observations_z'
+    params = [
+        Parameter('camera_id', value='test_cam'),
+        Parameter('image_topic', value=TOPIC),
+        Parameter('camera_info_topic', value=info_topic),
+        Parameter('output_topic', value=out),
+        Parameter('output_frame_id', value='map'),
+        Parameter('publish_rate_hz', value=10.0),
+        Parameter('health.min_rate_hz', value=0.0),
+        Parameter('zones.file', value=str(zones_file)),
+    ]
+    node = PerceptionNode(pipeline=FakeWidePipeline(),
+                          parameter_overrides=params)
+    helper = rclpy.create_node('test_helper_zone')
+    pub = helper.create_publisher(Image, TOPIC, 10)
+    info_pub = helper.create_publisher(CameraInfo, info_topic, 10)
+    got = []
+    helper.create_subscription(Obs, out, got.append, 10)
+    ex = SingleThreadedExecutor()
+    ex.add_node(node)
+    ex.add_node(helper)
+    info = CameraInfo()
+    info.width, info.height = 64, 48
+    info.k = [50.0, 0.0, 32.0, 0.0, 50.0, 24.0, 0.0, 0.0, 1.0]
+    info.d = [0.0] * 5
+    pitch = math.radians(30)
+    base = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], float)
+    down = np.array([[math.cos(pitch), 0, math.sin(pitch)], [0, 1, 0],
+                     [-math.sin(pitch), 0, math.cos(pitch)]])
+    rot = down @ base
+    w = math.sqrt(max(0.0, 1 + rot[0, 0] + rot[1, 1] + rot[2, 2])) / 2
+    tf = TransformStamped()
+    tf.header.frame_id, tf.child_frame_id = 'map', 'cam_optical'
+    tf.transform.translation.x, tf.transform.translation.y = 1.0, 2.0
+    tf.transform.translation.z = 1.0
+    tf.transform.rotation.w = w
+    tf.transform.rotation.x = (rot[2, 1] - rot[1, 2]) / (4 * w)
+    tf.transform.rotation.y = (rot[0, 2] - rot[2, 0]) / (4 * w)
+    tf.transform.rotation.z = (rot[1, 0] - rot[0, 1]) / (4 * w)
+    pose = np.eye(4)
+    pose[:3, :3], pose[:3, 3] = rot, (1.0, 2.0, 1.0)
+    expect = gp.ground_point(gp.CameraModel.from_camera_info(info), pose,
+                             24.0, 40.0)
+    broadcaster = StaticTransformBroadcaster(helper)
+    tf.header.stamp = helper.get_clock().now().to_msg()
+    broadcaster.sendTransform(tf)
+    try:
+        end = time.monotonic() + 4.0
+        next_send = 0.0
+        while time.monotonic() < end:
+            if time.monotonic() >= next_send:
+                msg = Image()
+                msg.header.stamp = node.get_clock().now().to_msg()
+                msg.header.frame_id = 'cam_optical'
+                msg.width, msg.height, msg.encoding = 64, 48, 'rgb8'
+                msg.step = 64 * 3
+                msg.data = bytes(64 * 3 * 48)
+                pub.publish(msg)
+                info.header = msg.header
+                info_pub.publish(info)
+                next_send = time.monotonic() + 1 / 30
+            ex.spin_once(timeout_sec=0.005)
+    finally:
+        ex.shutdown()
+        node.destroy_node()
+        helper.destroy_node()
+    return expect, [
+        (o.zone_event, o.zone_id) for m in got for o in m.observations
+        if o.track_state == TargetObservation.TRACK_TRACKED
+        and o.position_valid]
+
+
+def test_zone_event_entered_then_inside(ros, tmp_path):
+    expect, events = _zone_run(tmp_path, '[[-50, -50], [50, -50], [50, 50], [-50, 50]]')
+    assert events, 'no valid tracked observation'
+    assert events[0] == (TargetObservation.ZONE_ENTERED, 'zz')
+    assert all(e == (TargetObservation.ZONE_INSIDE, 'zz')
+               for e in events[1:])
+    assert len(events) > 3
+
+
+def test_zone_event_none_outside_zone(ros, tmp_path):
+    expect, events = _zone_run(tmp_path, '[[-9, -9], [-8, -9], [-8, -8], [-9, -8]]')
+    assert events
+    assert all(e == (TargetObservation.ZONE_NONE, '') for e in events)
