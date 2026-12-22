@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 from types import SimpleNamespace as NS
@@ -18,6 +19,7 @@ sys.path.insert(0, str(HERE))
 import d_inputs_check as dic  # noqa: E402
 import pytest  # noqa: E402
 from test_demo_front import _serve, needs_install, run_sh  # noqa: E402
+import yaml  # noqa: E402
 import zone_watch  # noqa: E402
 
 ZONES = ROOT / 'src/robot_perception/config/zones_classroom.yaml'
@@ -161,6 +163,38 @@ def test_bad_options_are_refused(tmp_path, env, msg):
     assert not (tmp_path / 'out').exists()
 
 
+@needs_install
+@pytest.mark.parametrize('mission_cmd', ['', 'ros2 run robot_mission mission_node'])
+def test_locker_is_opt_in_and_touches_only_c(tmp_path, mission_cmd):
+    r = run_sh(tmp_path, MISSION_CMD=mission_cmd)
+    off, text = lines(tmp_path)
+    assert r.returncode == 0 and 'locker=' not in text and 'locker_enabled' not in text, r.stderr
+    assert 'point_handover' not in text
+    (tmp_path / 'b').mkdir()
+    r = run_sh(tmp_path / 'b', LOCKER='1', MISSION_CMD=mission_cmd)
+    assert r.returncode == 0, r.stderr
+    on, _ = lines(tmp_path / 'b')
+    assert on['c'].startswith('c: ros2 run robot_mission mission_node --ros-args --params-file ')
+    words = shlex.split(on['c'])
+    assert words[-4:] == ['-p', 'sim_locker_enabled:=true', '-p',
+                          'point_handover:=[-0.40,2.9,0.0]']
+    # ROS는 모두 실수일 때만 double 배열로 읽는다
+    point = yaml.safe_load(words[-1].split(':=')[1])
+    assert point == [-0.4, 2.9, 0.0] and all(type(v) is float for v in point)
+    demo = yaml.safe_load((ROOT / 'src/robot_mission/config/mission.gazebo_demo.yaml').read_text())
+    assert demo['/**']['ros__parameters']['point_handover'] == [0.2, 2.9, 0.0]    # 기본은 그대로
+    assert 'mission.gazebo_demo.yaml' in on['c'] and 'env:=gazebo' in on['c']
+    assert [on[k] for k in ('sim', 'nav', 'b')] == [off[k] for k in ('sim', 'nav', 'b')]
+
+
+@needs_install
+def test_locker_is_never_confirmed_by_auto(tmp_path):
+    r = run_sh(tmp_path, 'auto', LOCKER='1')
+    assert r.returncode != 0 and 'auto와 함께 쓸 수 없음' in r.stderr
+    assert 'confirm' not in (HERE / 'auto.py').read_text()
+
+
+@needs_install
 @needs_zones
 def test_zones_go_to_b_only(tmp_path):
     r = run_sh(tmp_path, ZONES_FILE=os.path.relpath(ZONES, ROOT))

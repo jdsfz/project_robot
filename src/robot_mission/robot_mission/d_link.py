@@ -79,6 +79,18 @@ NO_A_RESULT = 'no_a_result'
 KINDS = ('approve', 'cancel', 'pickup', 'return_unreceived', 'resume', 'recover',
          'close_on_site', 'auto_on', 'auto_off')
 NOT_IMPLEMENTED = ('manual_handover', 'dock_retry')
+# Locker stop (mock and Gazebo option sim_locker_enabled): the operator loaded the helmet.
+# Pilot of C's proposal in 협업요청 "confirm_load", C 임의, D 미합의. While the option is
+# off this kind is unknown and every message is as before.
+CONFIRM_LOAD = 'confirm_load'
+# Same option: the operator names the new track ID of the worker at the handover point after
+# B gave them another one. Only over C's test topic (Console.on_local), unknown over TCP,
+# so D's messages do not change. C 임의, 다른 파트 미합의.
+RECONFIRM_TARGET = 'reconfirm_target'
+LOCAL_KINDS = (CONFIRM_LOAD, RECONFIRM_TARGET)
+# d_requests note: which way a request came in.
+TCP_NOTE = 'D TCP request, C-D1.6 C proposal'
+LOCAL_NOTE = 'C operator tool over the test topic, not from D'
 # Kinds that are not about the open mission: mission_id is not compared (C-D1.2).
 GLOBAL_KINDS = ('approve', 'auto_on', 'auto_off')
 # Kinds whose result A confirms (a_result); the others end with c_reply (C-D1.6 4).
@@ -89,7 +101,8 @@ A_CANCEL_KINDS = ('cancel',)                                # A ends the cancele
 SAFE_KINDS = ('cancel', 'auto_off')
 
 # Accepted args per kind; reason is free text for every kind (C-D1.6 3).
-ARGS = {'close_on_site': ('on_site_confirmed', 'reason')}
+ARGS = {'close_on_site': ('on_site_confirmed', 'reason'),
+        RECONFIRM_TARGET: ('track_id', 'reason')}
 
 # C phase (and point) -> D state name (C-D1.6 6).
 _HANDOVER_STATES = {
@@ -98,6 +111,7 @@ _HANDOVER_STATES = {
 }
 _STATES = {
     'idle': 'IDLE', 'receipt': 'WAITING_FOR_PICKUP', 'operator_wait': 'OPERATOR_WAIT',
+    'loading': 'WAITING_FOR_LOAD',      # locker option only, C 임의, D 미합의
     'halting': 'CANCELING', 'cancelling': 'CANCELING', 'cancelled': 'CANCELED',
     'completed': 'SUCCEEDED', 'unreceived': 'UNRECEIVED', 'rejected': 'FAILED',
     'failed': 'FAILED',
@@ -256,6 +270,13 @@ def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
         'auto_hold_reasons': c.get('auto_hold_reasons', []),
         'env': c.get('env', ''),
     }
+    # Locker option, C 임의, D 미합의: absent while it is off. The deadline is load_started_ms
+    # plus load_timeout_ms on C's ROS clock, so in a slow simulation it comes later than the
+    # wall clock says.
+    if c.get('locker_enabled'):
+        out |= {'locker_enabled': True, 'loaded': bool(c.get('loaded', False)),
+                'load_started_ms': ms_of('load_started', c.get('load_started_ns', 0)),
+                'load_timeout_ms': c.get('load_timeout_ns', 0) // 1_000_000}
     # C's emergency stop judgement (D asked 12-21, read by D since 5601a73 #75 as state.estop):
     # [C proposal], not agreed with A. Absent from c (e.g. storage failure): left out, so D
     # shows 'not provided'. Any value other than the three is sent as 'unknown', never as
@@ -283,8 +304,10 @@ def hold_item(hold, since_ms):
 class Protocol:
     """Line parsing, validation, the request_id table and message building. Pure."""
 
-    def __init__(self, *, env, run_id, clock_ms=wall_ms, keep=KEEP_REQUESTS):
+    def __init__(self, *, env, run_id, clock_ms=wall_ms, keep=KEEP_REQUESTS, locker=False):
         self.env, self.run_id, self.clock_ms, self.keep = env, run_id, clock_ms, keep
+        self.kinds = KINDS + NOT_IMPLEMENTED + ((CONFIRM_LOAD,) if locker else ())
+        self.local_kinds = LOCAL_KINDS if locker else ()
         # request_id -> {'key', 'c_reply', 'a_result'}; insertion order = age
         self.requests = {}
 
@@ -316,9 +339,9 @@ class Protocol:
                 + '\n').encode('utf-8', 'backslashreplace')
 
     # ----------------------------------------------------------- parsing
-    def parse(self, line):
+    def parse(self, line, local=False):
         """
-        Check one received line (bytes, newline stripped).
+        Check one received line (bytes, newline stripped); local: from C's test topic.
 
         Return (message, None) for a valid request or ping, else (None, error message).
         """
@@ -348,7 +371,7 @@ class Protocol:
             if not isinstance(msg.get(name), str) or not msg[name]:
                 return None, self.error(MISSING_FIELD, f'{name} must be a non-empty string',
                                         rid)
-        if msg['kind'] not in KINDS + NOT_IMPLEMENTED:
+        if msg['kind'] not in (self.local_kinds if local else self.kinds):
             return None, self.error(UNKNOWN_KIND, f'kind {msg["kind"]!r}', rid)
         if len(msg['request_id']) > MAX_ID_CHARS:
             return None, self.error(MISSING_FIELD, f'request_id longer than {MAX_ID_CHARS} '
@@ -370,6 +393,8 @@ class Protocol:
             if name != 'operator' and not (msg.get(name) or '').isprintable():
                 return None, self.error(MISSING_FIELD, f'{name} has control or other '
                                                        'non-printable characters', rid)
+        if msg['kind'] in LOCAL_KINDS and not msg.get('mission_id'):
+            return None, self.error(MISSING_FIELD, f'{msg["kind"]} needs mission_id', rid)
         args = msg.get('args')
         if args is not None and not isinstance(args, dict):
             return None, self.error(MISSING_FIELD, 'args must be an object', rid)
@@ -391,6 +416,11 @@ class Protocol:
                 (args or {}).get('on_site_confirmed'), bool):
             return None, self.error(MISSING_FIELD, 'close_on_site needs args.'
                                                    'on_site_confirmed true or false', rid)
+        if msg['kind'] == RECONFIRM_TARGET:
+            track = (args or {}).get('track_id')
+            if type(track) is not int or track < 0:
+                return None, self.error(MISSING_FIELD, 'reconfirm_target needs args.track_id, '
+                                                       'an integer >= 0', rid)
         return msg, None
 
     # ------------------------------------------------------ request table
@@ -884,7 +914,23 @@ class Console:
             return again
         return self._stored(msg, now, mono) or [self._run(msg, now, mono)]
 
-    def _stored(self, msg, now, mono):
+    def on_local(self, line, now, mono):
+        """
+        Answer one LOCAL_KINDS line that did not come over TCP (C's test topic).
+
+        D holds the only request connection, so C's operator tool needs another way in.
+        Same checks, request_id table and DB record as over TCP. No a_result: it would go
+        to D, which never sent the request. C 임의, 다른 파트 미합의.
+        """
+        msg, error = self.protocol.parse(line, local=True)
+        if error is not None:
+            return [error]
+        if msg['type'] == 'ping':
+            return []
+        return (self.protocol.seen(msg) or self._stored(msg, now, mono, local=True)
+                or [self._run(msg, now, mono, local=True)])
+
+    def _stored(self, msg, now, mono, local=False):
         """
         Answer a request_id this run does not remember from the mission DB, else None.
 
@@ -902,7 +948,7 @@ class Console:
             reply = self.protocol.reply(msg, False, [STORAGE_FAILURE], '',
                                         'not run: cannot tell whether it ran before')
             self.protocol.requests.pop(rid)     # a resend reads the DB again
-            self._audit(msg, reply, now, store=False)
+            self._audit(msg, reply, now, store=False, local=local)
             return [reply]
         if stored is None:
             return None
@@ -929,19 +975,19 @@ class Console:
         operator = msg.get('operator') or ''
         return operator if operator.strip() else None
 
-    def _run(self, msg, now, mono):
+    def _run(self, msg, now, mono, local=False):
         kind, rid = msg['kind'], msg['request_id']
         operator = self._operator(msg)
         if self.shutting_down:
             # Never a false accept: nothing runs once the node is shutting down.
             reply = self.protocol.reply(msg, False, [SHUTTING_DOWN], '',
                                         'C mission node is shutting down')
-            self._audit(msg, reply, now)
+            self._audit(msg, reply, now, local=local)
             return reply
         if kind in NOT_IMPLEMENTED:
             reply = self.protocol.reply(msg, False, [NOT_IMPLEMENTED_REASON], '',
                                         f'{kind} has no C path yet')
-            self._audit(msg, reply, now)
+            self._audit(msg, reply, now, local=local)
             return reply
         current = self.snapshot(now, mono)
         mid = current.get('mission_id', '') if current.get('open') else ''
@@ -950,14 +996,14 @@ class Console:
                 msg, False, [MISSION_MISMATCH], mid,
                 f'request for mission {msg.get("mission_id") or "(none)"!r}, open mission '
                 f'{mid or "(none)"!r}')
-            self._audit(msg, reply, now)
+            self._audit(msg, reply, now, local=local)
             return reply
         if kind == 'approve' and msg.get('hold_id') and not self.bridge.hold_known(
                 msg['hold_id'], now, mono):
             # The operator approved a target that is not the waiting one any more.
             reply = self.protocol.reply(msg, False, [HOLD_MISMATCH], mid,
                                         f'hold {msg["hold_id"]!r} is not open')
-            self._audit(msg, reply, now)
+            self._audit(msg, reply, now, local=local)
             return reply
         if kind not in SAFE_KINDS:
             # Committed before it runs: if C dies half way, a resend is not run again.
@@ -967,7 +1013,7 @@ class Console:
                 self.log('error', f'D link: request {rid} not recorded, not run: {error}')
                 reply = self.protocol.reply(msg, False, [STORAGE_FAILURE], mid,
                                             'not run: the request cannot be recorded')
-                self._audit(msg, reply, now, store=False)
+                self._audit(msg, reply, now, store=False, local=local)
                 return reply
         seq = self.bridge.last_event_seq()
         ok, detail = self._call(kind, msg, now, mono, rid, operator)
@@ -977,13 +1023,17 @@ class Console:
         watch = None
         if ok and kind in A_GOAL_KINDS and after.get('goal'):
             watch = ('goal', after['goal'], mission, seq)
+        elif (ok and kind == CONFIRM_LOAD and not local and after.get('phase') == 'sent'
+              and after.get('goal') != current.get('goal')):
+            # Still 'pending' (a condition is missing): no goal to watch yet.
+            watch = ('goal', after['goal'], mission, seq)
         elif (ok and kind in A_CANCEL_KINDS and detail in ('requested', 'repeated')
               and current.get('goal') and not current.get('a_result')):
             # With a_result set A has ended the goal already: no further answer comes.
             watch = ('cancel', current['goal'], mid, seq)
         reply = self.protocol.reply(msg, ok, reasons_of(detail), mission, detail,
                                     a_expected=watch is not None)
-        self._audit(msg, reply, now, watch)
+        self._audit(msg, reply, now, watch, local=local)
         if watch:
             self.watches[rid] = (*watch, self.clock())
         return reply
@@ -991,6 +1041,11 @@ class Console:
     def _call(self, kind, msg, now, mono, rid, operator):
         who = {'request_id': rid, 'operator': operator}
         b = self.bridge
+        if kind == CONFIRM_LOAD:
+            return b.confirm_load(rid, operator or '', msg['mission_id'], now, mono)
+        if kind == RECONFIRM_TARGET:
+            return b.reconfirm_target(rid, operator or '', msg['mission_id'],
+                                      msg['args']['track_id'], now, mono)
         if kind == 'approve':
             return b.approve(now, mono, **who)
         if kind == 'cancel':
@@ -1012,7 +1067,7 @@ class Console:
         confirmed = args.get('on_site_confirmed') is True
         return b.close_on_site(confirmed, now, mono, **who)
 
-    def _audit(self, msg, reply, now, watch=None, store=True):
+    def _audit(self, msg, reply, now, watch=None, store=True, local=False):
         """
         Record the request for the audit trail and, with store, its answer for resends.
 
@@ -1029,7 +1084,7 @@ class Console:
             'kind': msg['kind'], 'operator': msg.get('operator') or '',
             'mission_id': msg.get('mission_id') or '', 'hold_id': msg.get('hold_id') or '',
             'robot_id': msg.get('robot_id'), 'accepted': reply['accepted'],
-            'reasons': reply['reasons'], 'note': 'D TCP request, C-D1.6 C proposal'})
+            'reasons': reply['reasons'], 'note': LOCAL_NOTE if local else TCP_NOTE})
 
     # ---------------------------------------------------------- a_result, state
     def step(self, now, mono, state=None):

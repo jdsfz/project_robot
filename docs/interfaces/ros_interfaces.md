@@ -304,6 +304,35 @@ C 코드의 상태, 4장의 후보 ID, D 모의 연결부의 값이 서로 다�
 
 이 표의 `kind`는 D 문서의 `approve`, `cancel`, `auto_on`, `auto_off`, `pickup`을 따른 제안이고 나머지는 C가 붙인 가칭입니다. 실제 C 창구는 아직 이 이름과 맞지 않습니다(예: 수령은 `/mission_demo/receive`, C-D1.2 #6).
 
+#### 보관함 적재 확인 `confirm_load` (12-22, [C 제안] A·D 미합의, 시범)
+
+`sim_locker_enabled`(기본 `false`, `env:=mock`·`gazebo`만)를 켰을 때만 있습니다. 끄면 아래 이름은 모두 나오지 않고 `confirm_load`는 `unknown_kind`로 거부됩니다. 형식에 대한 D 의견은 [C 협업요청 「D에게」](../parts/C_임무_운영_통합/협업요청.md#d에게-관제)의 표에 받습니다.
+
+| 경로 | 형식 |
+|---|---|
+| D↔C TCP | 기존 `request`에 `kind=confirm_load`. `mission_id`·`operator` 필수. 답은 `c_reply`이고 `a_expected=true`면 인계점 목표의 `a_result`가 따라옴 |
+| C 시험용 토픽 `/mission_demo/confirm_load` → `/mission_demo/confirm_load_reply` (`std_msgs/msg/String`, 깊이 10) | TCP와 같은 JSON 한 건. `confirm_load`와 아래 `reconfirm_target`만 받음. `a_result`는 오지 않음. D 화면이 TCP 연결을 쓰는 동안 쓰는 운영자 도구용이며 D가 구현할 대상이 아님 |
+
+```json
+{"v": 1, "type": "request", "sent_ms": 0, "request_id": "D-1-7", "kind": "confirm_load", "mission_id": "demo-…", "operator": "op1", "args": {}}
+```
+
+- **중복 방지:** 두 경로가 같은 표와 DB를 씁니다. 같은 `request_id`의 같은 요청은 첫 답을 다시 받고, 다른 내용이면 `request_id_reused`입니다. 거부된 뒤 다시 시도할 때는 새 `request_id`를 씁니다.
+- **상태:** `point=locker`가 추가됩니다. 이동은 `NAVIGATING`, 정지 확인은 `CONFIRMING_STOP`, 적재 대기(`phase=loading`)는 `WAITING_FOR_LOAD`입니다. 목표 ID는 `<임무 ID>/locker[/n]`입니다.
+- **TCP `state` 추가 필드:** `locker_enabled`, `loaded`, `load_started_ms`(0이면 아직 없음), `load_timeout_ms`. ROS `mission_state`에서는 `locker_enabled`, `loaded`, `load_started_ns`, `load_timeout_ns`입니다.
+- **D 화면:** 적재 확인 버튼과 적재 대기 표시는 **미구현**입니다. 이 규격은 D와 합의하지 않았습니다.
+- **기록:** DB `d_requests`의 `note`로 D TCP 요청과 C 시험용 토픽 요청을 구분합니다.
+- **제한 시간:** `sim_load_timeout_ns` 120 s(ROS 시각, 정확히 120 s부터 초과). 넘으면 `reason=load_timeout`, `unreceived=true`로 대기점에 돌아가고 자동 모드가 꺼집니다.
+- **거부 사유:** `mission_mismatch`, `not_loading`, `load_timeout`, `operator_required`, `stop_evidence`, `estop_active`, `clock_reversed`, `clock_unset`, `storage_failure`와 8.7의 로봇·B 입력 사유(`input_lost` 등).
+
+**대상 재확인 `reconfirm_target` (C 시험용 토픽에서만, 12-22, C 임의·B·D 미합의).** 보관함에 다녀오는 동안 B가 작업자에게 새 추적 ID를 줬을 때, 운영자가 새 ID를 직접 지정합니다. TCP에서는 `unknown_kind`라 D 규격은 바뀌지 않습니다.
+
+- 요청: `mission_id`·`operator`·`args.track_id`(0 이상 정수) 필수. C는 ID를 저절로 바꾸거나 추천하지 않습니다.
+- 받는 조건: 적재 확인 뒤 인계점에 도착해 정지가 확인된 상태. `phase=receipt`이거나, 도착 뒤 대상을 놓쳐(`target_changed`, `target_lost`, `target_expired`, `position_invalid`) `operator_wait`일 때입니다. 같은 카메라·세션의 새 관측에서 확정 미착용자가 정확히 1명이고 그 ID가 요청과 같아야 합니다.
+- 성공하면 `target`만 바뀌고 `phase=receipt`입니다. **수령이 아닙니다.** 그 뒤 새 관측이 온 다음 `receive`를 따로 부릅니다.
+- 거부 사유: `not_at_handover`, `confirmed_state`(확정 미착용자 없음), `ambiguous_target`, `track_mismatch`, `previous_target_visible`, `old_observation`, `conflicting_frame`, `source`, `operator_required`, `stop_evidence`, `estop_active`와 로봇 상태 사유.
+- 기록: 이전·새 ID, 운영자, 요청 ID, 관측 ID를 임무 DB에 남깁니다.
+
 ### 8.6 D-C1 항목별 C 의견 (제안)
 
 D 협업요청 원문의 의견 칸은 D 문서라 채우지 않았습니다.

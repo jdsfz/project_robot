@@ -18,6 +18,7 @@ C의 SQLite를 `mode=ro` URI로 짧게 열어 읽고 바로 닫는다. 쓰기 �
 (isolation_level=None) fetchall 뒤 바로 연결을 닫는다. 대기 시간은 BUSY_TIMEOUT 0.2 s이며, 넘으면
 「C가 쓰는 중」으로 알리고 포기한다 (C를 기다리게 하지 않는다).
 """
+from collections import namedtuple
 import json
 import os
 import sqlite3
@@ -28,8 +29,9 @@ BUSY_TIMEOUT = 0.2
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 500
 MAX_MID_CHARS = 128
-CLOCK_NOTE = '임무 서버 기록 시각, 시뮬 시간일 수 있음 (벽시계로 바꾸지 않고 받은 값 그대로)'
-SCHEMA_NOTE = '임무 서버 DB 스키마 미문서, 현재 코드 기준'
+CLOCK_NOTE = ('ROS 시각: 임무 서버 기록 그대로(시뮬 시간일 수 있고 벽시계 아님, 실행이 다르면 비교 못 함). '
+              'PC 시각: 임무 서버가 기록한 PC 벽시계(UTC)를 이 브라우저의 현지 시각으로 보임')
+SCHEMA_NOTE = '임무 서버 DB 설명서: 인터페이스 문서 8.8절 (스키마 버전은 아래)'
 
 # 전이 표에서 앞 줄과 달라진 것을 알려 줄 Mission 필드 (순서대로)
 CHANGE_FIELDS = ('phase', 'point', 'goal_seq', 'return_seq', 'result', 'reason', 'mode',
@@ -123,14 +125,119 @@ def _snapshot(text):
     return data, None
 
 
-def _event_rows(db):
-    """events를 읽어 (부분 상태, [(seq, event, snapshot dict or None, 이유)])로 돌려준다."""
-    part, rows = _section(db, 'SELECT seq,event,snapshot FROM events ORDER BY seq')
+EventRow = namedtuple('EventRow', 'seq event data why wall_ms run_id')
+
+VERSION_TEXT = {
+    0: '12-22 이전 형식(버전 0): 실제 시각·실행 구분 없음',
+    1: '버전 1',
+}
+
+
+def columns_of(db, table):
+    """표의 열 이름 집합. 표가 없거나 읽을 수 없으면 빈 집합."""
+    try:
+        return {row[1] for row in db.execute(f'PRAGMA table_info({table})').fetchall()}
+    except sqlite3.Error as e:
+        if _is_locked(e):
+            raise HistoryError('locked', str(e)) from e
+        return set()
+
+
+def schema_info(db):
+    """
+    PRAGMA user_version과 새 열·표가 실제로 있는지 (인터페이스 문서 8.8절).
+
+    버전으로 안내 문구를 정하고 (0: 이전 형식, 1: 지금, 그 위: 모르는 형식), 열은 실제로 있는지 따로 본다.
+    버전 1인데 열이 없는 깨진 파일은 문구에 「열 없음」을 더하고, 읽을 수 있는 열만으로 읽는다.
+    """
+    try:
+        version = db.execute('PRAGMA user_version').fetchone()[0]
+    except sqlite3.Error as e:
+        if _is_locked(e):
+            raise HistoryError('locked', str(e)) from e
+        version = None
+    events = columns_of(db, 'events')
+    runs = columns_of(db, 'runs')
+    info = {'version': version, 'has_wall': 'wall_ms' in events, 'has_run': 'run_id' in events,
+            'has_runs': {'id', 'env'} <= runs}
+    if version is None:
+        text = '스키마 버전을 읽을 수 없음'
+    elif version in VERSION_TEXT:
+        text = VERSION_TEXT[version]
+    else:
+        text = f'모르는 형식(버전 {version}): 알고 있는 열만 읽음'
+    complete = info['has_wall'] and info['has_run'] and info['has_runs']
+    if version is not None and version >= 1 and not complete:
+        text += ' — 읽을 수 없음: 버전 1에 있어야 할 열·표(wall_ms, run_id, runs)가 없음'
+    info['text'] = text
+    return info
+
+
+def _event_rows(db, info=None):
+    """events를 읽어 (부분 상태, [EventRow])로 돌려준다. wall_ms·run_id는 열이 있을 때만 읽는다."""
+    info = info or schema_info(db)
+    cols = 'seq,event,snapshot'
+    cols += ',wall_ms' if info['has_wall'] else ',NULL'
+    cols += ',run_id' if info['has_run'] else ',NULL'
+    part, rows = _section(db, f'SELECT {cols} FROM events ORDER BY seq')
     out = []
-    for seq, event, text in rows:
+    for seq, event, text, wall_ms, run_id in rows:
         data, why = _snapshot(text)
-        out.append((seq, event, data, why))
+        out.append(EventRow(seq, event, data, why, wall_ms, run_id))
     return part, out
+
+
+def read_runs(db):
+    """
+    실행 표(runs)를 ({부분 상태}, {id: {env, wall_ms, config_version}})로 읽는다.
+
+    표나 id·env 열이 없으면 ({'ok': False, 'reason'}, {}). 통계와 이력 상세가 함께 쓴다.
+    """
+    cols = columns_of(db, 'runs')
+    if not {'id', 'env'} <= cols:
+        return {'ok': False, 'reason': '읽을 수 없음: runs 표(id, env 열)가 없음'}, {}
+    sel = 'id,env,' + ('wall_ms' if 'wall_ms' in cols else 'NULL') + ',' + (
+        'config_version' if 'config_version' in cols else 'NULL')
+    part, rows = _section(db, f'SELECT {sel} FROM runs')
+    return part, {r[0]: {'env': r[1], 'wall_ms': r[2], 'config_version': r[3]} for r in rows}
+
+
+# 끝난 단계 (임무 서버 fixed_mission.CLOSED 복사, mission_stats.CLOSED와 같은 값)
+CLOSED_PHASES = ('completed', 'unreceived', 'cancelled', 'rejected')
+
+
+def elapsed_of(transitions):
+    """
+    임무 하나의 걸린 시간 = 마지막 전이 시각 − 첫 전이 시각 (작업 24 R6). 순수 함수.
+
+    transitions는 seq 순서의 전이 dict 목록(wall_ms·last_ns·phase 키). 돌려주는 값:
+      {'ok': True, 'seconds', 'clock': 'PC'|'ROS', 'ongoing': 진행 중인지}
+      {'ok': False, 'reason': 계산하지 않는 이유, 'ongoing': ...}
+    모든 전이에 wall_ms가 있으면 PC 시각으로, 아니면 ROS 시각(last_ns)으로 계산한다. 전이가 1건 이하이거나 시각이
+    없거나 시각이 뒤로 가면(실행이 바뀐 것) 계산하지 않는다. 진행 중은 마지막 단계가 끝난 단계가 아닌 경우다.
+    """
+    last_phase = transitions[-1].get('phase') if transitions else None
+    ongoing = bool(transitions) and last_phase not in CLOSED_PHASES
+    out = {'ok': False, 'ongoing': ongoing}
+    if len(transitions) <= 1:
+        return {**out, 'reason': '전이가 1건 이하'}
+    walls = [ms_of(t.get('wall_ms')) for t in transitions]
+    if all(w is not None for w in walls):
+        seconds = (walls[-1] - walls[0]) / 1000
+        if seconds < 0:
+            return {**out, 'reason': 'PC 시각이 뒤로 감'}
+        return {'ok': True, 'seconds': seconds, 'clock': 'PC', 'ongoing': ongoing}
+    ns = [t.get('last_ns') for t in transitions]
+    if not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in ns):
+        return {**out, 'reason': '시각이 없는 전이가 있음'}
+    if any(b < a for a, b in zip(ns, ns[1:])):
+        return {**out, 'reason': 'ROS 시각이 뒤로 감 (실행이 바뀜)'}
+    return {'ok': True, 'seconds': (ns[-1] - ns[0]) / 1e9, 'clock': 'ROS', 'ongoing': ongoing}
+
+
+def ms_of(value):
+    """wall_ms 값이 날짜 계산에 쓸 수 있는 정수면 그 값, 아니면 None (NULL·글자 등)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _mid_of(data):
@@ -138,30 +245,56 @@ def _mid_of(data):
     return mid if isinstance(mid, str) else None
 
 
-def list_missions(path, query='', limit=DEFAULT_LIMIT):
-    """임무 목록 (최근 사건 순). mid 부분 검색(대소문자 무시)과 개수 제한."""
+def parse_ms(text, name):
+    """since_ms·until_ms 글자를 UTC Unix ms 정수로. 비면 None, 숫자가 아니거나 너무 길면 ValueError."""
+    if text is None or text == '':
+        return None
+    if not text.isascii() or not text.isdigit() or len(text) > 15:
+        raise ValueError(f'{name}은 UTC Unix ms(0 이상 15자리 이하 정수)여야 합니다: {text!r}')
+    return int(text)
+
+
+def check_range(since_ms, until_ms):
+    """시작이 끝보다 크거나 같으면 ValueError (시작 이상, 끝 미만)."""
+    if since_ms is not None and until_ms is not None and since_ms >= until_ms:
+        raise ValueError(f'since_ms({since_ms})는 until_ms({until_ms})보다 작아야 합니다')
+
+
+def list_missions(path, query='', limit=DEFAULT_LIMIT, since_ms=None, until_ms=None):
+    """
+    임무 목록 (최근 사건 순). mid 부분 검색(대소문자 무시)과 개수 제한.
+
+    since_ms·until_ms는 임무가 처음 기록된 행의 wall_ms 기준(시작 이상, 끝 미만, UTC Unix ms).
+    wall_ms가 없는 임무는 날짜 조건이 있으면 빼고 개수를 알린다. 버전 0 파일은 날짜 조건을 쓸 수 없어
+    조건 없이 보이며 그 사실을 date_filter에 적는다. 순서는 seq 그대로이고 시각으로 정렬하지 않는다.
+    """
     out = base_result(path)
     db = None
     try:
         db = open_readonly(path)
-        part, rows = _event_rows(db)
+        info = schema_info(db)
+        part, rows = _event_rows(db, info)
     except HistoryError as e:
         return failure(path, e)
     finally:
         if db is not None:
             db.close()
-    out['events'] = part
+    out.update(schema_version=info['version'], schema_text=info['text'], events=part)
     groups, broken = {}, 0
-    for seq, event, data, why in rows:
-        mid = _mid_of(data)
+    for row in rows:
+        mid = _mid_of(row.data)
         if mid is None:
             broken += 1
             continue
-        g = groups.setdefault(mid, {'mid': mid, 'first_seq': seq, 'events': 0, 'first_ns': None,
-                                    'last_ns': None})
+        data = row.data
+        g = groups.setdefault(mid, {'mid': mid, 'first_seq': row.seq, 'events': 0,
+                                    'first_ns': None, 'last_ns': None,
+                                    'first_wall_ms': row.wall_ms, 'first_run_id': row.run_id})
         g['events'] += 1
-        g['last_seq'] = seq
-        g['event'] = event
+        g['last_seq'] = row.seq
+        g['event'] = row.event
+        g['last_wall_ms'] = row.wall_ms
+        g['last_run_id'] = row.run_id
         for key in ('phase', 'result', 'reason', 'mode', 'point', 'recovering'):
             g[key] = data.get(key)
         ns = data.get('last_ns')
@@ -171,9 +304,26 @@ def list_missions(path, query='', limit=DEFAULT_LIMIT):
                 g['first_ns'] = ns
     needle = (query or '').strip().lower()
     missions = [g for g in groups.values() if needle in g['mid'].lower()]
+    flt = {'since_ms': since_ms, 'until_ms': until_ms, 'applied': False, 'excluded_no_wall': 0,
+           'note': ''}
+    if since_ms is not None or until_ms is not None:
+        if not info['has_wall']:
+            flt['note'] = ('날짜 조건을 쓸 수 없음: 이 파일에는 실제 시각(wall_ms)이 없습니다 '
+                           '(12-22 이전 형식). 조건 없이 보입니다.')
+        else:
+            flt['applied'] = True
+            kept = []
+            for g in missions:
+                ms = ms_of(g['first_wall_ms'])
+                if ms is None:
+                    flt['excluded_no_wall'] += 1
+                elif (since_ms is None or ms >= since_ms) and (until_ms is None or ms < until_ms):
+                    kept.append(g)
+            missions = kept
     missions.sort(key=lambda g: g['last_seq'], reverse=True)
     out['total'] = len(missions)
     out['missions'] = missions[:limit]
+    out['date_filter'] = flt
     out['unreadable_rows'] = broken
     return out
 
@@ -198,20 +348,24 @@ def _json_or_raw(text):
 
 def _requests(db, mid):
     """mid에 걸린 D 요청과 그 C 답·A 결과. (부분 상태, 목록)."""
-    part, rows = _section(db, 'SELECT seq,now,request,data FROM d_requests ORDER BY seq')
+    cols = columns_of(db, 'd_requests')
+    part, rows = _section(
+        db, 'SELECT seq,now,request,data,' + ('wall_ms' if 'wall_ms' in cols else 'NULL') + ','
+        + ('run_id' if 'run_id' in cols else 'NULL') + ' FROM d_requests ORDER BY seq')
     replies = {}
     rpart, rrows = _section(db, 'SELECT request,c_reply,a_result FROM d_replies')
     for request, c_reply, a_result in rrows:
         replies[request] = (_json_or_raw(c_reply), _json_or_raw(a_result))
     out = []
-    for seq, now, request, text in rows:
+    for seq, now, request, text, wall_ms, run_id in rows:
         data = _json_or_raw(text)
         if not isinstance(data, dict):
             continue    # 임무와 연결할 수 없다 (mission_id 없음)
         if data.get('mission_id') != mid:
             continue
         c_reply, a_result = replies.get(request, (None, None))
-        out.append({'seq': seq, 'now': now, 'request': request, 'kind': data.get('kind'),
+        out.append({'seq': seq, 'now': now, 'wall_ms': wall_ms, 'run_id': run_id,
+                    'request': request, 'kind': data.get('kind'),
                     'operator': data.get('operator'), 'accepted': data.get('accepted'),
                     'reasons': data.get('reasons'), 'hold_id': data.get('hold_id'),
                     'robot_id': data.get('robot_id'), 'c_reply': c_reply, 'a_result': a_result})
@@ -230,15 +384,18 @@ def mission_detail(path, mid):
     db = None
     try:
         db = open_readonly(path)
-        part, rows = _event_rows(db)
+        info = schema_info(db)
+        part, rows = _event_rows(db, info)
         rpart, requests = _requests(db, mid)
+        runs_part, runs = read_runs(db) if info['has_runs'] else ({'ok': False, 'reason': ''}, {})
     except HistoryError as e:
         return failure(path, e)
     finally:
         if db is not None:
             db.close()
     transitions, prev, bad = [], None, 0
-    for seq, event, data, why in rows:
+    for row in rows:
+        seq, event, data = row.seq, row.event, row.data
         if data is None:
             # mid를 알 수 없는 줄은 어느 임무 것인지 모른다. 개수만 알린다.
             bad += 1
@@ -246,7 +403,8 @@ def mission_detail(path, mid):
         if _mid_of(data) != mid:
             continue
         transitions.append({
-            'seq': seq, 'event': event, 'phase': data.get('phase'), 'point': data.get('point'),
+            'seq': seq, 'event': event, 'wall_ms': row.wall_ms, 'run_id': row.run_id,
+            'phase': data.get('phase'), 'point': data.get('point'),
             'goal_seq': data.get('goal_seq'), 'return_seq': data.get('return_seq'),
             'last_goal': data.get('last_goal'), 'result': data.get('result'),
             'result_ns': data.get('result_ns'), 'ended_ns': data.get('ended_ns'),
@@ -254,12 +412,16 @@ def mission_detail(path, mid):
             'recovering': data.get('recovering'), 'last_ns': data.get('last_ns'),
             'changes': _changes(prev, data)})
         prev = data
+    out.update(schema_version=info['version'], schema_text=info['text'])
     out['mid'] = mid
     out['transitions_status'] = part
     out['transitions'] = transitions
     out['unreadable_rows'] = bad
     out['requests_status'] = rpart
     out['requests'] = requests
+    out['elapsed'] = elapsed_of(transitions)
+    used = {t['run_id'] for t in transitions if t['run_id'] is not None}
+    out['runs'] = {rid: runs[rid] for rid in used if rid in runs} if runs_part['ok'] else {}
     out['not_found'] = bool(part['ok'] and not transitions and bad == 0)
     return out
 

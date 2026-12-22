@@ -8,11 +8,14 @@
 오류를 남기고 종료 코드 1로 끝난다 (C-A4 #9: 모터가 안 붙었는데 정상처럼 보이면 안 됨).
 """
 import math
+import signal
+import time
 
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 import rclpy
 from rclpy.clock import Clock, ClockType
+from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from sensor_msgs.msg import LaserScan
@@ -57,7 +60,8 @@ class RaspbotDriver(Node):
                          for i, w in enumerate(('fl', 'rl', 'fr', 'rr'))}
         self.direction = {w: d(f'direction.{w}', 1).value for w in WHEELS}
         self.use_ultrasonic = d('ultrasonic', True).value
-        self.camera_tilt = d('camera_tilt', 70).value
+        self.camera_pan = d('camera_pan', 122).value
+        self.camera_tilt = d('camera_tilt', 25).value
 
         self.bot = None
         if d('mock', False).value:
@@ -66,8 +70,15 @@ class RaspbotDriver(Node):
             try:
                 from Raspbot_Lib import Raspbot
                 self.bot = Raspbot()
-                self.bot.Ctrl_Servo(1, 90)  # 카메라 좌우 정면 (manual_jiy.py 와 같은 서보 번호)
+                # Raspbot() 은 I2C 버스만 열고, 라이브러리가 통신 오류를 삼킴 → 해 없는 읽기(라인 트래커)로 확인
+                if self.bot.read_data_array(0x0a, 1) is None:
+                    raise OSError('보드가 I2C 읽기에 응답하지 않음')
+                self.bot.Ctrl_Servo(1, self.camera_pan)  # 카메라 좌우 (ID 1)
+                # 접근 방향에 따라 약 2° 달라짐(B 실측 12-21) → 늘 위에서 내려와 맞춤
+                self.bot.Ctrl_Servo(2, min(110, self.camera_tilt + 10))
+                time.sleep(0.3)
                 self.bot.Ctrl_Servo(2, self.camera_tilt)
+                time.sleep(0.5)
                 if self.use_ultrasonic:
                     self.bot.Ctrl_Ulatist_Switch(1)
             except Exception as e:  # noqa: BLE001  라이브러리 없음·I2C 오류 모두
@@ -136,8 +147,14 @@ class RaspbotDriver(Node):
             dist = math.inf  # 모의 모드: 앞이 비어 있음
         else:
             # 확인 필요(실습 08): Yahboom 예제의 초음파 읽기 방식. 단위 mm
-            hi = self.bot.read_data_array(0x1b, 1)[0]
-            lo = self.bot.read_data_array(0x1a, 1)[0]
+            try:
+                hi = self.bot.read_data_array(0x1b, 1)[0]
+                lo = self.bot.read_data_array(0x1a, 1)[0]
+            except Exception as e:  # noqa: BLE001  라이브러리는 I2C 오류 때 None 을 돌려줌
+                # inf 를 내면 "앞이 비었다"가 됨. 안 내면 safety_monitor 가 sensor_timeout 뒤 자율 주행을 멈춤
+                self.get_logger().warn(f'초음파 읽기 실패, 이번 값은 발행 안 함 ({e})',
+                                       throttle_duration_sec=5.0)
+                return
             dist = ((hi << 8) | lo) / 1000.0
         m = LaserScan()
         m.header.stamp = self.get_clock().now().to_msg()
@@ -154,17 +171,28 @@ class RaspbotDriver(Node):
 
 
 def main():
-    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl+C 를 직접 받아 정리한 뒤 끝냄
+    rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # 종료 신호를 직접 받아 정리한 뒤 끝냄
+    stopping = False
+
+    def on_signal(signum, frame):
+        # 예외를 던지면 안 됨: Raspbot_Lib 의 맨 except 가 KeyboardInterrupt 까지 삼켜 신호를 잃음
+        nonlocal stopping
+        stopping = True
+
+    # SIGINT 도 직접 등록: 백그라운드(&)로 띄우면 무시 상태로 물려받아 Python 이 처리하지 않음
+    signal.signal(signal.SIGINT, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
     try:
         node = RaspbotDriver()
     except RuntimeError as e:
         rclpy.logging.get_logger('raspbot_driver').error(str(e))
         rclpy.shutdown()
         return 1
+    executor = SingleThreadedExecutor()
+    executor.add_node(node)
     try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
+        while not stopping:
+            executor.spin_once()  # 0.05 s 타이머가 계속 깨우므로 신호 뒤 바로 빠져나옴
     finally:
         node.stop()  # A-SAF-03: 종료·예외 때 모터 정지
         node.destroy_node()

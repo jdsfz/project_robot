@@ -29,7 +29,7 @@ python3 -m pytest -p no:cacheprovider tools/demo_front/test_demo_front.py tools/
 | C 텔레메트리 | `C_TELEMETRY_PORT=$C_TELEMETRY_PORT python3 -u -B -m robot_mission.telemetry_server --ros-args -p use_sim_time:=true` (D_CONSOLE=1일 때만, 로그 `telemetry.log`) |
 | D | `C_TELEMETRY_PORT=$C_TELEMETRY_PORT python3 -u -B -m robot_mission.telemetry_console --ros-args --params-file <install>/robot_console/config/console.yaml -p http_host:=127.0.0.1 -p http_port:=$D_HTTP_PORT -p mission_link:=tcp -p mission_tcp_host:=127.0.0.1 -p mission_tcp_port:=$D_TCP_PORT -p use_sim_time:=true -p camera_transport:=compressed -p mission_db_path:=$OUT/mission.db` (모의 아님, 영상에 라벨·박스 덧그림 없음, 로그 `console.log`) |
 
-환경 변수: `ROS_DOMAIN_ID`(49) `GZ_PARTITION`(demo_front) `FASTDDS_BUILTIN_TRANSPORTS`(DEFAULT) `GZ_FLAGS`(-r) `D_HTTP_PORT`(8080) `D_TCP_PORT`(8765) `C_TELEMETRY_PORT`(18766) `C_DEMO_CAMERA_HZ`(비움, 20만 허용) `D_CONSOLE`(1) `PPE_VENV`(인식 모델 가상환경, B 프로세스 PYTHONPATH에만) `B_ENTRYPOINT` `MISSION_CMD` `AUTO_TIMEOUT`(420) `NAV_WAIT`(60, 1~60) `D_CCTV`(0) `ZONES_FILE`(비움) `D_LINK_WAIT`(90) `OUT`.
+환경 변수: `ROS_DOMAIN_ID`(49) `GZ_PARTITION`(demo_front) `FASTDDS_BUILTIN_TRANSPORTS`(DEFAULT) `GZ_FLAGS`(-r) `D_HTTP_PORT`(8080) `D_TCP_PORT`(8765) `C_TELEMETRY_PORT`(18766) `C_DEMO_CAMERA_HZ`(비움, 20만 허용) `D_CONSOLE`(1) `PPE_VENV`(인식 모델 가상환경, B 프로세스 PYTHONPATH에만) `B_ENTRYPOINT` `MISSION_CMD` `AUTO_TIMEOUT`(420) `NAV_WAIT`(60, 1~60) `D_CCTV`(0) `ZONES_FILE`(비움) `LOCKER`(0) `D_LINK_WAIT`(90) `OUT`.
 
 - **세션 보호:** 시작 전 `guard.py`가 run.sh 자신과 그 조상(셸·`memory_guard.py` 등 감싸는 프로세스)을 빼고, 같은 사용자의 다른 프로세스 환경에서 같은 `ROS_DOMAIN_ID`·`GZ_PARTITION`을 찾거나(ros2 데몬 제외) 127.0.0.1의 D 포트가 쓰이면 시작하지 않습니다. 같은 도메인으로 run.sh 두 개는 `flock`으로 막습니다. 남의 프로세스는 끄지 않고, 겹친 프로세스의 pid·이유·실행 파일 이름만 출력합니다(명령 인자는 출력하지 않음). 끝낼 때는 이 스크립트가 띄운 프로세스 그룹만 정리합니다.
 - **격리 변수는 run.sh 환경에:** `ROS_DOMAIN_ID`·`GZ_PARTITION`·포트는 run.sh를 실행하는 프로세스(감싸는 `memory_guard.py ... --` 아래 자식 포함)의 환경 변수로 줍니다. 겹침 판정과 띄우는 노드가 모두 이 값을 씁니다.
@@ -47,6 +47,53 @@ python3 -m pytest -p no:cacheprovider tools/demo_front/test_demo_front.py tools/
 - **MISSION_CMD:** 셸 문자(`; | & $ \` ( ) { } < > ' " * ? [`)가 있거나 실행 파일이 없으면 시작하지 않습니다. 셸 해석 없이 배열로 실행하고 C와 같은 YAML·인자를 넘깁니다.
 - **auto 판정 (`demo_flow.py`, C mission_state 필드 이름은 C 잠정·D 미합의):** approve 전에 이전 mission_id를 고정하고 승인 응답의 ID 하나만 인정합니다. 도착 = 같은 ID, `phase=receipt, point=handover, a_result=success, stop_ns>0`. `swap`은 이 조건을 다시 확인한 뒤에만 합니다. 수령 응답은 `received: mission <ID>,`로 시작해야 합니다. 완료 = 같은 ID, `phase=completed, point=base, received=true, unreceived=false, closed_on_site=false`, recovering 없음, `a_result=success, stop_ns>0`. 다른 ID를 보면 바로 실패합니다. 승인 응답이 없으면 다시 승인하지 않고 종료 코드 2로 끝냅니다.
 - **종료 코드:** `auto.py` 0 완료 / 1 실패 / 2 승인 응답 없음. run.sh는 `timeout --foreground --signal=INT --kill-after=15 $AUTO_TIMEOUT`의 종료 코드를 `PIPESTATUS`로 그대로 냅니다(124 = 시간 초과, `RESULT 시간 초과` 기록). `tee`가 실패하면 3, 임무는 끝났지만 D 이력에서 확인되지 않으면 4를 냅니다. 결과는 `run_args.txt`의 `auto_exit=`에도 남습니다.
+
+## 보관함 들르기 (선택, `LOCKER=1`, C 임의, 다른 파트 미합의)
+
+로봇이 승인 뒤 안전모 보관함 (1.80, -3.25, -1.5708)에 먼저 들르고, 사람이 적재를 확인해야 인계점으로 갑니다. Gazebo 시험용이며 기본은 꺼져 있습니다. 켜면 **인계점도 (0.2, 2.9)에서 (-0.40, 2.9)로 바뀝니다**(C 실험값, 미합의. `run.sh`가 인자로 넘기며 YAML과 기본 시연은 그대로). 끄면 C에 넘기는 인자가 전과 같습니다. 켜면 C launch에 이 인자가 없어서 `ros2 run robot_mission mission_node`로 같은 YAML과 인자를 넘깁니다.
+
+**적재 확인은 자동으로 하지 않습니다.** 그래서 `LOCKER=1`은 `auto`와 함께 쓰면 시작 전에 거부합니다.
+
+```bash
+# 터미널 1
+LOCKER=1 bash tools/demo_front/run.sh
+
+# 터미널 2: '준비됨' 뒤에. source와 ROS_DOMAIN_ID, GZ_PARTITION을 터미널 1과 같게
+source /opt/ros/jazzy/setup.bash && source install/setup.bash
+export ROS_DOMAIN_ID=49 GZ_PARTITION=demo_front ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+ros2 service call /mission_demo/approve std_srvs/srv/Trigger
+python3 test/C/confirm_load.py status             # phase=loading이 될 때까지 다시 확인
+ros2 run raspbot_bringup sim_helmet load          # 안전모를 싣는 동작 (A 도구)
+python3 test/C/confirm_load.py confirm --mission-id <status의 mission_id> --operator <이름>
+# 인계점 도착 뒤. 작업자의 추적 ID가 그대로면 바로 receive, 바뀌었으면 아래 두 줄을 먼저
+python3 test/C/confirm_load.py targets            # 지금 보이는 사람과 추적 ID
+python3 test/C/confirm_load.py reconfirm --mission-id <mission_id> --track-id <새 ID> --operator <이름>
+ros2 service call /mission_demo/receive std_srvs/srv/Trigger
+ros2 run raspbot_bringup sim_helmet unload        # 작업자에게 건넨 동작
+```
+
+- `confirm`은 `loaded`를 직접 입력해야 보냅니다. 입력 창이 없는 시험 환경에서는 적재를 확인한 뒤 `--loaded`를 붙입니다. 적재 대기가 아니면 보내지 않습니다.
+- **인계점 (-0.40, 2.9)는 시연용 명목 위치입니다.** 작업자 (2.4, 2.9)와 2.8 m 떨어져 있어 **실제로 손으로 건네는 거리가 아닙니다.** B가 머리까지 보게 하려고 물러난 자리입니다.
+- 도구가 `응답 없음`으로 끝나면 바로 다시 보내지 말고 `status`부터 봅니다. `loaded`가 true이거나 `target`이 새 ID면 이미 처리된 것입니다. 아직 대기 중일 때만 출력된 `--request-id`를 붙여 다시 보냅니다.
+- `ambiguous_target`으로 거부되면 방금(약 3 s 안) 놓친 사람이 관측에 남아 있을 수 있습니다. 몇 초 뒤 새 요청으로 다시 합니다.
+- 확인은 보관함에서 멈춘 뒤 120 s(시뮬 시각, C 임의) 안에 해야 합니다. 넘으면 미수령으로 대기점에 돌아가고 자동으로 다시 출동하지 않습니다.
+- **작업자의 추적 ID가 바뀌었을 때:** 보관함에 다녀오는 동안 작업자가 시야를 벗어나면 B가 새 ID를 줄 수 있습니다. C는 ID를 저절로 바꾸지 않습니다. 운영자가 같은 작업자인지 눈으로 확인하고 `reconfirm`에 새 ID를 직접 적어야 합니다. 같은 카메라·세션에서 확정 미착용자가 정확히 1명일 때만 받고, 다른 사람이 함께 보이면 대개 거부합니다. 재확인은 수령이 아니며, 그 뒤 새 관측이 와야 `receive`를 받습니다.
+- **재확인 전에 `swap.py`를 쓰지 마세요.** 착용 모델로 바꾸면 확정 미착용자가 없어 재확인이 거부됩니다.
+- D 화면에는 아직 적재 확인 버튼이 없습니다. 도구는 ROS 토픽을 쓰므로 D 화면이 연결돼 있어도 됩니다. D가 없을 때는 `--via tcp`로 D와 같은 TCP 경로를 시험할 수 있습니다.
+- `sim_helmet`은 보이는 모형만 붙입니다. C는 모형이 실제로 붙었는지 확인하지 않습니다.
+
+**Gazebo 결과 (12-22, 실제 B, 화면 없음, 각 1회)**
+
+| 인계점 | 결과 |
+|---|---|
+| 1차 (0.2, 2.9) | **수령 못 함.** 보관함 적재 확인까지는 됐으나, 도착 뒤 B가 미착용 작업자를 착용(`WORN`)으로 확정해 재확인이 `confirmed_state`로 거부됨. 운영자가 미수령 복귀시켜 `unreceived`로 끝남. 머리 윗부분이 화면에서 잘린 탓으로 추정. 종료할 때 D 프로세스가 세그폴트, B는 끝나지 않아 강제 종료(원인 미확인) |
+| 2차 (-0.40, 2.9), 격리 사본 설정 | **완료.** 승인부터 복귀까지 192.8 s. 추적 ID가 1에서 10으로 바뀌어 운영자가 재확인하고, `swap.py` 뒤 수령해 `completed` |
+| 3차 (-0.40, 2.9), 저장소의 `LOCKER=1` 그대로 | **완료.** 승인부터 복귀까지 234.3 s. 보관함으로 가던 중 Nav2 내부 응답 시간 초과로 이동이 `ABORTED`됨 → 운영자 `resume` → 적재 확인 → 추적 ID 1 → 7 재확인 → 수령 → `completed` |
+
+3회 중 2회 완료했고, (-0.40, 2.9)에서는 2회 모두 완료했습니다. 횟수가 적어 반복성은 모릅니다. 120 s 초과 복귀와 자동 출동은 Gazebo에서 확인하지 않았습니다.
+
+- **이동이 중단되면(`phase=operator_wait`, `reason=goal_aborted`):** 로봇이 멈춘 것을 확인하고 `ros2 service call /mission_demo/resume std_srvs/srv/Trigger`를 부릅니다. 적재 확인 전이면 보관함으로 다시 갑니다. 같은 지점의 중단 뒤 재개는 1번만 받습니다.
+- **재개한 뒤에도 `status`에 이전 `reason=goal_aborted`가 남을 수 있습니다.** 새로 중단됐다는 뜻이 아니니 `phase`로 판단합니다.
 
 ## 그 밖
 
