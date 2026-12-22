@@ -1,0 +1,17 @@
+# B 관측 노드 실물(Raspberry Pi 5 로봇 카메라) 설정 — perception.yaml 위에 덧씌우는 값만 적는다 (12-22)
+# 사용: ros2 launch robot_perception perception.launch.py profile:=real
+#   → perception.yaml을 먼저 읽고 이 파일의 값으로 바꾸며 use_sim_time은 false가 된다.
+# 모든 값은 B 제안이며 실물 확인 전이다. 확인되면 이 파일만 고친다 (Gazebo 값은 건드리지 않는다).
+perception_node:
+  ros__parameters:
+    # Pi는 MJPEG을 압축 영상으로 보낸다 (5 GHz 약 12.7 Mbit/s, 비압축은 Wi-Fi로 불가, 12-22 측정).
+    # 토픽 이름은 B 제안(Gazebo와 같은 이름 + /compressed), A의 카메라 노드와 합의 전 (A-1·A-4)
+    input_type: compressed
+    image_topic: /camera/image_raw/compressed
+    # best_effort 구독은 발행이 reliable이든 best_effort든 연결된다. reliable 구독은 발행이 best_effort면
+    # 영상을 하나도 못 받는다 (A-4 #1 확인 전 안전한 값). Gazebo에서 raw 영상이 빠져 STALE이 난 경우와
+    # 실물 압축 영상은 다르므로, 프레임이 빠지면 12-23에 이 값을 다시 본다.
+    image_reliability: best_effort
+    # health.* 는 Gazebo 값 그대로다. 12-22 측정(5 GHz, 30 fps)에서 프레임 간격 최대 265~465 ms,
+    # 1000 ms 초과 0회였고 min_rate_hz 5(2초 평균)는 걸리지 않을 것으로 계산했다. max_latency_sec 0.5는
+    # 간격 최대(465 ms)에 가까워 12-23 노드 연결 시험에서 STALE이 나는지 본다.

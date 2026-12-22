@@ -1,0 +1,15 @@
+# 위험구역 (Gazebo 교실, map 좌표) — A가 구역 파일을 주기 전 B의 임시 값 (12-22)
+# 값은 simulation/examples/classroom/make_classroom.py의 DANGER_ZONE·PILLAR_ZONES와 같다
+# (교실 반폭 4.225 m, 반깊이 3.875 m). 형식은 협업요청 C-1 #17 (최상위 zones 목록은 B 제안, A 확인 전).
+# 사용: perception.launch.py zones_file:=<이 파일> (비우면 구역 이벤트를 내지 않음)
+map_version: classroom-b-temp
+zones:
+  - zone_id: danger_zone            # 기계 설비 둘레, 앞벽·왼쪽 벽 모서리 (2.4 x 2.0 m)
+    frame_id: map
+    points: [[-4.225, 1.875], [-1.825, 1.875], [-1.825, 3.875], [-4.225, 3.875]]
+  - zone_id: pillar_front           # 기둥 둘레, 오른쪽 벽 앞 (1.0 x 2.0 m)
+    frame_id: map
+    points: [[3.225, 1.875], [4.225, 1.875], [4.225, 3.875], [3.225, 3.875]]
+  - zone_id: pillar_back            # 기둥 둘레, 오른쪽 벽 뒤 (1.0 x 1.35 m)
+    frame_id: map
+    points: [[3.225, -3.875], [4.225, -3.875], [4.225, -2.525], [3.225, -2.525]]

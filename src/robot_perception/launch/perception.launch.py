@@ -13,6 +13,8 @@ site-packages를 PYTHONPATH에 붙입니다 (12-15 B 제안, 시스템 Python �
 Gazebo 없이 가짜 노드만 쓸 때는 use_sim_time:=false를 함께 줍니다.
 
 Gazebo:  ros2 launch robot_perception perception.launch.py
+실물:    ros2 launch robot_perception perception.launch.py profile:=real
+         (perception.yaml 위에 perception_real.yaml을 덧씌우고 use_sim_time을 false로 한다, 12-22)
 압축:    ros2 launch robot_perception perception.launch.py \
            input_type:=compressed image_topic:=/camera/image_raw/compressed
 파일:    ros2 launch robot_perception perception.launch.py \
@@ -28,53 +30,72 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
-from launch.conditions import IfCondition
-from launch.substitutions import EqualsSubstitution, LaunchConfiguration
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.substitutions import LaunchConfiguration, TextSubstitution
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def _nodes(context):
+    lc = LaunchConfiguration
+
+    def get(name):
+        return lc(name).perform(context)
+
+    real = get('profile') == 'real'
+    # use_sim_time은 비우면 프로파일에 따라 정함 (Gazebo true, 실물 false)
+    sim_text = get('use_sim_time') or ('false' if real else 'true')
+    sim_time = ParameterValue(TextSubstitution(text=sim_text),
+                              value_type=bool)
+    if get('source') == 'fake':
+        return [Node(
+            package='robot_perception',
+            executable='fake_observation_publisher',
+            parameters=[{'scenario': lc('scenario'),
+                         'use_sim_time': sim_time}],
+            output='screen',
+        )]
+    share = get_package_share_directory('robot_perception')
+    files = [get('params_file')]
+    if real:
+        files.append(os.path.join(share, 'config', 'perception_real.yaml'))
+    inline = {
+        'use_sim_time': sim_time,
+        'file_path': lc('file_path'),
+        'file_loop': lc('file_loop'),
+        'recognition.enabled': lc('recognition'),
+    }
+    # 비어 있으면 설정 파일(프로파일) 값을 그대로 쓴다
+    for name in ('input_type', 'image_topic'):
+        if get(name):
+            inline[name] = lc(name)
+    if get('zones_file'):
+        inline['zones.file'] = lc('zones_file')  # 위험구역 파일 (VIS-08)
+    return [Node(
+        package='robot_perception',
+        executable='perception_node',
+        parameters=files + [inline],
+        output='screen',
+    )]
 
 
 def generate_launch_description():
     default_params = os.path.join(
         get_package_share_directory('robot_perception'),
         'config', 'perception.yaml')
-    lc = LaunchConfiguration
-    args = [
+    return LaunchDescription([
         DeclareLaunchArgument('source', default_value='real',
                               choices=['real', 'fake']),
+        DeclareLaunchArgument('profile', default_value='gazebo',
+                              choices=['gazebo', 'real']),
         DeclareLaunchArgument('scenario', default_value='demo'),
-        DeclareLaunchArgument('use_sim_time', default_value='true'),
+        DeclareLaunchArgument('use_sim_time', default_value=''),
         DeclareLaunchArgument('params_file', default_value=default_params),
-        DeclareLaunchArgument('input_type', default_value='image'),
-        DeclareLaunchArgument('image_topic', default_value='/camera/image_raw'),
+        DeclareLaunchArgument('input_type', default_value=''),
+        DeclareLaunchArgument('image_topic', default_value=''),
         DeclareLaunchArgument('file_path', default_value=''),
         DeclareLaunchArgument('file_loop', default_value='false'),
         DeclareLaunchArgument('recognition', default_value='true'),
-    ]
-    return LaunchDescription(args + [
-        Node(
-            condition=IfCondition(EqualsSubstitution(lc('source'), 'fake')),
-            package='robot_perception',
-            executable='fake_observation_publisher',
-            parameters=[{'scenario': lc('scenario'),
-                         'use_sim_time': lc('use_sim_time')}],
-            output='screen',
-        ),
-        Node(
-            condition=IfCondition(EqualsSubstitution(lc('source'), 'real')),
-            package='robot_perception',
-            executable='perception_node',
-            parameters=[
-                lc('params_file'),
-                {
-                    'use_sim_time': lc('use_sim_time'),
-                    'input_type': lc('input_type'),
-                    'image_topic': lc('image_topic'),
-                    'file_path': lc('file_path'),
-                    'file_loop': lc('file_loop'),
-                    'recognition.enabled': lc('recognition'),
-                },
-            ],
-            output='screen',
-        ),
+        DeclareLaunchArgument('zones_file', default_value=''),
+        OpaqueFunction(function=_nodes),
     ])

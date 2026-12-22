@@ -27,6 +27,7 @@ recognition.enabled가 false이면 인식 없이 입력 상태만 발행한다 (
 파라미터는 config/perception.yaml 참고. 시뮬레이션에서는 use_sim_time:=true.
 """
 
+import os
 import secrets
 
 from builtin_interfaces.msg import Time
@@ -43,6 +44,7 @@ from rclpy.time import Time as RosTime
 
 from robot_perception import ground_projection as gp
 from robot_perception import video_input
+from robot_perception import zones
 from robot_perception.association import (
     AssociationConfig, not_in_scope, STATE_NAMES)
 from robot_perception.frame_health import (
@@ -141,6 +143,19 @@ class PerceptionNode(Node):
         self.camera_model = None
         self.pending = None           # 촬영 시각 TF를 기다리는 (msg, frame, outputs)
         self.prev_positions = {}      # track_id → (valid, reason)
+
+        # 위험구역 경계 이벤트 (12-22, VIS-08): zones.file이 비어 있으면 끔
+        self.zone_tracker = None
+        self.zone_margin = bool(p('zones.use_margin', True).value)
+        self.zone_hysteresis = float(p('zones.hysteresis_m', 0.3).value)
+        zones_file = os.path.expanduser(p('zones.file', '').value)
+        if zones_file:
+            map_version, zone_list = zones.load_zones(
+                zones_file, self.output_frame_id)
+            self.zone_tracker = zones.ZoneTracker(zone_list)
+            self.get_logger().info(
+                f'zones {[z.zone_id for z in zone_list]} '
+                f'map_version={map_version!r} from {zones_file}')
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
         info_topic = p('camera_info_topic', '/camera/camera_info').value
@@ -277,6 +292,8 @@ class PerceptionNode(Node):
             self.tracker.reset()
             self.prev_tracks = {}
             self.prev_positions = {}
+            if self.zone_tracker:
+                self.zone_tracker.reset()
             self.pending = None
         # TF를 기다리던 프레임을 먼저 내보낸다 (입력이 정상이 아니게 됐으면 버림)
         held, self.pending = self.pending, None
@@ -319,7 +336,10 @@ class PerceptionNode(Node):
                 (f.width, f.height))
             positions[o.track_id] = pos
             msg.observations.append(
-                self._to_observation(o, msg.session_id, f, pos))
+                self._to_observation(o, msg.session_id, f, pos,
+                                     self._zone_event(o, pos)))
+        if self.zone_tracker:
+            self.zone_tracker.forget({o.track_id for o in outputs})
         self._log_positions(positions, f)
         self.pub.publish(msg)
 
@@ -368,7 +388,20 @@ class PerceptionNode(Node):
         self.prev_positions = {
             tid: (pos.valid, pos.reason) for tid, pos in positions.items()}
 
-    def _to_observation(self, o, session_id, f, pos=None):
+    def _zone_event(self, o, pos):
+        """트랙 하나의 위험구역 이벤트 (zone_event, zone_id). 위치가 무효면 갱신 안 함."""
+        if self.zone_tracker is None:
+            return zones.ZONE_NONE, ''
+        point = None
+        margin = 0.0
+        if o.track_state == TRACKED and pos is not None and pos.valid:
+            point = (pos.x, pos.y)
+            if self.zone_margin:
+                margin = self.position_cfg.allowed_error(pos.distance) or 0.0
+        return self.zone_tracker.update(o.track_id, point, margin,
+                                        self.zone_hysteresis)
+
+    def _to_observation(self, o, session_id, f, pos=None, zone=(0, '')):
         self.obs_seq += 1
         ob = TargetObservation()
         ob.observation_id = f'{session_id}-t{o.track_id}-{self.obs_seq}'
@@ -387,6 +420,7 @@ class PerceptionNode(Node):
             ob.position_valid = False
         ob.last_seen = _to_time(o.last_seen)
         ob.valid_until = _to_time(o.valid_until)
+        ob.zone_event, ob.zone_id = zone
         return ob
 
 
