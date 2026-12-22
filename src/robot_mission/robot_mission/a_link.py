@@ -35,7 +35,8 @@ answered (docs/parts/C_임무_운영_통합/협업요청.md):
   thresholds stop_speed_mps 0.02 m/s, stop_turn_radps 0.05 rad/s, stop_hold 0.5 s and
   the odometry freshness 0.5 s are C's test values (C-A1 #4).
 - Points: point_handover and point_base come from C's configuration file and are
-  provisional until A confirms them (C-A2 for Gazebo, C-A4 #5 for the robot).
+  provisional until A confirms them (C-A2 for Gazebo, C-A4 #5 for the robot). The node
+  adds point_locker (A's simulation value) only with sim_locker_enabled, never for real.
 - Readiness: reading RobotStatus.battery_percent / 100 as the dispatch battery (NaN
   means unknown, which refuses dispatch) and reading charging are C's interpretation
   (C-A6, C-A4 #3). sensors_ok = pose_valid and stop_reason == STOP_NONE is C's

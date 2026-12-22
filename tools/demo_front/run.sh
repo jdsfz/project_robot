@@ -20,6 +20,9 @@
 #     로봇 카메라 등 다른 입력은 그대로 C 텔레메트리로만 받는다. C 임무는 CCTV를 쓰지 않는다
 #   ZONES_FILE(비움) — 위험구역 YAML. 주면 B에 zones_file로 넘기고 zone_watch.py가 이벤트를 기록만 한다
 #     (진단 전용, C 판단에 안 쓰임). 예: src/robot_perception/config/zones_classroom.yaml (B 임시 값, A 확인 전)
+#   LOCKER(0) — 1이면 출동할 때 안전모 보관함에 먼저 들르고, 운영자가 적재를 확인해야 인계점으로 간다
+#     (C 임의, 다른 파트 미합의, README.md '보관함 들르기'). 확인은 사람이 하므로 auto와 함께 쓸 수 없다
+#     인계점도 이때만 (-0.40, 2.9)로 바뀐다 (C 실험값, 미합의). YAML은 그대로다
 #   NAV_WAIT(60, 1~60) — Nav2를 띄운 뒤 모든 노드가 active가 될 때까지의 시한(초). 넘으면 출동 없이 끝낸다
 #   AUTO_TIMEOUT(420) D_LINK_WAIT(90) SIM_WAIT(12) STACK_WAIT(25) OUT(~/ppe_runs/demo_front/<시각>)
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -56,6 +59,9 @@ STACK_WAIT=${STACK_WAIT:-25}
 D_CCTV=${D_CCTV:-0}
 [[ $D_CCTV =~ ^[01]$ ]] || die "D_CCTV은 0 또는 1"
 [ "$D_CCTV" = 0 ] || [ "$D_CONSOLE" = 1 ] || die "D_CCTV=1은 D 관제가 필요함 (D_CONSOLE=1)"
+LOCKER=${LOCKER:-0}
+[[ $LOCKER =~ ^[01]$ ]] || die "LOCKER은 0 또는 1"
+[ "$LOCKER" = 0 ] || [ "$1" != auto ] || die "LOCKER=1은 운영자가 적재를 확인해야 하므로 auto와 함께 쓸 수 없음"
 CCTV_TOPIC=/cctv/image_raw                                # A 교실 월드·bridge.yaml의 고정 CCTV
 CAM_HZ=${C_DEMO_CAMERA_HZ:-}
 case "$CAM_HZ" in
@@ -185,6 +191,11 @@ if [ -n "$ZONES" ]; then      # 비우면 B 인자는 전과 똑같다
 fi
 C_PARAMS=(-p env:=gazebo -p use_sim_time:=true -p db_path:="$MISSION_DB"
           -p d_tcp_enable:=true -p d_tcp_host:=127.0.0.1 -p d_tcp_port:="$D_TCP_PORT")
+if [ "$LOCKER" = 1 ]; then      # C launch에는 이 인자가 없어 노드를 직접 띄운다 (같은 YAML·인자)
+  [ ${#MCMD[@]} -gt 0 ] || MCMD=(ros2 run robot_mission mission_node)
+  # 인계점 x 0.2에서는 작업자 머리가 화면 위로 잘려 B가 착용으로 판정했다(원인은 추정). C 실험값, 미합의
+  C_PARAMS+=(-p sim_locker_enabled:=true -p 'point_handover:=[-0.40,2.9,0.0]')
+fi
 if [ ${#MCMD[@]} -gt 0 ]; then
   C_CMD=("${MCMD[@]}" --ros-args --params-file "$C_YAML" "${C_PARAMS[@]}")
 else
@@ -213,6 +224,7 @@ if [ "$D_CCTV" = 1 ]; then D_CMD+=(-p cctv_topic:="$CCTV_TOPIC" -p cctv_transpor
   echo "b_yaml=$B_YAML sha256=$(sha256sum "$B_YAML" | cut -c1-16) (src sha256=$(sha256sum src/robot_perception/config/perception.yaml | cut -c1-16))"
   echo "b_mode=$B_MODE use_fake_b=false b_pythonpath_extra=$VENV_SITE (B only)"
   echo "d_console=$D_CONSOLE d_http=127.0.0.1:$D_HTTP_PORT c_tcp=127.0.0.1:$D_TCP_PORT mission_link=tcp"
+  [ "$LOCKER" = 0 ] || echo "locker=1 sim_locker_enabled=true point_handover=[-0.40,2.9,0.0] (used_mission.yaml 값 대신 씀. C 실험값, 다른 파트 미합의)"
   echo "mission_db=$MISSION_DB (실행마다 새 파일, C db_path = D mission_db_path)"
   echo "zones_file=${ZONES:-없음}$([ -z "$ZONES" ] || echo " sha256=$(sha256sum "$ZONES" | cut -c1-16) (B 임시 값, 진단 전용: zone_watch.log)")"
   if [ "$D_CONSOLE" = 1 ]; then
@@ -331,6 +343,11 @@ if [ "$1" = auto ]; then
 else
   echo "준비됨. 관제: http://127.0.0.1:$D_HTTP_PORT/  다른 터미널(export ROS_DOMAIN_ID=$ROS_DOMAIN_ID):"
   echo "  ros2 service call /mission_demo/approve std_srvs/srv/Trigger"
+  if [ "$LOCKER" = 1 ]; then
+    echo "  python3 test/C/confirm_load.py status      # 보관함 도착(phase=loading) 확인. 이 터미널도 source 필요"
+    echo "  GZ_PARTITION=$GZ_PARTITION ros2 run raspbot_bringup sim_helmet load      # 안전모를 싣는 동작 (A 도구)"
+    echo "  python3 test/C/confirm_load.py confirm --mission-id <위 ID> --operator <이름>   # 120 s 안에"
+  fi
   echo "  ros2 service call /mission_demo/receive std_srvs/srv/Trigger   # 도착 뒤"
   echo "  python3 tools/demo_front/swap.py   # 도착 뒤, receive 전: 안전모 착용 (off를 붙이면 미착용. 이 터미널도 source 필요)"
   echo "  ros2 service call /mission_demo/recover std_srvs/srv/Trigger   # 잠겼을 때, 로봇 정지 확인 뒤"
