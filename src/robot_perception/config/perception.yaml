@@ -76,4 +76,5 @@ perception_node:
       pixel_error_px: 2.0                  # 발밑 2 px 오차일 때 위치 변화를 예상 오차로 계산
       limit_distances_m: [3.0, 5.0]        # OPEN-08 2번 제안: 3 m 이내 0.5 m, 3~5 m 1.0 m, 5 m 초과 무효
       limit_errors_m: [0.5, 1.0]
+      area_m: [-4.225, 4.225, -3.875, 3.875]  # 교실 방 (시뮬 map, 12-22 C 요청 P1). 밖이면 outside_area. 실물은 perception_real.yaml에서 끔
       tf_tolerance_sec: 0.1                # 촬영 시각 TF가 아직 없으면 0.1초 안의 최근 TF 사용
