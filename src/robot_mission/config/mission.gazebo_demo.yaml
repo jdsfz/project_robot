@@ -6,8 +6,9 @@
 #       정식 합의(OPEN-07) 전 / [C 내부] = 다른 파트와 무관한 C 내부 값 / [합의됨](근거) = 합의 완료.
 #       12-18 현재 [합의됨] 항목은 없다.
 # ======================================================================================
-# C 임무 노드 설정 — Gazebo **12-21 시연용** (B 앞쪽 구성). mission.gazebo.yaml 을 복사해 아래 세 곳만 바꿨다.
-#   ① 대기점·인계점 = B 앞쪽 구성 좌표 ② cancel_all_on_unknown_goal: true ③ 인계점 이름·설정 버전 표기.
+# C 임무 노드 설정 — Gazebo **12-21 시연용** (B 앞쪽 구성). mission.gazebo.yaml 을 복사해 아래 네 곳만 바꿨다.
+#   ① 대기점·인계점 = B 앞쪽 구성 좌표 ② cancel_all_on_unknown_goal: true ③ 인계점 이름·설정 버전 표기
+#   ④ sim_frame_receipt_timeout_ns 추가 (12-22, 느린 시뮬의 input_lost 오탐 방지).
 #   기본 Gazebo 설정(mission.gazebo.yaml)은 그대로 두었다. 이 파일은 params_file 로 골라야만 쓰인다:
 #     ros2 launch robot_mission mission.launch.py env:=gazebo \
 #         params_file:=$(ros2 pkg prefix robot_mission)/share/robot_mission/config/mission.gazebo_demo.yaml
@@ -76,13 +77,18 @@
     sim_handover_point: gz_classroom_b_front   # [C 임의](C가 붙인 인계점 이름, C-A2 확정 시 맞춤)
     # 지도: src/raspbot_bringup/maps/classroom.yaml (classroom.pgm git blob 33bc7d7, 커밋 39e9fbd 2026-12-18)
     sim_map_version: classroom_pgm_33bc7d7        # [C 임의](지도 버전 표기 방식은 A 확인 필요, C-A2 #4)
-    sim_config_version: mission.gazebo_demo.yaml_2026-12-21   # [C 내부] 이 설정 파일의 버전 표기
+    sim_config_version: mission.gazebo_demo.yaml_2026-12-22   # [C 내부] 이 설정 파일의 버전 표기
 
     # 모의 설정값 — Gazebo 에서 값을 정할 근거가 없어 모의 기본값을 그대로 명시한다.
     #   env≠mock 에서는 노드가 이 키들이 설정에 명시돼 있어야 시작한다. 실제 의미의 값이 아님에 주의.
     sim_loaded: true                   # [C 임의](팀 결정 필요) 모의: 적재 확인 수단 없음 (적재 센서·확인 절차 미정)
     sim_min_battery: 0.2               # [C 임의](팀 결정 대기 OPEN-08 후속 5번, A 배터리 C-A4 #3) 출동 배터리 하한(0~1), 승인·자동 출동 공통
     sim_frame_timeout_ns: 1000000000   # [C 임의](B 확인 필요, C-B1 #4) B 관측 프레임이 이 시간 넘게 없으면 입력 두절
+    # 느린 시뮬 대책 (12-22, 이 시연 파일에만 있음): 시뮬이 느리면 벽시계로 1 s 가 넘어도 시뮬 시각으로는 0.2 s 인
+    #   경우가 있어 정상 입력이 input_lost 로 판정됐다. 마지막 프레임의 ROS 경과가 위 1 s 안일 때만 벽시계 수신을
+    #   2 s 까지 기다린다. ROS 경과 1 s, STALE 등 나쁜 상태, 벽시계 2 s 는 그대로 입력 두절이다.
+    #   env=gazebo 가 아니거나 2 s 를 넘거나 위 값보다 작으면 노드가 시작을 거부한다.
+    sim_frame_receipt_timeout_ns: 2000000000   # [C 임의, 다른 파트 미합의](B 확인 필요, C-B1 #4) 벽시계 수신 한도
 
     # A 응답·정지 대기 시간 (ns). 모의 기본 2 s 는 Gazebo 에서 짧다:
     #   test/A/시뮬_시험기록.md "위험구역·취소" 절 — 취소를 보낸 뒤 2 s 동안 0.21 m 더 움직임(취소 응답 지연 포함).

@@ -11,9 +11,13 @@ C 임의, 다른 파트 미합의 — 12-21 시연 진단용. 판정·한도·�
   2) 틱 분류(tick): 0.1 s 틱마다 마지막 수신 뒤 경과와 마지막 상태로
         ok             단조 경과 < 한도, 상태 CAMERA_OK
         no_frame_yet   시작 뒤 한 번도 받지 못함
-        no_receipt     단조 시계 경과 ≥ 한도 (실제로 메시지가 안 옴)
+        no_receipt     단조 시계 경과 ≥ 수신 한도 (실제로 메시지가 안 옴)
+        slow_receipt   단조 경과는 한도 이상이지만 별도 수신 한도(receipt_limit_ns) 미만이고 ROS
+                       경과는 한도 미만 (느린 시뮬, 입력 두절 아님). Gazebo 시연 설정에서만 나온다
         ros_age_only   단조 경과 < 한도인데 ROS 시계(시뮬 시각) 경과만 ≥ 한도
         status:<이름>  마지막 수신의 상태가 CAMERA_OK가 아님 (STALE 등)
+     별도 수신 한도가 없으면 수신 한도 = 한도다. 있어도 ROS 경과가 한도 이상이거나 알 수 없으면
+     (시계 0·역행) 한도로 판정한다 (mission_bridge._receipt_ok와 같은 규칙).
      여러 개면 '+'로 잇는다. 이것은 수신 쪽 정황일 뿐 실제 판정이 아니다: fixed_mission._loss는
      콜백 시각이 아니라 카메라별로 '받아들인' 최신 프레임의 ROS 시각(_rx_ns)과 그 프레임 내용을 본다.
   3) 임무 사유(reason): C 임무 상태의 실제 reason·phase·mission_id가 바뀔 때, 그 순간의 수신 정황
@@ -35,6 +39,7 @@ OK = 'ok'
 NO_FRAME_YET = 'no_frame_yet'
 NO_RECEIPT = 'no_receipt'
 ROS_AGE_ONLY = 'ros_age_only'
+SLOW_RECEIPT = 'slow_receipt'
 
 GAP_WINDOW = 1000     # p95 계산용 최근 간격 표본 수. C 임의, 다른 파트 미합의
 EVENT_WINDOW = 100    # 최근 사건 수. C 임의, 다른 파트 미합의
@@ -64,7 +69,9 @@ def _age(now, then):
 class ObsIntervalDiag:
     """B 관측 수신 진단을 모은다. 한 스레드(노드 실행기)에서만 부른다."""
 
-    def __init__(self, gap_window=GAP_WINDOW, event_window=EVENT_WINDOW):
+    def __init__(self, gap_window=GAP_WINDOW, event_window=EVENT_WINDOW,
+                 receipt_limit_ns=None):
+        self.receipt_limit_ns = receipt_limit_ns   # 별도 단조 수신 한도 (없으면 None)
         self.frames = 0
         self.empty_frames = 0
         self.status_counts = Counter()
@@ -72,6 +79,7 @@ class ObsIntervalDiag:
         self.gap_count = 0
         self.gap_max_ns = None
         self.gaps_over_limit = 0               # 간격이 그때의 한도 이상이었던 수
+        self.gaps_over_receipt_limit = 0       # 간격이 그때의 수신 한도 이상이었던 수
         self.last_mono = None
         self.last_ros = None
         self.last_status = None
@@ -93,6 +101,10 @@ class ObsIntervalDiag:
         self.event_count += 1
         return event
 
+    def receipt_limit(self, limit_ns):
+        """단조 수신 한도: 별도 값이 없으면 limit_ns와 같다."""
+        return limit_ns if self.receipt_limit_ns is None else self.receipt_limit_ns
+
     def _snapshot(self, mono, ros_now, limit_ns, accepted_ros=None):
         return {
             'mono_ms': to_ms(mono),
@@ -102,6 +114,7 @@ class ObsIntervalDiag:
             'age_ros_ms': to_ms(_age(ros_now, self.last_ros)),
             'accepted_age_ros_ms': to_ms(_age(ros_now, accepted_ros)),
             'limit_ms': to_ms(limit_ns),
+            'receipt_limit_ms': to_ms(self.receipt_limit(limit_ns)),
         }
 
     # ---------------------------------------------------------------- 입력
@@ -120,6 +133,8 @@ class ObsIntervalDiag:
                 self.gap_max_ns = gap
             if limit_ns is not None and gap >= limit_ns:
                 self.gaps_over_limit += 1
+                if gap >= self.receipt_limit(limit_ns):
+                    self.gaps_over_receipt_limit += 1
         else:
             self.first_mono = mono
         previous = self.last_status
@@ -144,7 +159,9 @@ class ObsIntervalDiag:
         age_ros = _age(ros_now, self.last_ros)
         parts = []
         if limit_ns is not None and age >= limit_ns:
-            parts.append(NO_RECEIPT)
+            slow = (age < self.receipt_limit(limit_ns)
+                    and age_ros is not None and 0 <= age_ros < limit_ns)
+            parts.append(SLOW_RECEIPT if slow else NO_RECEIPT)
         elif limit_ns is not None and age_ros is not None and age_ros >= limit_ns:
             parts.append(ROS_AGE_ONLY)
         if self.last_status != CAMERA_OK:
@@ -219,6 +236,7 @@ class ObsIntervalDiag:
             'rx_hz_mean': (None if not span else round((self.frames - 1) * 1e9 / span, 2)),
             'gap_count': self.gap_count, 'gap_max_ms': to_ms(self.gap_max_ns),
             'gaps_over_limit': self.gaps_over_limit,
+            'gaps_over_receipt_limit': self.gaps_over_receipt_limit,
             'gap_window': len(gaps),
             'gap_p50_ms': to_ms(percentile(gaps, 50)), 'gap_p95_ms': to_ms(percentile(gaps, 95)),
             'gap_window_max_ms': to_ms(max(gaps) if gaps else None),

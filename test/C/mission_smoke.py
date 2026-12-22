@@ -32,6 +32,7 @@ import json
 import os
 from pathlib import Path
 import random
+import re
 import signal
 import subprocess
 import sys
@@ -45,6 +46,7 @@ ATTEMPTS = 3  # 판정 불가(관찰 누락)일 때만 다시 띄운다. 실패�
 DOMAIN_TRIES = 12  # 다른 노드가 있는 도메인을 건너뛰는 최대 횟수 (시도마다)
 STEP_TIMEOUT = 15.0
 QUIET_SEC = 4.0
+STATIC_ID = re.compile(r'fake_cctv_0-[^-\s]+-s0-t1-\d+')
 
 
 def audit_log(text, goal, *, cancels, final):
@@ -358,7 +360,8 @@ def scenario_static(domain, out):
             raise Inconclusive('launch는 move를 냈지만 관찰자의 발견이 늦어 놓침')
         check(run.moves(), f'1회 자동 승인으로 move 발행 (로그: {run.log_path})')
         move = run.check_move()
-        check(move['observation_id'].startswith('fake_cctv_0-s0-t1-'),
+        # B 가짜 노드는 실행마다 새 session_tag 를 넣는다: fake_cctv_0-<태그>-s0-t1-<번호>
+        check(STATIC_ID.fullmatch(move['observation_id']),
               'observation_id가 static 가짜 B 관측')
         run.check_order(move['goal'], ('accepted', 'success', 'stopped'))
         run.check_trace(move, 'phase=receipt recovering=false')

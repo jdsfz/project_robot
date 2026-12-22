@@ -33,6 +33,9 @@ SIM_ONLY_BATTERY = 1.0
 SIM_ONLY_MIN_BATTERY = 0.2
 SIM_ONLY_HEARTBEAT_FRESHNESS_NS = 500_000_000
 SIM_ONLY_FRAME_TIMEOUT_NS = 1_000_000_000
+# Highest wall-clock receipt limit of B frames that the Gazebo demo may set
+# (SimConfig.frame_receipt_timeout_ns). C provisional, not agreed with B (C-B1 #4).
+MAX_FRAME_RECEIPT_TIMEOUT_NS = 2_000_000_000
 SIM_ONLY_RESPONSE_TIMEOUT_NS = 2_000_000_000
 SIM_ONLY_STOP_TIMEOUT_NS = 2_000_000_000
 # Auto mode only. C provisional, not agreed with any part (OPEN-08): no automatic trip
@@ -87,6 +90,23 @@ class SimConfig:
     stop_timeout_ns: int = SIM_ONLY_STOP_TIMEOUT_NS
     redispatch_ns: int = SIM_ONLY_REDISPATCH_NS
     auto_cooldown_ns: int = SIM_ONLY_AUTO_COOLDOWN_NS
+    # Gazebo demo only, see MissionBridge._receipt_ok. None: frame_timeout_ns on both clocks.
+    frame_receipt_timeout_ns: int | None = None
+
+
+def receipt_timeout_problem(env, config):
+    """Return why frame_receipt_timeout_ns must refuse the start, or ''."""
+    value, age = config.frame_receipt_timeout_ns, config.frame_timeout_ns
+    name = 'sim_frame_receipt_timeout_ns'
+    if value is None:
+        return ''
+    if env != 'gazebo':
+        return f'{name} is for the Gazebo demo only, refused for env={env}'
+    if (type(value) is not int or type(age) is not int
+            or not 0 < age <= value <= MAX_FRAME_RECEIPT_TIMEOUT_NS):
+        return (f'{name} must be an integer from sim_frame_timeout_ns ({age!r}) to '
+                f'{MAX_FRAME_RECEIPT_TIMEOUT_NS}, got {value!r}')
+    return ''
 
 
 def one_line(text):
@@ -213,8 +233,30 @@ class MissionBridge:
     def close(self):
         self.controller.close()
 
-    def inputs(self, mono, now=None):
-        """Return the dispatch inputs; with now also the target B confirms right now."""
+    def _receipt_ok(self, mono, ros_now):
+        """
+        Whether the newest B frame arrived recently enough.
+
+        Less than frame_timeout_ns ago on the monotonic clock. Only with
+        frame_receipt_timeout_ns set (Gazebo demo: simulated time runs slower than wall
+        time) also up to that wall limit, while the same frame is younger than
+        frame_timeout_ns on the ROS clock. An unknown or reversed ROS clock gives no
+        extension, and a frozen one ends at the wall limit.
+        """
+        c, wall = self.config, mono - self.frame_mono
+        if 0 <= wall < c.frame_timeout_ns:
+            return True
+        return (c.frame_receipt_timeout_ns is not None
+                and 0 <= wall < c.frame_receipt_timeout_ns
+                and ros_now is not None and ros_now > 0 and self._frame_ns > 0
+                and 0 <= ros_now - self._frame_ns < c.frame_timeout_ns)
+
+    def inputs(self, mono, now=None, *, ros_now=None):
+        """
+        Return the dispatch inputs; with now also the target B confirms right now.
+
+        ros_now is only for _receipt_ok; without it the strict wall limit applies.
+        """
         c, f = self.config, self.frame
         alive = (self.heartbeat_mono is not None
                  and 0 <= mono - self.heartbeat_mono < c.heartbeat_freshness_ns)
@@ -224,7 +266,7 @@ class MissionBridge:
             confirmed=self._select(now)[0] if now is not None and f is not None else None,
             source=(f.camera_id, f.session_id) if f is not None else None,
             source_ok=(f is not None and f.source_status == SOURCE_CAMERA_OK
-                       and 0 <= mono - self.frame_mono < c.frame_timeout_ns),
+                       and self._receipt_ok(mono, ros_now)),
             handover_point=c.handover_point, map_version=c.map_version,
             config_version=c.config_version, loaded=c.loaded,
             sensors_ok=robot['sensors_ok'], battery=robot['battery'],
@@ -253,9 +295,9 @@ class MissionBridge:
             self.log('warn' if active else 'info',
                      f'A emergency stop {"on" if active else "off"}')
         if active:
-            self._estop_on(now)
+            self._estop_on(now, mono)
 
-    def _estop_on(self, now):
+    def _estop_on(self, now, mono):
         """
         Pass one e-stop-on report to the Controller, skipping a repeat that cannot act.
 
@@ -266,6 +308,10 @@ class MissionBridge:
         Controller.estop_repeat_idle (clock, storage alarm, lock with auto on) call the
         Controller again. The bridge's own e-stop freshness (_estop) is refreshed by
         on_estop before this either way.
+
+        late_inputs only lets the Controller refuse its late-report exception while A is
+        silent on the monotonic clock and no tick has seen that yet. If they cannot be
+        built, the report still goes through, without that exception.
         """
         c = self.controller
         try:
@@ -275,7 +321,12 @@ class MissionBridge:
         if m is not _IDLE_UNSET and m == self._estop_idle and c.estop_repeat_idle(m, now):
             return
         try:
-            command = c.estop(True, now=now)
+            late_inputs = self.inputs(mono, ros_now=now)
+        except Exception as error:  # noqa: B902 - nothing may hold back an e-stop report
+            late_inputs = dispatch.Inputs()   # all unknown: A counts as lost
+            self.log('error', f'cannot build the inputs for a late e-stop report: {error!r}')
+        try:
+            command = c.estop(True, now=now, late_inputs=late_inputs)
         except sqlite3.Error as error:
             self._estop_idle = _IDLE_UNSET
             self.log('error', f'storage_failure recording the emergency stop: {error}')
@@ -417,7 +468,7 @@ class MissionBridge:
             self.undelivered = ''
             return
         fault = dispatch.robot_fault(
-            self.inputs(mono), m.session, now, self.config.heartbeat_freshness_ns)
+            self.inputs(mono, ros_now=now), m.session, now, self.config.heartbeat_freshness_ns)
         if fault == 'robot_session_changed':
             self.undelivered = ''  # That A is gone; the new one never had this goal.
         elif fault or not self.command_ready():
@@ -441,7 +492,7 @@ class MissionBridge:
                 return
             if self.frame is None:
                 return
-            inputs = self.inputs(mono, now)
+            inputs = self.inputs(mono, now, ros_now=now)
             # Only the return goal to base (after a receipt or an unreceived return)
             # takes A's readiness here; the Controller still checks robot_unmet and the
             # stop evidence. A handover claim sets its own readiness after its full
@@ -453,7 +504,7 @@ class MissionBridge:
             self.log('error', f'storage_failure during claim: {error}')
 
     def _step(self, now, mono, frame=None):
-        self._send(self.controller.watch(self.inputs(mono), now=now, frame=frame))
+        self._send(self.controller.watch(self.inputs(mono, ros_now=now), now=now, frame=frame))
         if self.restart_cancel and self.session is not None and self.command_ready():
             m = self.controller._known
             result = self.controller.cancel(m.mid, now=now)
@@ -500,7 +551,8 @@ class MissionBridge:
                 # C provisional format like an approved mission's (C-D1); mode says auto.
                 self._auto_mid = self._auto_mid or 'demo-' + uuid.uuid4().hex
                 reasons = self.controller.auto_dispatch(
-                    self._auto_mid, target, self.frame, self.inputs(mono, now), now=now)
+                    self._auto_mid, target, self.frame,
+                    self.inputs(mono, now, ros_now=now), now=now)
                 if not reasons:
                     self.log('info', f'auto dispatch mission_id={self._auto_mid}')
                     self._auto_mid, self.demo_pending = None, False
@@ -525,7 +577,7 @@ class MissionBridge:
             self._start(now, mono)
             reasons = self.controller.enable_auto(
                 request_id or uuid.uuid4().hex, operator or CONSOLE_OPERATOR,
-                self.inputs(mono, now), now=now)
+                self.inputs(mono, now, ros_now=now), now=now)
             if reasons:
                 return self._refused('auto_on', reasons)
             self._report()
@@ -594,7 +646,7 @@ class MissionBridge:
         if target is None or self._used(target, now) or c._conflict(target[0]):
             return None
         unmet = c._unmet(candidate(self.frame, target, now), target, self.session,
-                         self.inputs(mono), now, False, dispatch.FIXED)
+                         self.inputs(mono, ros_now=now), now, False, dispatch.FIXED)
         return None if unmet else target
 
     def on_frame(self, frame, now, mono):
@@ -734,7 +786,7 @@ class MissionBridge:
                 self._note(f'status ignored: stale event={event} goal={goal}')
                 return
             self._send(self.controller.handle(
-                event, goal, session, now=now, stamp=stamp, inputs=self.inputs(mono)))
+                event, goal, session, now=now, stamp=stamp, inputs=self.inputs(mono, ros_now=now)))
             m = self.controller.state
             if m and event in RESULTS | {'rejected'} and goal == m.goal and m.result == event:
                 self._raw_result.setdefault(goal, raw)
@@ -814,7 +866,7 @@ class MissionBridge:
             # C provisional format, D reads it from the DB, not agreed (C-D1).
             mid = 'demo-' + uuid.uuid4().hex
             if self.controller.approve(mid, target, self.frame, session=self.session,
-                                       now=now, inputs=self.inputs(mono)):
+                                       now=now, inputs=self.inputs(mono, ros_now=now)):
                 self._held = None
                 return True, mid
             row = self.controller.db.execute(
@@ -851,7 +903,7 @@ class MissionBridge:
         """Operator approval. Return (success, message)."""
         self._who('approve', request_id, operator)
         if now > 0:
-            self._send(self.controller.watch(self.inputs(mono), now=now))
+            self._send(self.controller.watch(self.inputs(mono, ros_now=now), now=now))
         ok, detail = self._approve(now, mono)
         if ok:
             self.demo_pending = False
@@ -878,7 +930,7 @@ class MissionBridge:
         if now <= 0:
             return False, 'refused: clock_unset'
         try:
-            inputs = self.inputs(mono)
+            inputs = self.inputs(mono, ros_now=now)
             self._send(self.controller.watch(inputs, now=now))
             m = self.controller.state
             if not m or m.phase in CLOSED:
@@ -1007,7 +1059,7 @@ class MissionBridge:
 
     def _start(self, now, mono):
         """Start an operator request: return (inputs, mission) after a watch."""
-        inputs = self.inputs(mono)
+        inputs = self.inputs(mono, ros_now=now)
         self._send(self.controller.watch(inputs, now=now))
         return inputs, self.controller.state
 
@@ -1190,7 +1242,7 @@ class MissionBridge:
             m, auto = self.controller.state, self.controller.auto
         except sqlite3.Error as error:
             return data | {'storage_failure': str(error)}
-        inputs = self.inputs(mono)
+        inputs = self.inputs(mono, ros_now=now)
         # dock_*: [C proposal], not agreed with A or D; judged now, never from a cache.
         data |= {f'dock_{k}': v for k, v in self.dock(mono)[0].items()}
         data |= {'storage_alarm': (self.controller.alarm or {}).get('reason', ''),
