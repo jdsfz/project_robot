@@ -480,15 +480,20 @@ class Server:
     executor time. send(cid, message) queues a
     message for that connection; a message for a closed connection is dropped.
     error(code, detail) builds an error message when it is sent, so its sent_ms is
-    the sending time.
+    the sending time. on_up() and on_down(), if given, are called from this thread the
+    moment the request connection is accepted or lost (not for one refused as busy, nor
+    for close()); they must be quick and thread safe. The disconnect policy (d_outage)
+    uses them instead of the queued events, which wait for the executor.
     """
 
     POLL_SEC = 0.05
 
     def __init__(self, host, port, *, encode, error, idle_timeout=IDLE_TIMEOUT_SEC,
-                 max_pending=MAX_PENDING_LINES):
+                 max_pending=MAX_PENDING_LINES, on_up=None, on_down=None):
         """Bind and listen now; raise OSError if the address cannot be used."""
         self.encode, self.error = encode, error
+        # Set before the thread starts, so that no first connection is missed.
+        self.on_up, self.on_down = on_up or (lambda: None), on_down or (lambda: None)
         self.idle_timeout, self.max_pending = idle_timeout, max_pending
         self.listener = socket.create_server((host, port))
         self.listener.setblocking(False)
@@ -653,6 +658,7 @@ class Server:
             self.log('warn', f'D link: second connection from {peer} refused (busy)')
             return
         conn.setblocking(False)
+        self.on_up()     # before any event of this connection reaches the owner
         self._next += 1
         self.client, self.cid = conn, self._next
         self._buffer, self._dropping, self._last_rx = b'', False, time.monotonic()
@@ -732,6 +738,7 @@ class Server:
         cid, self.client, self._out = self.cid, None, b''
         self._buffer, self._dropping = b'', False
         if report:
+            self.on_down()
             self.log('info', f'D link: connection={cid} closed ({why})')
             self._put(('closed', cid, why))
 
@@ -804,7 +811,7 @@ class Console:
         return known[1]
 
     def drain(self, inbox, now, mono, after_line=None, max_lines=REQUESTS_PER_TICK,
-              live=None):
+              live=None, before=None):
         """
         Handle what the server queued, oldest first, at most max_lines lines per call.
 
@@ -812,7 +819,9 @@ class Console:
         beyond the limit waits for the next call. after_line() runs after each line
         (the node sends the moves the request produced). live(cid) tells whether a
         connection is still open: a line of a closed one (cut off for overload, or
-        gone) is dropped unrun and does not count.
+        gone) is dropped unrun and does not count. before() runs before each connect and
+        each line that is handled: the node saves an owed auto-off there, so an auto_on
+        sent after a late reconnect is judged after it, never undone by it.
         """
         lines = 0
         while inbox:
@@ -825,6 +834,8 @@ class Console:
                     break
                 lines += 1
             inbox.popleft()
+            if before is not None and event[0] in ('connected', 'line'):
+                before()
             start = time.monotonic_ns()
             if self.perf is not None and event[0] == 'line' and len(event) > 3:
                 self.perf.sample('tcp_queue_ms', start - event[3])

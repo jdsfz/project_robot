@@ -77,6 +77,24 @@ C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_console --ros-args \
 
 같은 PC에서 다른 사람과 겹치지 않게 `ROS_DOMAIN_ID`와 포트를 따로 정해 쓰세요.
 
+## CCTV (선택, D-C3 #7)
+
+기본은 꺼짐입니다. D 설정 `cctv_topic`을 주면 고정 CCTV **하나만** D가 직접 구독하고, 위 5개 입력은 그대로 C 텔레메트리로만
+받습니다. 임시 구성이며 C 임의, D 합의 확정 전입니다.
+
+```bash
+  -p cctv_topic:=/cctv/image_raw -p cctv_transport:=raw          # 또는 /cctv/... 압축 토픽과 compressed
+```
+
+- 이름을 푼(remap 포함) 토픽이 `/cctv/` 아래가 아니면 웹을 띄우기 전에 시작을 거부합니다. 로봇 카메라(`/camera/...`)는 이 길로
+  받을 수 없습니다.
+- D의 CCTV 콜백과 `cctv_transport` 타입이 맞는 구독만 만듭니다. 그 밖의 A·B 직접 구독은 전과 같이 거부합니다.
+- `/api/state`의 `telemetry.cctv_direct`에 직접 구독 중인 토픽이 나옵니다(꺼져 있으면 빈 값). C 텔레메트리가 끊겨도 CCTV는
+  계속 보일 수 있으니, CCTV가 보인다고 다른 입력이 살아 있는 것은 아닙니다.
+- raw CCTV는 압축 없이 D 노드로 들어옵니다. 같은 PC 시연용이며 원격 PC·Wi-Fi에서는 부하를 재지 않았습니다.
+- 임무 이력(D-13)을 쓰려면 C의 `db_path`와 같은 절대 경로를 `-p mission_db_path:=`로 주세요. 어댑터는 이 값을 바꾸지 않고
+  D가 그대로 씁니다. DB는 같은 PC의 파일이어야 합니다. `tools/demo_front/run.sh`는 실행마다 새 파일로 자동으로 넘깁니다.
+
 ## 호환 범위
 
 - D 어댑터가 지원한다고 적어 둔 D `robot_console` 판은 bfcadb3·ea62ab8·5601a73(#75)입니다
@@ -153,4 +171,4 @@ python3 -m pytest -q src/robot_mission/test/test_telemetry_server.py src/robot_m
 - 두 측정 모두 3초 넘는 영상 공백이 있었습니다(그 동안 `/clock`도 거의 멈춤).
 - 브라우저 화면의 표시 fps는 재지 않았습니다(D HTTP 새 프레임까지만 측정).
 - 각 조건 1회 측정이며 반복성은 확인하지 않았습니다.
-- CCTV는 연동하지 않습니다.
+- CCTV는 텔레메트리로 보내지 않습니다. 켜면 D가 직접 구독합니다(위 「CCTV」). C 임무는 CCTV를 쓰지 않습니다.

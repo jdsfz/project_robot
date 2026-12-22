@@ -9,8 +9,9 @@ from dataclasses import asdict, dataclass, field, replace
 import json
 import re
 import sqlite3
+import uuid
 
-from . import dispatch, follow
+from . import dispatch, follow, mission_db
 from .dispatch import FIXED, FOLLOW
 from .observation_intake import (
     DEFAULT_MAX_FUTURE_NS, PPE_NOT_WORN, SOURCE_CAMERA_OK, time_to_ns, VALID, classify_frame)
@@ -159,9 +160,13 @@ class Controller:
     """One serialized mock event loop per SQLite file. Times are virtual ns."""
 
     def __init__(self, path, *, freshness_ns, settings=dispatch.Settings(),
-                 mock_approval=False, limit_abort_retry=False):
+                 mock_approval=False, limit_abort_retry=False, env='mock', run_id=None,
+                 config_version=None):
         """
-        Open the mission database.
+        Open the mission database, upgrading an older one in place (see mission_db).
+
+        env, run_id (new for every start of C; None: made here) and config_version go to
+        the runs table. For the record only, no decision reads them.
 
         mock_approval allows approve without inputs. For rehearsal tests only.
         limit_abort_retry allows one resume per mission after an aborted handover goal:
@@ -190,14 +195,13 @@ class Controller:
         self._conflicts = {}  # newest stamp that came with two contents, by camera
         self.receive_refusal = []  # why the latest receive event was refused
         self.db = sqlite3.connect(path, isolation_level=None)
-        self.db.executescript("""
-            CREATE TABLE IF NOT EXISTS approvals(mid TEXT PRIMARY KEY, obs TEXT UNIQUE);
-            CREATE TABLE IF NOT EXISTS events(
-                seq INTEGER PRIMARY KEY, event TEXT, snapshot TEXT);
-            CREATE TABLE IF NOT EXISTS dispatch_log(
-                seq INTEGER PRIMARY KEY, kind TEXT, now INTEGER,
-                request TEXT UNIQUE, data TEXT);
-        """)
+        self.run_id = run_id or uuid.uuid4().hex
+        try:
+            mission_db.prepare(self.db, run_id=self.run_id, env=env,
+                               config_version=config_version)
+        except BaseException:
+            self.db.close()
+            raise
         with self._transaction() as m:
             if m and m.phase not in CLOSED:
                 # Name the lock (reason 'restart': [C proposal], not agreed with D). An
@@ -278,7 +282,8 @@ class Controller:
 
     def _record(self, event, m):
         text = json.dumps(asdict(m))
-        self.db.execute('INSERT INTO events(event,snapshot) VALUES (?,?)', (event, text))
+        self.db.execute('INSERT INTO events(event,snapshot,wall_ms,run_id) VALUES (?,?,?,?)',
+                        (event, text, mission_db.wall_ms(), self.run_id))
         self._written = text
 
     def _refresh_stop(self, m):
@@ -293,7 +298,8 @@ class Controller:
         if (len(rows) == 2 and all(event == 'stopped' for _, event, _ in rows)
                 and all(self._same_stop(json.loads(snap), m) for _, _, snap in rows)):
             text = json.dumps(asdict(m))
-            self.db.execute('UPDATE events SET snapshot=? WHERE seq=?', (text, rows[0][0]))
+            self.db.execute('UPDATE events SET snapshot=?,wall_ms=?,run_id=? WHERE seq=?',
+                            (text, mission_db.wall_ms(), self.run_id, rows[0][0]))
             self._written = text   # rows[0] is the newest row
         else:
             self._record('stopped', m)
@@ -307,8 +313,10 @@ class Controller:
 
     # Dispatch log: on/off are the auto mode, hold/refused only explain a decision.
     def _log(self, kind, now, data, request=None):
-        self.db.execute('INSERT INTO dispatch_log(kind,now,request,data) VALUES (?,?,?,?)',
-                        (kind, now, request, json.dumps(data)))
+        self.db.execute('INSERT INTO dispatch_log(kind,now,request,data,wall_ms,run_id) '
+                        'VALUES (?,?,?,?,?,?)',
+                        (kind, now, request, json.dumps(data), mission_db.wall_ms(),
+                         self.run_id))
 
     @property
     def auto(self):
@@ -685,6 +693,11 @@ class Controller:
         """Always allowed. An active mission is kept; the operator cancels it separately."""
         with self._transaction(now):
             self._auto_off(['operator_off'], now, operator=operator)
+
+    def d_disconnected(self, *, now):
+        """Auto mode off because the console is gone. An active mission is kept."""
+        with self._transaction(now):
+            self._auto_off(['d_disconnected'], now)
 
     def _unmet(self, ob, target, session, inputs, now, auto, delivery):
         if inputs is None:
