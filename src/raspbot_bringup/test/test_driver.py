@@ -72,8 +72,8 @@ def test_driver_timers_use_steady_clock():
         rclpy.shutdown()
 
 
-def test_servo_uses_measured_values_and_approaches_from_above(monkeypatch):
-    """B 실측(12-21): pan 122 정면, tilt 49 = 위로 20°, tilt 는 늘 위에서 내려와 맞춤."""
+def test_servo_faces_front_level_and_approaches_from_above(monkeypatch):
+    """B 실측(12-21): pan 122 정면, tilt 25 수평(사용자 12-22), tilt 는 늘 위에서 내려와 맞춤."""
     import sys
     import types
 
@@ -102,4 +102,4 @@ def test_servo_uses_measured_values_and_approaches_from_above(monkeypatch):
     finally:
         rclpy.shutdown()
     assert calls[0] == (1, 122)
-    assert calls[1:] == [(2, 59), (2, 49)]
+    assert calls[1:] == [(2, 35), (2, 25)]

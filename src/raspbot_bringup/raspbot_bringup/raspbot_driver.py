@@ -59,7 +59,7 @@ class RaspbotDriver(Node):
         self.direction = {w: d(f'direction.{w}', 1).value for w in WHEELS}
         self.use_ultrasonic = d('ultrasonic', True).value
         self.camera_pan = d('camera_pan', 122).value
-        self.camera_tilt = d('camera_tilt', 49).value
+        self.camera_tilt = d('camera_tilt', 25).value
 
         self.bot = None
         if d('mock', False).value:
