@@ -160,17 +160,12 @@ def test_a_second_emergency_stop_waits_again(make):
     assert r.state.goal.endswith('/base/2') and moves(r) == 4
 
 
-@pytest.mark.parametrize('case', ['no_estop', 'estop_after_stopped', 'aborted',
-                                  'estop_before_claim'])
+@pytest.mark.parametrize('case', ['no_estop', 'aborted', 'estop_before_claim'])
 def test_ordinary_failures_still_lock(make, case):
     r = returning(make)
     if case == 'no_estop':
         r.reply('canceled')
         r.reply('stopped')
-    elif case == 'estop_after_stopped':
-        r.reply('canceled')
-        r.reply('stopped')
-        est(r, True)
     elif case == 'aborted':
         est(r, True)
         r.reply('aborted')

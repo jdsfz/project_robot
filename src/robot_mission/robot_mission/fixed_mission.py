@@ -116,6 +116,10 @@ class Mission:
         self.reason = reason or self.reason
 
 
+# How long after A cancelled a return an emergency stop report may still explain that
+# cancel (also never longer than freshness_ns). A's reports come at 5 Hz or faster and C
+# needs 0.5 s of standstill for the stop. C provisional (C 임의, 다른 파트 미합의), C-A9 #8.
+LATE_ESTOP_NS = 1_000_000_000
 # C provisional, no request: how often the same hold reasons are recorded again.
 HOLD_REPEAT_NS = 10_000_000_000
 CLOSED = {'completed', 'unreceived', 'cancelled', 'rejected'}
@@ -125,7 +129,12 @@ RESULTS = {'success', 'aborted', 'canceled'}
 
 
 def locked(m):
-    """Recovery lock: only recover or close_on_site ends the mission."""
+    """
+    Recovery lock: only recover or close_on_site ends the mission.
+
+    One exception: Controller._late_estop turns the lock of a return that A cancelled
+    into the operator wait when the emergency stop report came just after the stop.
+    """
     return bool(m) and (m.recovering or m.phase == 'failed')
 
 
@@ -167,6 +176,9 @@ class Controller:
         self._known_ok = False  # whether _known_text matches the last commit
         self._seen_ns = 0
         self._clock_fault = False  # kept until watch or handle has locked the mission
+        # Return goal just locked on A's cancel, for _late_estop. Only in memory: after a
+        # restart of C nothing can lift that lock.
+        self._estop_due = ''
         self._frames, self._rx_ns = {}, {}  # newest frame and its arrival, by camera
         self._conflicts = {}  # newest stamp that came with two contents, by camera
         self.receive_refusal = []  # why the latest receive event was refused
@@ -242,6 +254,7 @@ class Controller:
             self.alarm = None
         except sqlite3.Error as error:
             self._known_ok = False
+            self._estop_due = ''
             self.alarm = {'reason': 'storage_failure', 'error': str(error)}
             raise
 
@@ -337,6 +350,9 @@ class Controller:
             self._conflicts.clear()
         if self._clock_fault:
             reasons.append('clock_reversed')
+        if self._clock_fault or (self._estop_due and m and inputs is not None and
+                                 dispatch.robot_fault(inputs, m.session, now, self.freshness)):
+            self._estop_due = ''  # A restarted or fell silent: the cancel stays unexplained.
         self._seen_ns = now
         if locked(m):
             reasons.append('recovery_lock')
@@ -613,6 +629,7 @@ class Controller:
     def _cancel_current(self, m, now):
         if m.phase == 'cancelled':  # The reversal has just dropped the approval.
             return 'recorded', None
+        self._estop_due = ''  # The operator ended the mission: no estop wait any more.
         command = self._cancel_goal(m, now, again=True)  # The earlier one may be lost.
         if m.phase == 'cancelling' and not command:
             return 'repeated', None
@@ -807,7 +824,7 @@ class Controller:
     # stop comes on (PR #58) and never moves again by itself, so C waits for the operator
     # instead of locking. The state names (operator_wait with point base, reasons estop
     # and estop_return) and every rule below are C provisional, not agreed with A or D.
-    def estop(self, active, *, now):
+    def estop(self, active, *, now, late_inputs=None):
         """
         Take A's report that its emergency stop is on (active True); else do nothing.
 
@@ -823,16 +840,21 @@ class Controller:
           handover goal not issued yet waits for the operator; a first goal never
           issued is dropped (cancelled, reason estop: there is no stop evidence to
           resume on, so a new approval is needed).
-        Cancelling and halting phases and locks are kept. Return the cancel, or None.
+        Cancelling and halting phases and locks are kept, except the lock of a return
+        whose cancel this report explains (_late_estop). late_inputs, the caller's inputs
+        as of this report, serve only that exception: A lost or restarted by them keeps
+        the lock even before the next watch sees it. Return the cancel, or None.
         """
         if active is not True or now <= 0:
             return None
         command = None
         with self._transaction(now) as m:
             self._watch(m, now)
+            if self._late_estop(m, now, late_inputs):
+                return None
             if (not m or m.phase in CLOSED or m.recovering or self._clock_fault
                     or now < m.last_ns):
-                return None  # A lock stays a lock; the next watch handles a reversal.
+                return None  # Any other lock stays; the next watch handles a reversal.
             handover, event = m.point == 'handover', 'estop'
             seen = m.claim_ns and m.estop_ns < m.claim_ns
             if handover and m.phase in ('sent', 'moving', 'replacing'):
@@ -855,6 +877,31 @@ class Controller:
             m.last_ns = now
             self._record(event, m)
         return command
+
+    def _late_estop(self, m, now, inputs=None):
+        """
+        Turn the lock of a cancelled return into the operator wait: (whether it did).
+
+        A's canceled and the confirmed stop can overtake its emergency stop report. The
+        return is locked at once (return_failed), and only the first report within
+        LATE_ESTOP_NS of that cancel lifts the lock, once. A cancel C asked for, any other
+        result or lock, a missing stop, a restart or loss of A, a restart of C, an operator
+        cancel, a storage failure and a clock reversal all keep it. Nothing is sent and
+        auto mode stays off; the return continues only with resume_return.
+        """
+        due, self._estop_due = self._estop_due, ''
+        if (not due or not m or now < m.last_ns
+                or (m.goal, m.phase, m.recovering, m.reason, m.point, m.result) != (
+                    due, 'failed', True, 'return_failed', 'base', 'canceled')
+                or not 0 <= now - m.result_ns <= min(LATE_ESTOP_NS, self.freshness)
+                or (inputs is not None and dispatch.robot_fault(
+                    inputs, m.session, now, self.freshness))):
+            return False
+        m.estop_ns = m.last_ns = now
+        m.recovering = False
+        m.wait_operator(now, 'estop_return')
+        self._record('estop_late', m)
+        return True
 
     @staticmethod
     def _estop_cancel(m):
@@ -1168,6 +1215,8 @@ class Controller:
                     m.wait_operator(now, 'estop_return')  # C-A9 #8: resume_return
                 else:
                     m.phase, m.recovering, m.reason = 'failed', True, 'return_failed'
+                    if m.result == 'canceled' and not m.cancel_sent:
+                        self._estop_due = m.goal  # its report may be late: _late_estop
             elif m.point == 'handover':
                 m.phase, m.since_ns = 'receipt', now
             else:

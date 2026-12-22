@@ -71,6 +71,35 @@ def test_tick_separates_no_receipt_stale_and_ros_age_only():
     assert d.classify(2100 * MS, 0, LIMIT)[0] == oi.OK            # ROS clock unknown
 
 
+def test_slow_receipt_is_separate_from_no_receipt():
+    """별도 수신 한도가 있으면 느린 시뮬(벽시계 1.11 s, ROS 0.2 s)을 무수신과 구분한다."""
+    ros, wall = 5 * 10**9, 2000 * MS
+    d = oi.ObsIntervalDiag(receipt_limit_ns=wall)
+    d.on_frame(0, ros, 1, 1, LIMIT)
+    cases = [(999, 200, oi.OK), (1110, 200, oi.SLOW_RECEIPT), (1999, 999, oi.SLOW_RECEIPT),
+             (2000, 200, oi.NO_RECEIPT), (1110, 1000, oi.NO_RECEIPT),
+             (1110, -1, oi.NO_RECEIPT)]
+    for age, age_ros, cause in cases:
+        assert d.classify(age * MS, ros + age_ros * MS, LIMIT)[0] == cause, (age, age_ros)
+    assert d.classify(1110 * MS, 0, LIMIT)[0] == oi.NO_RECEIPT    # ROS clock unknown
+    event = d.on_tick(1110 * MS, ros + 200 * MS, LIMIT)
+    assert event is None                                          # the first class is no change
+    event = d.on_tick(2000 * MS, ros + 300 * MS, LIMIT)
+    assert (event['from'], event['to']) == (oi.SLOW_RECEIPT, oi.NO_RECEIPT)
+    assert event['limit_ms'] == 1000.0 and event['receipt_limit_ms'] == 2000.0
+    d.on_frame(2100 * MS, ros + 400 * MS, 1, 1, LIMIT)
+    d.on_frame(3300 * MS, ros + 600 * MS, 1, 1, LIMIT)
+    s = d.summary()
+    assert s['gaps_over_limit'] == 2 and s['gaps_over_receipt_limit'] == 1
+
+
+def test_without_a_receipt_limit_the_classes_are_unchanged():
+    d = oi.ObsIntervalDiag()
+    d.on_frame(0, 10**9, 1, 1, LIMIT)
+    assert d.classify(1110 * MS, 10**9 + 200 * MS, LIMIT)[0] == oi.NO_RECEIPT
+    assert d.receipt_limit(LIMIT) == LIMIT
+
+
 def test_tick_events_only_on_change_and_longest_run():
     d = oi.ObsIntervalDiag()
     d.on_frame(0, 1, 1, 1, LIMIT)

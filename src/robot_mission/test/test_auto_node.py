@@ -6,6 +6,7 @@ Simulation only. The limits are short test values, not agreed with any part (OPE
 
 from contextlib import contextmanager
 import json
+import random
 import signal
 import socket
 import sqlite3
@@ -16,7 +17,9 @@ import time
 import pytest
 from test_d_link import DClient, DEMO_CLOCK
 
-DOMAIN = 101
+# Leased by one run at a time. None of these is a fixed domain of another test, tool or
+# recorded run here (5 and 12 are); test/C/mission_smoke.py takes its own from 20 to 101.
+DOMAINS = tuple(d for d in range(3, 20) if d not in (5, 12))
 REDISPATCH_SEC, COOLDOWN_SEC = 600, 2
 # The clock comes from fake B, so that A can be killed and started again.
 _FAKE_B = """
@@ -72,6 +75,36 @@ rclpy.spin(node)
 NOBODY = {'tracks': [], 'confirmed': 2, 'valid': True, 'status': 1}
 
 
+def _domain_in_use(domain):
+    """Whether some DDS participant of this machine holds the domain's first own port."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        try:
+            probe.bind(('', 7400 + 250 * domain + 10))
+        except OSError:
+            return True
+    return False
+
+
+def lease_domain():
+    """
+    Return (domain, lease): a ROS domain no other run has until lease is closed.
+
+    The lease is an abstract unix socket: machine-wide like the domain itself, whatever
+    TMPDIR a session uses, and released by the kernel even if this process is killed.
+    """
+    for domain in random.sample(DOMAINS, len(DOMAINS)):
+        lease = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        try:
+            lease.bind(f'\0project_robot_test_domain_{domain}')
+        except OSError:
+            lease.close()
+            continue
+        if not _domain_in_use(domain):
+            return domain, lease
+        lease.close()
+    raise RuntimeError(f'no free ROS domain in {DOMAINS}')
+
+
 class Stack:
     """Fake B and mock A running; nodes are started one at a time with node()."""
 
@@ -82,13 +115,14 @@ class Stack:
         from rclpy.executors import SingleThreadedExecutor
         from std_msgs.msg import String
         from std_srvs.srv import Trigger
-        self.env = dict(os.environ, ROS_DOMAIN_ID=str(DOMAIN),
+        self.domain, self.lease = lease_domain()
+        self.env = dict(os.environ, ROS_DOMAIN_ID=str(self.domain),
                         ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST', PYTHONUNBUFFERED='1')
         self.tmp, self.count, self.procs, self.moves = tmp_path, 0, [], []
         self.log = open(tmp_path / 'stack.log', 'w')
         self.String, self.Trigger, self.rclpy = String, Trigger, rclpy
         self.ctx = Context()
-        rclpy.init(context=self.ctx, domain_id=DOMAIN)
+        rclpy.init(context=self.ctx, domain_id=self.domain)
         self.probe = rclpy.create_node('auto_probe', context=self.ctx)
         self.executor = SingleThreadedExecutor(context=self.ctx)
         self.executor.add_node(self.probe)
@@ -191,6 +225,7 @@ class Stack:
         self.probe.destroy_node()
         self.rclpy.try_shutdown(context=self.ctx)
         self.log.close()
+        self.lease.close()
 
 
 @pytest.fixture(scope='module')

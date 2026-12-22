@@ -39,6 +39,9 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
   same target key, or to anyone, for that long after a mission ended (OPEN-08).
 - sim_min_battery (team decision pending, OPEN-08), sim_frame_timeout_ns (B's
   observation timeout, not agreed with B, C-B1 #4), sim_loaded (no load sensor).
+- sim_frame_receipt_timeout_ns (unset by default, env=gazebo only, at most 2 s): wall
+  limit of the B receipt while the frame is younger than sim_frame_timeout_ns on the ROS
+  clock. Only the Gazebo demo file sets it; not agreed with B (C-B1 #4).
 - Subscription QoS: RobotStatus depth 10, /odom sensor_data (C-A1 #14).
 - A clock jump back of more than 1 s is treated as a reset (C-A1 #13); a late
   accepted goal is canceled again every 1 s (C-A1 #12); a refused cancel is only
@@ -81,7 +84,8 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from robot_mission import a_link, d_link, dock_evidence, obs_interval
-from robot_mission.mission_bridge import MissionBridge, one_line, SimConfig
+from robot_mission.mission_bridge import (
+    MissionBridge, one_line, receipt_timeout_problem, SimConfig)
 from robot_mission.observation_reader import OBSERVATION_QOS
 from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
@@ -166,6 +170,9 @@ class MissionNode(Node):
             if (isinstance(value, bool) or not isinstance(value, (int, float))
                     or not math.isfinite(value) or value < 0):
                 type_problems.append(f'sim_{name} must be a number >= 0, got {value!r}')
+        problem = receipt_timeout_problem(env, config)
+        if problem:
+            type_problems.append(problem)
         a = {
             # Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07).
             'nav_action': declare('nav_action', '/navigate_to_pose'),
@@ -257,7 +264,8 @@ class MissionNode(Node):
                 robot_moving=self.robot_moving, auto_allowed=self._auto_allowed,
                 dock=self.dock_state)
         # 진단 전용 (obs_interval): 판정·한도·명령에 쓰지 않는다.
-        self.obs_diag = obs_interval.ObsIntervalDiag()
+        self.obs_diag = obs_interval.ObsIntervalDiag(
+            receipt_limit_ns=config.frame_receipt_timeout_ns)
         self._obs_diag_summary_mono = time.monotonic_ns()
         self._obs_diag_event_mono = None
         self._obs_diag_suppressed = 0
@@ -755,6 +763,8 @@ class MissionNode(Node):
         mono = time.monotonic_ns() if mono is None else mono
         return {'summary': self.obs_diag.summary(mono),
                 'limit_ms': obs_interval.to_ms(self._obs_diag_limit()),
+                'receipt_limit_ms': obs_interval.to_ms(
+                    self.obs_diag.receipt_limit(self._obs_diag_limit())),
                 'recent_events': self.obs_diag.recent_events(10),
                 'note': 'C diagnostic only; not used by any decision (C provisional)'}
 
