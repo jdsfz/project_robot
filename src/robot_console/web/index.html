@@ -152,6 +152,8 @@
     .stage #pane-map.big .filters .info { display:none; }
     .stage #pane-map.big .map-infos { display:flex; position:absolute; right:12px; bottom:6px; gap:6px; }
     .stage #pane-map.big .map-infos .info { display:flex; align-items:center; gap:5px; padding:3px 8px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:11.5px; color:var(--sub); white-space:nowrap; }
+    /* CCTV 수가 붙어 요약이 길면 프레임 줄과 겹치므로 한 줄 위에 둔다. CCTV가 꺼져 있으면 전과 같은 자리 (작업 26) */
+    .stage #pane-map.big .map-infos.wide { bottom:32px; max-width:calc(100% - 24px); flex-wrap:wrap; justify-content:flex-end; }
     .stage #pane-map.big .frame { top:auto; bottom:6px; left:12px; right:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   }
   .stage #pane-map { background:linear-gradient(180deg,#f7f7f5,#eeeeea); }
@@ -174,6 +176,8 @@
   .filters button, .filters span, .layer button, .layer span { display:flex; align-items:center; gap:5px; padding:5px 10px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); color:var(--ink); }
   .filters button.on, .layer button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
   .filters .info { background:#fff; color:var(--sub); }
+  /* 단절인 영상원의 수 옆 표시 (작업 26 R4) */
+  .info em { font-style:normal; font-weight:700; }
   .layer { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
   .frame { position:absolute; left:12px; top:52px; font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
   .frame b { color:var(--ink); }
@@ -724,7 +728,8 @@ function renderLeft(s) {
   } else {
     $('att-seg').innerHTML = '';
     const ob = s.shared.observations;
-    $('left-desc').innerHTML = '인식 결과 (공통 입력) ' + inputPill(ob) + ' · 배정 로봇은 임무 서버 값이 없어 표시하지 않습니다.';
+    // 설명 줄에는 상태 알약을 두지 않는다: 한 영상원 상태만 보이면 다른 쪽이 끊겨도 정상으로 읽힌다. 상태는 묶음 머리글마다 있다 (작업 26 R5)
+    $('left-desc').textContent = '인식 결과 (공통 입력) · 수신 상태는 아래 영상원 묶음마다 보입니다. 배정 로봇은 임무 서버 값이 없어 표시하지 않습니다.';
     // 두 영상원의 대상은 합치거나 같은 사람으로 묶지 않는다: track_id는 영상원·세션 안에서만 유효하다 (작업 25 R6)
     $('left-list').innerHTML = obsGroupHtml('탑재 카메라 쪽', ob, false) +
       obsGroupHtml('CCTV 쪽', s.shared.cctv_observations, true);
@@ -1353,6 +1358,22 @@ function closeStopHtml(v) {
   if (c === false) return '<b class="bad-t">운영자 확인만으로 닫음 (임무 서버 정지 확인 없음)</b>';
   return esc(typeof c === 'string' ? c : JSON.stringify(c));
 }
+// 지도 위 줄의 미착용(확정) 수 (작업 26 R3): 위치가 유효한 대상 중 확정 미착용만 센다. 프레임이 달라 그리지 않은 대상도 센다.
+// 탑재 카메라 쪽과 CCTV 쪽에 같은 규칙을 쓴다. 받은 적 없으면 null (0으로 쓰지 않는다)
+function notWornCount(ob) {
+  if (!ob || ob.status === 'never') return null;
+  return ob.value.observations.filter((o) => o.position_valid && o.helmet_confirmed === 'NOT_WORN').length;
+}
+// 지도 위 줄의 수 하나 (작업 26 R4): 수신 전이면 「수신 전」, 정상은 수만, 단절이면 마지막 값을 흐리게 한다
+function obsCountHtml(ob, n) {
+  if (!ob || ob.status === 'never') return '<b>수신 전</b>';
+  return ob.status === 'stale' ? `<b class="old">${n}</b>` : `<b>${n}</b>`;
+}
+// 단절인 영상원의 수 옆에 붙이는 표시: 수는 마지막으로 받은 값이다
+function obsLostMark(ob) {
+  if (!ob || ob.status !== 'stale') return '';
+  return ` <em class="bad-t" title="마지막으로 받은 값 (${hms(ob.last_received)})">단절</em>`;
+}
 function renderMap(s) {
   const iso = ui.mapView === 'iso';
   document.querySelectorAll('#layer button').forEach((b) => b.classList.toggle('on', b.dataset.view === ui.mapView));
@@ -1369,6 +1390,7 @@ function renderMap(s) {
   const allObs = ob.status === 'never' ? [] : ob.value.observations.filter((o) => o.position_valid);
   // 프레임이 다른 대상은 같은 좌표처럼 겹쳐 그리지 않는다.
   const obsFrame = ob.status === 'never' ? null : ob.value.frame_id;
+  const obStale = ob.status === 'stale';
   // CCTV 인식 대상 (작업 25 R7): 탑재 카메라 대상과 합치지 않고 따로 그린다. 프레임이 지도와 다르면 그리지 않는다
   const cc = s.shared.cctv_observations;
   const ccOn = !!cc && cc.enabled !== false;
@@ -1388,16 +1410,19 @@ function renderMap(s) {
   const goal = goalShow ? goalRaw : null;
   const hiddenGoal = goalRaw && !goalShow;
 
-  const notWorn = allObs.filter((o) => o.helmet_confirmed === 'NOT_WORN').length;
+  const notWorn = notWornCount(ob);
   const lostRobots = s.robot_order.filter((rid) => robotLost(s, rid)).length;
   const layers = [['all', '전체', null], ['robots', '로봇', robots.length], ['targets', '대상', obs.length]];
   const infoSpans = `<span class="info">⨯ 단절 로봇 <b>${lostRobots}</b></span>` +
-    `<span class="info">▲ 미착용(확정) <b>${ob.status === 'never' ? '수신 전' : notWorn}</b></span>` +
-    (ccOn ? `<span class="info" title="◆ 모양은 CCTV 인식 대상입니다. 탑재 카메라 쪽 대상은 ▲ ●로 그립니다. 두 영상원의 번호는 서로 다른 번호입니다.">◆ CCTV 인식 대상 <b>${ccRecv ? ccObs.length : '수신 전'}</b></span>` : '');
+    `<span class="info">▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}${obsLostMark(ob)}</span>` +
+    // CCTV 쪽 미착용 수는 탑재 카메라 쪽 수와 더하지 않고 따로 보인다: 두 영상원이 같은 사람을 볼 수 있다 (작업 26 R3)
+    (ccOn ? `<span class="info" title="◆ 모양은 CCTV 인식 대상입니다. 탑재 카메라 쪽 대상은 ▲ ●로 그립니다. 두 영상원의 번호는 서로 다른 번호입니다. 미착용(확정) 수는 탑재 카메라 쪽 수와 따로 셉니다.">◆ CCTV 인식 대상 ${obsCountHtml(cc, ccObs.length)}` +
+      (ccRecv ? ` · 미착용(확정) ${obsCountHtml(cc, notWornCount(cc))}${obsLostMark(cc)}` : '') + '</span>' : '');
   $('filters').innerHTML = layers.map(([k, l, n]) => `<button data-layer="${k}" class="${ui.mapLayer === k ? 'on' : ''}">${l}${n == null ? '' : ' <b>' + n + '</b>'}</button>`).join('') +
     infoSpans;
   // 좁은 화면의 큰 지도에서는 같은 요약을 지도 아래 오른쪽에 보인다 (CSS가 둘 중 하나만 보이게 함)
   $('map-infos').innerHTML = infoSpans;
+  $('map-infos').classList.toggle('wide', ccOn);
   $('frame').innerHTML = (mm ? `<b>지도 기준</b> ${mm.width}×${mm.height} · ${mm.resolution} m/칸${mm.publishers === 0 ? ' · <span class="bad-t">지도 발행자 없음(마지막 지도)</span>' : ''} · `
     : mapBad ? `<span class="bad-t">지도 ${esc(mapBad.seq)}번을 그리지 못함: ${esc(mapBad.error)}</span> · <b>odom 기준 — 지도 아님</b> · `
       : '<b>odom 기준 — 지도 아님</b> · ') +
@@ -1472,7 +1497,9 @@ function renderMap(s) {
       (sub ? `<tspan fill="#8a8f96" font-weight="400" font-size="11.5"> ${esc(sub)}</tspan>` : '') + `</text></g>`;
   };
 
-  if (ui.mapLayer !== 'robots') {
+  if (ui.mapLayer !== 'robots' && obs.length) {
+    // 탑재 카메라 대상: 관측이 단절이면 CCTV 쪽과 같은 방식으로 흐리게 하고 꼬리표를 점선으로 (작업 26 R4)
+    const marks = [];
     for (const o of obs) {
       const [x, y] = o.position;
       const [px, py] = P(x, y);
@@ -1482,9 +1509,10 @@ function renderMap(s) {
         : st === 'WORN' ? `<circle cx="${px}" cy="${py - 8}" r="8" fill="${color}"/>`
           : `<circle cx="${px}" cy="${py - 8}" r="7" fill="#fff" stroke="${color}" stroke-width="2"/>`;
       const label = HELMET_TEXT[st] || '알 수 없음';
-      out.push(`<ellipse cx="${px}" cy="${py}" rx="9" ry="${iso ? 5 : 9}" fill="rgba(0,0,0,.10)"/>` + shape +
-        tag(x, y, 0.25, String(o.track_id), color, label, `확정 · ${o.track_state === 'TRACKED' ? '추적' : o.track_state}`, false));
+      marks.push(`<ellipse cx="${px}" cy="${py}" rx="9" ry="${iso ? 5 : 9}" fill="rgba(0,0,0,.10)"/>` + shape +
+        tag(x, y, 0.25, String(o.track_id), color, label, `확정 · ${o.track_state === 'TRACKED' ? '추적' : o.track_state}`, obStale));
     }
+    out.push(`<g class="onboard-obs"${obStale ? ' opacity=".4"' : ''}>${marks.join('')}</g>`);
   }
   if (ui.mapLayer !== 'robots' && ccObs.length) {
     // CCTV 대상: 마름모 (탑재 카메라 대상은 ▲ ●). 단절이면 흐리게 하고 꼬리표를 점선으로
