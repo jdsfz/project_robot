@@ -177,5 +177,6 @@ def test_page_has_stats_view_without_verdict_words():
     from pathlib import Path
     page = (Path(__file__).resolve().parents[1] / 'web' / 'index.html').read_text('utf-8')
     assert 'data-hist-view="stats"' in page and "'/api/history/stats'" in page
-    assert '합격' not in page and '불합격' not in page
+    # 「목표·합격선 미정」 안내는 있어도 되지만 합격·불합격 판정 문구는 없다 (작업 24: 안내 문구를 접지 않고 보임)
+    assert '합격' not in page.replace('합격선', '') and '불합격' not in page
     assert 'api/history/stats' not in page[page.index('async function poll'):].split('\n}\n', 1)[0]

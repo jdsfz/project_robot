@@ -253,7 +253,7 @@ def test_page_labels_pc_time_and_has_date_inputs():
     page = (Path(__file__).resolve().parents[1] / 'web' / 'index.html').read_text('utf-8')
     for needle in ('PC 시각', 'ROS 시각', '시각 없음', 'hist-from', 'since_ms', '실행별'):
         assert needle in page
-    assert '합격' not in page
+    assert '합격' not in page.replace('합격선', '')   # 「합격선 미정」 안내만 허용 (작업 24)
 
 
 def test_off_reason_is_shown_without_seeing_it_turn_off():
