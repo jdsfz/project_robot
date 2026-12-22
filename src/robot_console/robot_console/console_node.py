@@ -54,9 +54,9 @@ from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
     raw_value)
 from robot_console.console_state import (
-    apply_link_event, AutoOffWatch, build_state, check_request_target, ESTOP_REFUSED_KINDS,
-    FLEET_KINDS, InputMonitor, KIND_HINTS, KIND_LABELS, NO_A_KINDS, odom_value, parse_robots,
-    REASON_LABELS, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
+    all_reason_labels, apply_link_event, AutoOffWatch, build_state, check_request_target,
+    ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor, KIND_HINTS, KIND_LABELS, NO_A_KINDS,
+    odom_value, parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
 from robot_console.estop import EstopController, REPEAT_SEC
 from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
 from robot_console.mission_link import MockMissionLink
@@ -516,7 +516,7 @@ class ConsoleNode(Node):
                 # 아래는 작업 09에서 추가한 키 (기존 키는 그대로, R16)
                 mission_link=self.link.view(),
                 # 작업 14: 사유 코드 문구 표(화면이 같은 표를 쓴다)와 비상 정지 중 C가 거부하는 종류. 키 추가만
-                reason_labels=dict(REASON_LABELS),
+                reason_labels=all_reason_labels(),
                 estop_refused_kinds=list(ESTOP_REFUSED_KINDS),
                 auto_off_unrequested=self.auto_watch.event)
             # 승인 대기 항목 원본. None이면 C 제공 안 됨 (R7). build_state 인자와 이름이 같아 따로 넣는다.
