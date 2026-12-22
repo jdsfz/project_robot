@@ -34,6 +34,7 @@ setup(
             'estop_key = raspbot_bringup.estop_key:main',
             'sim_truth_localizer = raspbot_bringup.sim_truth_localizer:main',
             'sim_helmet = raspbot_bringup.sim_helmet:main',
+            'stop_test = raspbot_bringup.stop_test:main',
         ],
     },
 )
