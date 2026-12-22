@@ -80,6 +80,7 @@
   .hist-bar input { flex:1; min-width:0; padding:4px 7px; border:1px solid var(--line); border-radius:7px; font-size:12px; }
   .hist-bar b { word-break:break-all; font-size:12px; }
   .hist-bar button { flex:none; white-space:nowrap; padding:4px 9px; border:1px solid var(--line); border-radius:7px; font-size:12px; background:#fff; color:var(--ink); }
+  .hist-bar button.on { background:#f1f2f4; font-weight:600; }
   .hist-scroll { overflow-x:auto; overflow-y:hidden; flex:none; }
   table.hist-t { border-collapse:collapse; font-size:11.5px; width:100%; }
   table.hist-t th, table.hist-t td { padding:3px 6px; border-bottom:1px solid #f0f1f3; text-align:left; vertical-align:top; white-space:nowrap; }
@@ -682,7 +683,7 @@ function renderLeft(s) {
 }
 
 // ---- 임무 이력 (작업 18, D-13): 임무 서버 DB 읽기 전용. 상태 폴링에 싣지 않고 열 때·새로고침 때만 읽는다 ----
-ui.hist = {list: null, detail: null, mid: null, q: '', loading: false, dirty: true, error: '', read: false};
+ui.hist = {list: null, detail: null, mid: null, q: '', loading: false, dirty: true, error: '', read: false, view: 'list', stats: null};
 const fv = (v) => (v === null || v === undefined || v === '') ? '—' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
 const nsText = (ns) => (typeof ns === 'number' && ns > 0) ? (ns / 1e9).toFixed(3) + ' s' : '—';
 const nsCell = (ns) => `<span title="${esc(fv(ns))} ns">${esc(nsText(ns))}</span>`;
@@ -768,12 +769,59 @@ function histDetailHtml(d) {
     (reqs || (d.requests_status.ok ? '<tr><td colspan="6" class="off-t">관련 요청 없음</td></tr>' : '')) + '</table></div>';
   return html;
 }
+// 통계 보기 (작업 20, D-14): 같은 DB를 /api/history/stats 로 한 번 읽는다. 열 때·새로고침 때만.
+const RESULT_LABEL = {completed: '완료', unreceived: '미수령', cancelled: '취소', rejected: '거부'};
+async function histLoadStats() {
+  ui.hist.read = true;
+  const d = await histRead('/api/history/stats');
+  if (d) ui.hist.stats = d;
+  ui.hist.dirty = true; renderHistory();
+}
+function countRows(table, labels) {
+  const rows = Object.entries(table).sort((a, b) => b[1] - a[1]).map(([k, n]) =>
+    `<tr><td class="mono">${esc(k)}${labels && labels[k] ? ' ' + esc(labels[k]) : ''}</td><td class="mono">${n}</td></tr>`).join('');
+  return rows || '<tr><td colspan="2" class="off-t">없음</td></tr>';
+}
+function statsOneHtml(d) {
+  if (d.status !== 'ok') return histHead(d) + `<div class="nd"><div class="why bad-t">${esc(d.message)}</div></div>`;
+  let html = histHead(d) + partNote(d.events);
+  if (d.events && d.events.ok === false) return html;
+  if (d.unreadable_rows) html += `<div class="why bad-t">읽을 수 없음: 임무 번호를 알 수 없는 기록 ${d.unreadable_rows}줄 (세지 않음)</div>`;
+  const rate = d.success_rate === null ? '계산 안 함 (끝난 임무 없음)'
+    : `<b>${(d.success_rate * 100).toFixed(1)} %</b> (완료 ${d.completed} / 끝난 ${d.ended})`;
+  html += `<div class="why">${esc(d.grouping_note)}</div>` +
+    `<div class="nd"><div class="who"><b>전체 ${d.total}건</b> · 끝남 ${d.ended} · 진행 중 ${d.open} · 잠김 ${d.locked}</div>` +
+    `<div class="why">성공률 ${rate}</div><div class="why">미수령은 성공에 넣지 않고 따로 셈: ${d.unreceived}건</div></div>` +
+    `<div class="why">${esc(d.rate_note)}</div>` +
+    '<div class="sec">끝난 임무 결과</div><table class="hist-t"><tr><th>단계</th><th>건수</th></tr>' + countRows(d.results, RESULT_LABEL) + '</table>' +
+    '<div class="sec">완료가 아닌 임무의 마지막 사유 (사유가 없으면 단계)</div><table class="hist-t"><tr><th>사유</th><th>건수</th></tr>' + countRows(d.final_reasons) + '</table>';
+  const seen = Object.entries(d.seen_reasons).sort((a, b) => b[1].missions - a[1].missions).map(([k, v]) =>
+    `<tr><td class="mono">${esc(k)}</td><td class="mono">${v.missions}</td><td class="mono">${v.completed}</td></tr>`).join('');
+  html += '<div class="sec">임무 중 한 번이라도 나온 사유</div><table class="hist-t"><tr><th>사유</th><th>임무 수</th><th>그중 완료</th></tr>' +
+    (seen || '<tr><td colspan="3" class="off-t">없음</td></tr>') + '</table>';
+  return html;
+}
+function statsHtml(d) {
+  if (d.status !== 'ok') return `<div class="nd"><div class="why bad-t">${esc(d.message)}</div></div>`;
+  return d.databases.map((x, i) => `<div class="sec">DB ${i + 1} / ${d.databases.length}</div>` + statsOneHtml(x)).join('');
+}
 function renderHistory() {
   if (ui.leftTab !== 'missions') return;
   ui.hist.dirty = false;
   const h = ui.hist;
   const d = h.mid ? h.detail : h.list;
-  let html = histHead(d);
+  const views = '<div class="hist-bar"><button data-hist-view="list" class="' + (h.view === 'list' ? 'on' : '') + '">목록</button>' +
+    '<button data-hist-view="stats" class="' + (h.view === 'stats' ? 'on' : '') + '">통계</button></div>';
+  if (h.view === 'stats' && !h.mid) {
+    let html = views + '<div class="hist-bar"><button data-hist="refresh">새로고침</button></div>';
+    if (h.loading) html += '<div class="why">읽는 중…</div>';
+    if (h.error) html += `<div class="why bad-t">${h.error}</div>`;
+    if (h.stats) html += statsHtml(h.stats);
+    else if (!h.loading && !h.error) html += '<div class="empty">새로고침을 누르면 읽습니다.</div>';
+    $('left-list').innerHTML = html;
+    return;
+  }
+  let html = (h.mid ? '' : views) + histHead(d);
   if (!h.mid) {
     html += `<div class="hist-bar"><input id="hist-q" type="search" placeholder="임무 ID 일부" value="${esc(h.q)}" aria-label="임무 ID 검색">` +
       '<button data-hist="search">검색</button><button data-hist="refresh">새로고침</button></div>';
@@ -1700,19 +1748,28 @@ document.addEventListener('click', (e) => {
   if (ask) { openDialog(ask.dataset.ask, ask.dataset.robot, ask.dataset.mission, ask.dataset.hold); return; }
   const sel = e.target.closest('[data-select]');
   if (sel) { selectRobot(sel.dataset.select); return; }
+  const hv = e.target.closest('[data-hist-view]');
+  if (hv) {
+    ui.hist.view = hv.dataset.histView; ui.hist.dirty = true;
+    if (ui.hist.view === 'stats' && !ui.hist.stats) histLoadStats();
+    else if (ui.hist.view === 'list' && !ui.hist.list) histLoadList();
+    else renderHistory();
+    return;
+  }
   const hist = e.target.closest('[data-hist], [data-hist-mid]');
   if (hist) {
     if (hist.dataset.histMid) histOpen(hist.dataset.histMid);
     else if (hist.dataset.hist === 'back') { ui.hist.mid = null; ui.hist.dirty = true; renderHistory(); }
     else if (hist.dataset.hist === 'search') { ui.hist.q = $('hist-q').value; histLoadList(); }
     else if (ui.hist.mid) histOpen(ui.hist.mid);
+    else if (ui.hist.view === 'stats') histLoadStats();
     else histLoadList();
     return;
   }
   const tab = e.target.closest('[data-tab]');
   if (tab) {
     ui.leftTab = tab.dataset.tab;
-    if (ui.leftTab === 'missions') { ui.hist.dirty = true; if (!ui.hist.read) histLoadList(); }
+    if (ui.leftTab === 'missions') { ui.hist.dirty = true; if (!ui.hist.read) (ui.hist.view === 'stats' ? histLoadStats() : histLoadList()); }
     if (ui.s) render(ui.s);
     return;
   }

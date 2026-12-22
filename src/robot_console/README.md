@@ -107,6 +107,15 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 
 설정 `mission_db_path`(기본 빈 값 = 꺼짐)에 임무 서버의 SQLite 파일 경로를 주면, 왼쪽 「임무 이력」 탭이 임무 목록·전이·관련 요청을 보입니다. **읽기 전용**(`file:…?mode=ro`)이고 조회마다 열었다 바로 닫으며 트랜잭션을 남기지 않습니다. 임무 서버는 WAL이 아니라 읽는 동안 쓰기가 기다리므로, 0.2 s 안에 못 열면 「임무 서버가 쓰는 중」으로 알리고 포기합니다. 임무 서버 DB 스키마는 아직 문서가 없어 현재 코드(`events`·`d_requests`·`d_replies`) 기준으로 읽고, 표·열이 달라지면 그 부분만 「읽을 수 없음」으로 둡니다. 시각은 임무 서버가 남긴 ns 값 그대로(시뮬 시간일 수 있어 벽시계로 바꾸지 않음)입니다. 임무 서버 `db_path`가 `:memory:`(기본)이면 읽을 수 없습니다.
 
+### 통계 (작업 20, D-14)
+
+「임무 이력」 탭의 「통계」 보기가 같은 DB를 읽어 셉니다(열 때·새로고침 때만, 읽기 전용 규칙은 위와 같음). `mission_db_path`와 `mission_db_paths`(선택, 목록)의 DB마다 따로 셉니다. 임무마다 **마지막 상태**로 분류합니다.
+
+- 끝남: 단계가 `completed`·`unreceived`·`cancelled`·`rejected`. 그 밖은 **잠김**(복구 잠금: `recovering` 또는 단계 `failed`. 임무 서버 코드에서 `failed`는 끝난 단계가 아니라 복구 잠금) 또는 **진행 중**.
+- 성공률 = `completed` ÷ 끝난 임무. 진행 중·잠김은 분모에서 빼고, 끝난 임무가 없으면 「계산 안 함」입니다. 미수령(`unreceived`)은 임무 서버에 성공 정의가 없어 성공에 넣지 않고 따로 셉니다. 목표 성공률·합격선은 합의 전이라 판정하지 않습니다.
+- 실패 원인: 완료가 아닌 임무의 마지막 `reason`(비면 단계), 그리고 임무 중 한 번이라도 나온 `reason`(그 임무 수와 그중 완료 수)을 따로 셉니다. 모르는 값은 받은 글자 그대로입니다.
+- 실행·환경(모의·시뮬레이터·실물) 구분: 임무 서버 DB에 그런 열이 없어 DB 하나를 한 묶음으로 세고, 파일 이름·경로·시각으로 환경을 추정하지 않습니다.
+
 ## HTTP API
 
 | 메서드 | 경로 | 설명 |
@@ -115,6 +124,7 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 | GET | `/api/state` | 상태 (JSON, 아래 형태) |
 | GET | `/api/map.png?seq=N` | 지도 그림(PNG, `X-Map-Seq`). 지도가 없거나 그릴 수 없으면 404, `seq`가 지금 번호와 다르면 404 + `X-Map-Seq`, `seq`가 숫자가 아니면 400 |
 | GET | `/api/cctv.jpg[?after=N]` | CCTV 마지막 영상. `/api/camera.jpg`와 같은 규칙·응답 코드(`robot` 인자 없음): `after` 없이 부르면 마지막 프레임(없으면 404), `after=N`이면 번호가 다른 새 프레임을 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`, 없으면 204. `after`가 올바른 정수가 아니면 400, 변환 실패는 404 + `X-Frame-Seq`. `cctv_topic`이 빈 값(꺼짐)이면 404 |
+| GET | `/api/history/stats` | 임무 통계(작업 20). `mission_db_path`·`mission_db_paths`의 DB마다 `databases[]`에 따로(`total`·`ended`·`open`·`locked`·`results`·`success_rate`(없으면 null)·`final_reasons`·`seen_reasons`·`missions`). DB가 하나도 설정되지 않았으면 200 + `status: disabled`. 각 DB의 상태 문구 규칙은 이력과 같음 |
 | GET | `/api/history/missions?q=&limit=` | 임무 이력 목록(작업 18). `q`는 임무 ID 부분 검색(대소문자 무시), `limit` 1~500(기본 50), 아니면 400. 설정 `mission_db_path`가 빈 값·`:memory:`·파일 없음·잠김이면 **200** + `status`(`disabled`·`memory`·`no_file`·`locked`·`error`)와 `message`. 화면이 열 때·새로고침 때만 부르며 `/api/state`에는 싣지 않음 |
 | GET | `/api/history/mission?mid=` | 임무 하나의 시간순 전이(`transitions`)와 관련 요청(`requests`). `mid`가 없거나 128자 초과면 400, DB는 읽혔는데 그 임무가 없으면 404. 표·열을 못 읽으면 그 부분만 `*_status.ok=false` |
 | GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
