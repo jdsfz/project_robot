@@ -525,9 +525,18 @@ function batteryText(b) {
 function chargingText(b) { return b.charging ? '충전 중 (로봇)' : '충전 아님 (로봇)'; }
 
 // 입력 상태 알약: 글자와 기호를 함께 쓴다 (P5).
+// 중계로 받는 입력(작업 23): 중계 연결이 끊긴 탓인지(「중계 끊김」), 중계는 살아 있는데 값이 안 오는 탓인지(덧붙이는 말 없음)
+// 구분한다. 한 번도 연결되지 않았으면 「중계 연결 중」.
+function relayWhy(inp) {
+  if (!inp.via_relay || !inp.relay_down) return '';
+  const st = ui.s && ui.s.input_link ? ui.s.input_link.status : '';
+  if (st === 'connecting') return ' · 중계 연결 중';
+  // 연결은 열려 있는데 중계에서 아무것도 안 옴: 중계 멈춤인지 입력이 모두 조용한 것인지는 모른다 (원인을 단정하지 않음)
+  return st === 'silent' ? ' · 중계에서 값 없음' : ' · 중계 끊김';
+}
 function inputPill(inp) {
-  if (inp.status === 'never') return '<span class="pill p-off">— 수신 전</span>';
-  if (inp.status === 'stale') return `<span class="pill p-bad">⨯ 단절 ${secs(inp.age_s)}</span>`;
+  if (inp.status === 'never') return `<span class="pill p-off">— 수신 전${relayWhy(inp)}</span>`;
+  if (inp.status === 'stale') return `<span class="pill p-bad">⨯ 단절 ${secs(inp.age_s)}${relayWhy(inp)}</span>`;
   return `<span class="pill p-ok">● ${secs(inp.age_s)}</span>`;
 }
 // 단절이면 마지막 값을 흐리게 보이고 그 값의 시각을 붙인다.
@@ -634,11 +643,21 @@ function attentionCard(s, it) {
     const who = it.robot_id == null ? '<span class="rb all">공통</span>' : badge(s, it.robot_id);
     return `<div class="nd${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">⨯ 단절</span><b>${who} 입력 끊김</b>` +
       `<span class="due bad-t mono">${ago}</span></div><h3>${esc(names.join(' · '))} 수신 없음</h3>` +
-      `<div class="why">마지막 ${hms(it.since)} · 마지막 값은 흐리게 남깁니다.</div></div>`;
+      `<div class="why">마지막 ${hms(it.since)} · 마지막 값은 흐리게 남깁니다.${relayAttentionNote(s, it)}</div></div>`;
   }
   return `<div class="nd"><div class="who"><span class="pill p-off">? ${esc(it.kind)}</span></div></div>`;
 }
 
+// 끊긴 입력이 중계로 받는 값이고 중계 연결이 끊겨 있으면 그 사실을 덧붙인다 (작업 23)
+function relayAttentionNote(s, it) {
+  const L = s.input_link;
+  if (!L || L.mode !== 'telemetry' || L.status === 'ok') return '';
+  const relayed = it.robot_id == null ? ['observations'] : ['camera', 'odom', 'robot_status', 'battery', 'stop_reason'];
+  if (!it.inputs.some((n) => relayed.includes(n))) return '';
+  if (L.status === 'connecting') return ' · 중계에 아직 연결되지 않음';
+  if (L.status === 'silent') return ' · 중계에서 값이 오지 않음 (중계 멈춤 또는 입력이 모두 끊김)';
+  return ' · 중계 연결이 끊겨 있음';
+}
 function renderLeft(s) {
   const att = s.attention;
   $('att-count').textContent = att.length;
@@ -1391,9 +1410,25 @@ function linkPill(s) {
 }
 
 // ---- 입력 연결 표 (로봇 × 입력, 공통) ----
+// 입력 경로 알약 (작업 23): ros일 때는 아무것도 보이지 않는다 (화면은 지금과 같다).
+function relayPill(s) {
+  const L = s.input_link;
+  if (!L || L.mode !== 'telemetry') return '';
+  const where = `${L.host}:${L.port}`;
+  if (L.status === 'ok') return `<span class="pill p-ok" title="${esc(where)}">● 연결됨</span>`;
+  if (L.status === 'connecting') return `<span class="pill p-off" title="${esc(where)}">— 연결 중 (아직 연결된 적 없음)</span>`;
+  if (L.status === 'silent') return `<span class="pill p-bad" title="${esc(where)} · 연결은 열려 있음">⨯ 수신 없음 ${secs(L.idle_s)}</span>`;
+  return `<span class="pill p-bad" title="${esc(where)}">⨯ 끊김 ${hms(L.since)}부터</span>`;
+}
+function relayLine(s) {
+  const L = s.input_link;
+  if (!L || L.mode !== 'telemetry') return '';
+  const bad = (L.format_errors || L.decode_errors) ? ` <span class="pill p-bad" title="${esc(L.last_error || '')}">오류 전문 ${L.format_errors} · 처리 실패 ${L.decode_errors}</span>` : '';
+  return `<div><b>입력 경로</b><span>중계 경유 ${relayPill(s)}${bad}</span></div>`;
+}
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
-  $('inputs-shared').innerHTML = Object.entries(s.shared).map(([k, v]) =>
+  $('inputs-shared').innerHTML = relayLine(s) + Object.entries(s.shared).map(([k, v]) =>
     `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : k === 'cctv' && v.enabled === false ? '<span class="pill p-off">꺼짐 (설정 없음)</span>' : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
     `${k === 'mission' ? linkPill(s) : ''}</span></div>`).join('');
   // 로봇별 입력: 열 제목 한 줄, 행은 robot_order 순서
@@ -1588,6 +1623,10 @@ function renderTop(s) {
   const chips = [];
   if (s.mock && s.mock.mission_link) chips.push(`모의 · 임무 서버 연결 (${esc(s.mock.mode)})`);
   else if (s.mission_link && s.mission_link.kind === 'tcp') chips.push(`임무 서버 연결 TCP · ${esc(s.mission_link.status_label)}${s.mission_link.env ? ' · env ' + esc(s.mission_link.env) : ''}`);
+  if (s.input_link && s.input_link.mode === 'telemetry') {
+    const L = s.input_link;
+    chips.push(`입력 중계 경유 · ${L.status === 'ok' ? '연결됨' : L.status === 'connecting' ? '연결 중' : L.status === 'silent' ? '수신 없음' : '끊김'}`);
+  }
   if (s.attention.some((it) => it.source === 'mock')) chips.push('모의 · 승인 대기');
   const mp = s.shared.map;
   chips.push(mp.status === 'never' ? '지도 없음 · odom 기준'

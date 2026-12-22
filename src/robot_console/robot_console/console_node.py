@@ -48,7 +48,8 @@ from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from robot_console import mission_history, mission_stats
+from rclpy.serialization import deserialize_message
+from robot_console import mission_history, mission_stats, telemetry_link
 from robot_console.camera_frames import FrameStore, RESULT_FRAME
 from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
@@ -74,7 +75,16 @@ OBSERVATION_QOS = QoSProfile(
 # 지도는 래치 토픽(transient local)이라 다시 안 올 수 있다. 시간이 지났다고 단절로 바꾸지 않도록 기한을 사실상
 # 없앤다 (작업 17 M2). 발행자가 사라졌는지는 발행자 수(`publishers`)로 따로 알린다.
 MAP_LATCHED_TIMEOUT = 1e9
+TELEMETRY_ROBOT = 'r1'   # 중계 전문은 로봇 1대, 접두어 없음만 지원한다
 CCTV_KEY = ('cctv',)   # cctv_frames·camera_fail 안의 키 (문자열인 로봇 ID와 섞이지 않는다)
+
+TELEMETRY_TYPES = {
+    telemetry_link.KIND_IMAGE: CompressedImage,
+    telemetry_link.KIND_OBSERVATIONS: TargetObservationArray,
+    telemetry_link.KIND_ODOM: Odometry,
+    telemetry_link.KIND_ROBOT_STATUS: RobotStatus,
+    telemetry_link.KIND_STOP_REASON: UInt8,
+}
 
 PPE_NAMES = {PpeState.UNKNOWN: 'UNKNOWN', PpeState.WORN: 'WORN', PpeState.NOT_WORN: 'NOT_WORN'}
 TRACK_NAMES = {
@@ -141,6 +151,21 @@ class ConsoleNode(Node):
         except ValueError as e:
             self.get_logger().error(str(e))
             raise
+        # 작업 23 (D-C3): 입력 경로. ros(기본)는 ROS 직접 구독, telemetry는 임무 서버의 중계(TCP)로 받는다.
+        # 다른 값이면 시작을 거부한다 (조용히 ros로 바꾸지 않음).
+        self.input_link = p('input_link', 'ros').value
+        self.telemetry_host = p('telemetry_host', telemetry_link.DEFAULT_HOST).value
+        self.telemetry_port = p('telemetry_port', telemetry_link.DEFAULT_PORT).value
+        self.telemetry_silence_sec = p('telemetry_silence_sec', telemetry_link.SILENCE_SEC).value
+        try:
+            if self.input_link not in ('ros', 'telemetry'):
+                raise ValueError(f"input_link={self.input_link!r}: 'ros' 또는 'telemetry'만 지원한다")
+            self.telemetry_host = telemetry_link.check_host(self.telemetry_host)
+            self.telemetry_port = telemetry_link.check_port(self.telemetry_port)
+            self.telemetry_silence_sec = telemetry_link.check_silence(self.telemetry_silence_sec)
+        except ValueError as e:
+            self.get_logger().error(str(e))
+            raise
         # TODO(미확정: README 인터페이스 절, OPEN-08) 아래 웹 기한·상한은 잠정값이다.
         self.max_body_bytes = p('http_max_body_bytes', 4096).value
         self.body_read_timeout = p('http_body_read_timeout', 2.0).value
@@ -161,6 +186,12 @@ class ConsoleNode(Node):
                                    p('robot_names', ['R1']).value,
                                    p('robot_prefixes', ['']).value)
         self.robot_ids = [r.robot_id for r in self.robots]
+        if self.input_link == 'telemetry' and [(r.robot_id, r.prefix) for r in self.robots] != [
+                (TELEMETRY_ROBOT, '')]:
+            text = (f"input_link='telemetry'는 로봇 {TELEMETRY_ROBOT} 하나, 접두어 없음만 지원한다 "
+                    f'(받음: {[(r.robot_id, r.prefix) for r in self.robots]})')
+            self.get_logger().error(text)
+            raise ValueError(text)
         # TODO(미확정: OPEN-08) 단절 기한은 잠정값. 로봇 입력은 모든 로봇에 같은 값을 쓴다.
         t = {name: p(f'timeouts.{name}', default).value for name, default in (
             ('observations', 2.0), ('camera', 2.0), ('odom', 1.0), ('stop_reason', 1.0),
@@ -215,19 +246,27 @@ class ConsoleNode(Node):
         web = Path(get_package_share_directory('robot_console')) / 'web' / 'index.html'
         self.page = render_page(web.read_text(encoding='utf-8'), ui_config)
 
-        self.create_subscription(TargetObservationArray, '/perception/observations',
-                                 self.on_observations, OBSERVATION_QOS)
-        for r in self.robots:
-            rid = r.robot_id
-            self._subscribe_camera(r, 'best_effort' if self.camera_reliability == 'best_effort'
-                                   else 'reliable')
-            self.create_subscription(Odometry, r.topic('/odom'),
-                                     lambda m, rid=rid: self.on_odom(rid, m), 10)
-            self.create_subscription(RobotStatus, r.topic('/robot/status'),
-                                     lambda m, rid=rid: self.on_robot_status(rid, m),
-                                     OBSERVATION_QOS)
-            self.create_subscription(UInt8, r.topic('/safety/stop_reason'),
-                                     lambda m, rid=rid: self.on_stop_reason(rid, m), 10)
+        self.relay = None   # (C 어댑터가 self.telemetry를 쓰므로 이름을 겹치지 않는다)
+        if self.input_link == 'ros':
+            self.create_subscription(TargetObservationArray, '/perception/observations',
+                                     self.on_observations, OBSERVATION_QOS)
+            for r in self.robots:
+                rid = r.robot_id
+                self._subscribe_camera(r, 'best_effort' if self.camera_reliability == 'best_effort'
+                                       else 'reliable')
+                self.create_subscription(Odometry, r.topic('/odom'),
+                                         lambda m, rid=rid: self.on_odom(rid, m), 10)
+                self.create_subscription(RobotStatus, r.topic('/robot/status'),
+                                         lambda m, rid=rid: self.on_robot_status(rid, m),
+                                         OBSERVATION_QOS)
+                self.create_subscription(UInt8, r.topic('/safety/stop_reason'),
+                                         lambda m, rid=rid: self.on_stop_reason(rid, m), 10)
+        else:
+            # 입력 다섯 가지(카메라·관측·odom·로봇 상태·정지 사유)는 구독을 만들지 않고 중계로만 받는다.
+            # 끊겨도 직접 구독으로 우회하지 않는다. 지도·비상 정지·CCTV는 아래에서 지금처럼 D가 직접 처리한다.
+            self.relay = telemetry_link.TelemetryLink(
+                self.telemetry_host, self.telemetry_port, self._on_telemetry, self._telemetry_log,
+                silence_sec=self.telemetry_silence_sec)
         if self.cctv_topic:
             self._subscribe_cctv('best_effort' if self.camera_reliability == 'best_effort'
                                  else 'reliable')
@@ -249,6 +288,8 @@ class ConsoleNode(Node):
         self.server = ThreadingHTTPServer((self.http_host, self.http_port), make_handler(self))
         self.server.daemon_threads = True
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        if self.relay is not None:
+            self.relay.start()
         if isinstance(self.link, TcpMissionLink):
             self.link.start()
             link_text = f'TCP {self.link.host}:{self.link.port}'
@@ -257,7 +298,42 @@ class ConsoleNode(Node):
         robots = ', '.join(f'{r.robot_id}({r.prefix or "접두어 없음"})' for r in self.robots)
         self.get_logger().info(
             f'관제 화면 http://{self.http_host}:{self.http_port}/ '
-            f'(임무 연결: {link_text}, 로봇: {robots}, 카메라: {self.camera_transport})')
+            f'(임무 연결: {link_text}, 로봇: {robots}, 카메라: {self.camera_transport}, '
+            f'입력: {self._input_text()})')
+
+    def _input_text(self):
+        if self.relay is None:
+            return 'ROS 직접 구독'
+        return f'중계 {self.telemetry_host}:{self.telemetry_port} (직접 구독 없음)'
+
+    def _telemetry_log(self, level, text):
+        log = self.get_logger()
+        if level == 'warning':
+            log.warning(text)
+        elif level == 'error':
+            log.error(text)
+        else:
+            log.info(text)
+
+    def _on_telemetry(self, kind, payload):
+        """
+        중계 패킷 하나를 ROS 경로와 같은 콜백으로 넘긴다 (수신 스레드에서 불림).
+
+        콜백들은 _received·frames·session_watch처럼 자기 잠금이 있는 것만 만지므로 웹 스레드와 겹쳐도 된다.
+        역직렬화나 콜백이 실패하면 예외가 그대로 올라가 TelemetryLink가 그 패킷만 버리고 센다.
+        """
+        rid = TELEMETRY_ROBOT
+        msg = deserialize_message(payload, TELEMETRY_TYPES[kind])
+        if kind == telemetry_link.KIND_IMAGE:
+            self.on_compressed(rid, msg)       # camera_transport와 관계없이 압축 영상
+        elif kind == telemetry_link.KIND_OBSERVATIONS:
+            self.on_observations(msg)
+        elif kind == telemetry_link.KIND_ODOM:
+            self.on_odom(rid, msg)
+        elif kind == telemetry_link.KIND_ROBOT_STATUS:
+            self.on_robot_status(rid, msg)
+        else:
+            self.on_stop_reason(rid, msg)
 
     def _subscribe_camera(self, robot, reliability):
         """
@@ -539,6 +615,19 @@ class ConsoleNode(Node):
                        if self.cctv_topic and cc['status'] != 'never' else None)
         state['cctv'] = {'enabled': bool(self.cctv_topic), 'topic': self.cctv_topic,
                          'transport': self.cctv_transport, 'name': self.cctv_name}
+        # 작업 23 R7·R8: 입력 경로. 중계로 받는 입력에는 via_relay와 relay_down을 붙여 화면이 「중계 끊김」과
+        # 로봇·인식 쪽 단절을 구분하게 한다 (키 추가만). ros일 때는 mode만 둔다.
+        if self.relay is None:
+            state['input_link'] = {'mode': 'ros'}
+        else:
+            link = self.relay.view()
+            state['input_link'] = link
+            down = link['status'] != telemetry_link.STATUS_OK
+            relayed = [state['shared']['observations']] + [
+                r['inputs'][n] for r in state['robots'].values()
+                for n in ('camera', 'odom', 'robot_status', 'battery', 'stop_reason')]
+            for item in relayed:
+                item['via_relay'], item['relay_down'] = True, down
         for rid, r in state['robots'].items():
             cam = r['inputs']['camera']
             cam['rx_hz'] = None if cam['status'] == 'never' else self.frames.rx_hz(rid)
@@ -666,6 +755,8 @@ def main():
     finally:
         # launch가 SIGINT를 한 번 더 보내도 정리 도중 끊기지 않게 한다.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if node.relay is not None and not node.relay.close(2.0):
+            node.get_logger().warning('중계 수신 스레드가 2 s 안에 끝나지 않음')
         if not node.link.close(2.0):
             node.get_logger().warning('C 임무 연결 스레드가 2 s 안에 끝나지 않음')
         node.server.shutdown()

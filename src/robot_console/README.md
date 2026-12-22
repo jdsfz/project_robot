@@ -97,6 +97,26 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 - 화면은 영상 요청을 상태 조회(0.5 s)와 따로 하나씩 반복합니다(`after` = 받은 `X-Frame-Seq`). 숨겨진 탭에서는 멈추고, 오류면 1 s 쉬었다 다시 합니다. 카메라 아래에 `화면 N fps · 수신 M Hz`(최근 3 s 평균)를 보입니다. 수신 Hz는 `/api/state`의 카메라 입력 `rx_hz`(키 추가)이고, 콘솔에서 `cameraStats()`로도 볼 수 있습니다.
 - 화면 fps의 상한은 발행·전송 주기입니다. Gazebo 카메라는 `update_rate` 15(`simulation/models/raspbot/model.sdf`)이고, 이 WSL 환경에서는 640×480 raw가 약 4 Hz로만 도착했습니다(전송 쪽 한계, 측정은 작업 15 notes).
 
+## 입력 경로: ROS 직접 구독 또는 중계 (작업 23, D-C3)
+
+설정 `input_link`: `ros`(기본)는 로봇·인식 입력 다섯 가지(탑재 카메라, `/perception/observations`, `/odom`, `/robot/status`, `/safety/stop_reason`)를 ROS로 직접 구독합니다(지금까지와 같음). `telemetry`는 임무 서버의 **중계**(TCP)에만 붙어 그 다섯 구독을 만들지 않습니다. 다른 값이면 노드가 시작하지 않습니다(조용히 `ros`로 바꾸지 않음). `telemetry_host`(기본 `127.0.0.1`)·`telemetry_port`(기본 18766, 1~65535 정수가 아니면 시작 거부)를 씁니다.
+
+- 지도(`/map`)·비상 정지 발행·CCTV(`cctv_topic`)는 어느 쪽이든 D가 직접 처리합니다.
+- 중계 전문은 로봇 r1 하나·접두어 없음만 지원합니다. 그래서 `telemetry`일 때 `robots`가 이와 다르면 시작을 거부합니다. 영상은 `camera_transport`와 관계없이 압축 영상(JPEG)으로 받고, 영상 위 박스(관측의 `bbox`)는 쓰지 않습니다.
+- 전문: 머리 `!4sBI`(표식 `CTM1`, 종류 1~5, 본문 1..4194304 바이트) + ROS CDR. 종류 1 `CompressedImage`, 2 `TargetObservationArray`, 3 `Odometry`, 4 `RobotStatus`, 5 `UInt8`. `CTM2` 같은 다른 판은 「지원하지 않는 전문 판」 형식 오류로 처리합니다(형식이 바뀌면 표식 끝 숫자를 올리기로 함). 임무 서버 코드를 가져오지 않고 `robot_console/telemetry_link.py`가 직접 구현합니다.
+- 연결 관리: 백그라운드 스레드가 접속하고, 끊기거나 실패하면 1~5 s 간격으로 다시 접속합니다. **끊겨도 ROS 직접 구독으로 우회하지 않으며** 값은 기존 기한(`timeouts.*`)이 지나면 「단절」로 보입니다. 형식 오류(표식·종류·길이)는 연결을 닫고 다시 접속하고, 역직렬화 실패는 그 패킷만 버립니다. 둘 다 횟수와 마지막 오류를 `/api/state`에 남기며 같은 오류는 로그에 반복해 찍지 않습니다.
+- 멈춘 중계: 연결은 열려 있는데 어떤 패킷도 `telemetry_silence_sec`(기본 3 s, 0보다 큰 수가 아니면 시작 거부)보다 오래 안 오면 상태가 `silent`가 되고 화면은 「수신 없음」·「중계에서 값 없음」으로 보입니다(중계 멈춤인지 입력이 모두 조용한 것인지 단정하지 않으며 「중계는 정상」으로 보이지 않음). 중계 전문에 heartbeat가 없어 둘을 구분할 수 없습니다. 이 상태가 `max(15, 5×silence)` s 계속되면 멈춘 연결로 보고 닫고 다시 접속하고, 패킷 한 개를 읽다가 5 s 넘게 멈춰도 닫고 다시 접속합니다(원격 PC에서 케이블이 빠져도 TCP가 알려 주지 않기 때문).
+- `/api/state.input_link`: `ros`이면 `{mode: 'ros'}`, `telemetry`이면 `{mode, host, port, status(connecting 아직 연결된 적 없음 | ok | silent 연결은 열려 있으나 수신 없음 | lost), since, idle_s(마지막 패킷 뒤 경과), last_received, packets(종류별), format_errors, decode_errors, connects, disconnects, last_error}`. 중계로 받는 입력(`shared.observations`와 로봇의 camera·odom·robot_status·battery·stop_reason)에는 `via_relay`·`relay_down`이 붙습니다.
+- 화면: 입력 연결 칸에 「입력 경로 — 중계 경유 ● 연결됨 / 연결 중 / 끊김」, 위쪽 칩, 그리고 단절한 입력 알약에 중계가 끊겨 있으면 「· 중계 끊김」(한 번도 연결되지 않았으면 「· 중계 연결 중」)을 덧붙입니다. 중계는 살아 있는데 값만 안 오면 덧붙이는 말 없이 「단절」입니다. `ros`일 때 화면은 지금과 같습니다.
+- 한계: 중계 주소는 임무 서버가 `127.0.0.1`만 열어 같은 PC에서만 씁니다. 접속한 뒤 새로 들어온 값만 받으므로 연결 직후에는 다음 메시지가 올 때까지 일부 입력이 「수신 전」일 수 있습니다. 임무 서버의 시연 스크립트(`tools/demo_front/run.sh`)는 아직 이 경로를 쓰지 않고 임무 서버의 어댑터(`telemetry_console`)를 씁니다. 어댑터와 이 설정은 따로 동작합니다(어댑터는 `input_link: ros`로 띄우며 서로 영향이 없음).
+
+실행 예(같은 PC, 중계 서버가 먼저 떠 있어야 함):
+
+```bash
+ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telemetry_port:=18766 \
+  -p use_sim_time:=true -p mission_link:=tcp -p mission_tcp_port:=<임무 포트> -p http_port:=<웹 포트>
+```
+
 ## CCTV 영상 (작업 19)
 
 설정 `cctv_topic`(기본 빈 값 = 꺼짐, 구독을 만들지 않음)에 토픽을 주면(예: `-p cctv_topic:=/cctv/image_raw`) 그 토픽 하나를 공통 입력으로 구독합니다. `cctv_transport`는 `raw`·`compressed`만 받고 다른 값이면 노드가 시작하지 않습니다. 신뢰성은 `camera_reliability`를 그대로 씁니다(auto면 reliable로 받다가 맞지 않으면 best_effort로 다시 구독). 화면은 가운데 카메라 칸 오른쪽 아래의 작은 영상이며, 눌러 탑재 카메라와 맞바꿔 크게 봅니다. 크게 볼 때 이름·해상도·**영상 헤더 stamp**(시뮬 시간일 수 있음)·마지막 수신·수신 Hz를 보입니다. 이번 범위는 영상뿐이며 CCTV 관측(박스)은 그리지 않습니다.
