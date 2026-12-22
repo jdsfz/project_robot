@@ -17,7 +17,7 @@ import json
 import sqlite3
 import uuid
 
-from . import dispatch, dock_evidence, hold_inputs, ppe_recheck
+from . import dispatch, dock_evidence, hold_inputs, mission_db, ppe_recheck
 from .fixed_mission import candidate, CLOSED, Command, Controller, Mission, RESULTS
 from .observation_intake import DEFAULT_MAX_FUTURE_NS, SOURCE_CAMERA_OK, time_to_ns
 
@@ -158,7 +158,8 @@ class MissionBridge:
 
     def __init__(self, db_path, *, publish, log, command_ready, config=SimConfig(),
                  demo_approve_once=False, robot_inputs=None, on_close=None,
-                 robot_moving=None, auto_allowed=None, dock=None, limit_abort_retry=False):
+                 robot_moving=None, auto_allowed=None, dock=None, limit_abort_retry=False,
+                 env='mock', run_id=None, d_auto_blocked=None):
         """
         Take publish(command_dict) and log(level, text) callables.
 
@@ -173,6 +174,11 @@ class MissionBridge:
         dock(mono), if given, returns (dock_evidence.judge result, its inputs); only
         shown and recorded, never used to decide.
         limit_abort_retry is passed on to the Controller (simulation only).
+        env and run_id name this run in the database (table runs), nothing else. run_id
+        must be new for every start of C; None: made here, see self.run_id.
+        d_auto_blocked(mono), if given, returns True while D has been gone too long for
+        auto mode (user decision 12-22: 10 s, timed by the node); auto mode is then
+        switched off, cannot be switched on, and opens no mission.
         """
         self.config = config
         self.publish, self.command_ready = publish, command_ready
@@ -182,6 +188,7 @@ class MissionBridge:
         self.on_close = on_close
         self.robot_moving = robot_moving
         self.auto_allowed = auto_allowed or (lambda: True)
+        self.d_auto_blocked = d_auto_blocked or (lambda mono: False)
         self.dock = dock or (lambda mono: (dock_evidence.NOTHING, {}))
         self._dock_last = dict(dock_evidence.NOTHING)   # newest recorded judgement
         self._dock_mono = None   # when it was recorded by this process
@@ -198,7 +205,9 @@ class MissionBridge:
                 frame_timeout_ns=config.frame_timeout_ns,
                 redispatch_ns=config.redispatch_ns,
                 cooldown_ns=config.auto_cooldown_ns),
-            limit_abort_retry=limit_abort_retry)
+            limit_abort_retry=limit_abort_retry, env=env, run_id=run_id,
+            config_version=config.config_version)
+        self.run_id = self.controller.run_id
         self.frame, self.frame_mono = None, 0
         self._frame_ns = 0      # ROS time at which self.frame arrived
         self._wait_last, self._wait_seen = None, {}   # see _record_wait
@@ -506,6 +515,9 @@ class MissionBridge:
             self.log('error', f'storage_failure during claim: {error}')
 
     def _step(self, now, mono, frame=None):
+        if self.d_auto_blocked(mono):
+            # Before anything is claimed: an auto mission not yet sent must not start.
+            self.d_disconnected(now, mono)
         self._send(self.controller.watch(self.inputs(mono, ros_now=now), now=now, frame=frame))
         if self.restart_cancel and self.session is not None and self.command_ready():
             m = self.controller._known
@@ -540,6 +552,9 @@ class MissionBridge:
                 reasons = ['active_mission']
             elif not self.auto_allowed():
                 reasons = ['shutting_down']
+            elif self.d_auto_blocked(mono):
+                # Only when _step could not record the switch-off.
+                reasons = ['d_disconnected']
             elif self.estop_state(mono)[0] == 'active':
                 reasons = ['estop_active']
             else:
@@ -575,6 +590,8 @@ class MissionBridge:
         self._who('auto_on', request_id, operator)
         if now <= 0:
             return False, 'refused: clock_unset'
+        if self.d_auto_blocked(mono):
+            return self._refused('auto_on', ['d_disconnected'])
         try:
             self._start(now, mono)
             reasons = self.controller.enable_auto(
@@ -602,6 +619,26 @@ class MissionBridge:
             return True, 'auto mode off' if was_on else 'auto mode was already off'
         except sqlite3.Error as error:
             # The Controller switches it off before any later write, so before any move.
+            return False, f'refused: storage_failure {error}'
+
+    def d_disconnected(self, now, mono):
+        """
+        Switch auto mode off because D is gone. Return (success, message).
+
+        Like auto_off: an open mission goes on, and only an operator switches auto mode
+        on again, not a reconnection. Writes nothing while it is off, so a timer may
+        repeat it.
+        """
+        try:
+            if not self.controller.auto['on']:
+                return True, 'auto mode was already off'
+            self.controller.d_disconnected(now=now)
+            self._auto_wait = []
+            self._report()
+            return True, 'auto mode off'
+        except sqlite3.Error as error:
+            self._warn_every(('d_disconnected',), mono,
+                             f'storage_failure switching auto mode off: {error}')
             return False, f'refused: storage_failure {error}'
 
     def holds(self, now, mono):
@@ -1019,12 +1056,11 @@ class MissionBridge:
         """
         try:
             with self.controller.db:
+                self.controller.db.execute(mission_db.D_REQUESTS)
                 self.controller.db.execute(
-                    'CREATE TABLE IF NOT EXISTS d_requests(seq INTEGER PRIMARY KEY '
-                    'AUTOINCREMENT, now INTEGER, request TEXT, data TEXT)')
-                self.controller.db.execute(
-                    'INSERT INTO d_requests(now,request,data) VALUES (?,?,?)',
-                    (now, request_id, json.dumps(data)))
+                    'INSERT INTO d_requests(now,request,data,wall_ms,run_id) '
+                    'VALUES (?,?,?,?,?)',
+                    (now, request_id, json.dumps(data), mission_db.wall_ms(), self.run_id))
         except sqlite3.Error as error:
             self.log('error', f'storage_failure recording console request {request_id}: '
                               f'{error}')

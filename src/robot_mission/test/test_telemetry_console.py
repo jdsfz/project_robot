@@ -20,7 +20,7 @@ import rclpy
 from rclpy.serialization import serialize_message
 from robot_mission import telemetry_console as tc
 from robot_mission import telemetry_wire as wire
-from sensor_msgs.msg import CompressedImage
+from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import UInt8
 
 
@@ -305,6 +305,95 @@ def test_node_rejects_unsupported_config(server, params, text):
         assert not port_open(http_port)
         time.sleep(0.2)
         assert server.clients == []
+
+
+# ---- CCTV만 D 직접 구독 (D-C3 #7) ----
+
+ROBOT_INPUTS = {'/perception/observations', '/camera/image_raw', '/camera/image_raw/compressed',
+                '/odom', '/robot/status', '/safety/stop_reason'}
+
+
+@pytest.mark.parametrize('transport, topic', [
+    ('raw', '/cctv/image_raw'), ('compressed', '/cctv/image_raw/compressed')])
+def test_configured_cctv_is_the_only_direct_input(server, transport, topic):
+    with ros(cctv_topic=topic, cctv_transport=transport):
+        node = tc.TelemetryConsoleNode(port=server.port)
+        sender = rclpy.create_node('fake_cctv')
+        try:
+            topics = {s.topic_name for s in node.subscriptions}
+            assert topic in topics and not topics & ROBOT_INPUTS
+            assert set(node._tm_handlers) == set(tc.KIND_TYPES)     # 5개는 그대로 텔레메트리
+            assert node.state()['telemetry']['cctv_direct'] == topic
+            if transport == 'raw':
+                msg = Image(height=2, width=2, encoding='rgb8', step=6, data=bytes(12))
+            else:
+                msg = CompressedImage(format='jpeg', data=jpeg_bytes())
+            pub = sender.create_publisher(type(msg), topic, 1)
+
+            def received():
+                pub.publish(msg)
+                rclpy.spin_once(node, timeout_sec=0.05)
+                return node.state()['shared']['cctv']['status'] == 'ok'
+            assert wait_until(received)
+            assert node.cctv_jpeg()
+            # CCTV로 들어온 영상은 로봇 카메라 입력이 되지 않는다
+            s = node.state()
+            assert s['robots']['r1']['inputs']['camera']['status'] == 'never'
+            assert s['telemetry']['packets']['camera'] == 0
+            # D의 QoS 재구독 경로도 같은 토픽으로만 다시 붙는다
+            node.cctv_fallback = True
+            node._cctv_fallback_tick()
+            assert {x.topic_name for x in node.subscriptions} == topics
+        finally:
+            sender.destroy_node()
+            node.close(2.0)
+
+
+def test_cctv_is_off_by_default(server):
+    with ros():
+        node = tc.TelemetryConsoleNode(port=server.port)
+        try:
+            assert node.state()['telemetry']['cctv_direct'] == ''
+            assert not any('cctv' in s.topic_name for s in node.subscriptions)
+        finally:
+            node.close(2.0)
+
+
+@pytest.mark.parametrize('topic', [
+    '/camera/image_raw', 'camera/image_raw', '/camera/image_raw/compressed', '/cctv', '/cctvx/a',
+    '/r1/cctv/image_raw', '/perception/observations', '/cctv/bad name'])
+def test_cctv_setting_cannot_open_other_topics(server, topic):
+    with ros(cctv_topic=f"'{topic}'") as http_port:
+        with pytest.raises(ValueError, match='cctv_topic'):
+            tc.TelemetryConsoleNode(port=server.port)
+        assert not port_open(http_port)
+        assert server.clients == []
+
+
+def test_cctv_remapped_to_the_robot_camera_is_rejected(server):
+    args, _ = ros_args(cctv_topic='/cctv/image_raw')
+    rclpy.init(args=args + ['-r', '/cctv/image_raw:=/camera/image_raw'])
+    try:
+        with pytest.raises(ValueError, match='cctv_topic'):
+            tc.TelemetryConsoleNode(port=server.port)
+    finally:
+        rclpy.try_shutdown()
+
+
+def test_cctv_setting_does_not_open_other_guarded_subscriptions(server):
+    with ros(cctv_topic='/cctv/image_raw'):
+        node = tc.TelemetryConsoleNode(port=server.port)
+        try:
+            for kind, topic, cb in (
+                    (Image, '/cctv/other', node.on_cctv_image),
+                    (Image, '/camera/image_raw', node.on_cctv_image),
+                    (Image, '/cctv/image_raw', lambda m: None),
+                    (CompressedImage, '/cctv/image_raw', node.on_cctv_compressed),
+                    (Odometry, '/cctv/image_raw', node.on_cctv_image)):
+                with pytest.raises(ValueError, match='직접 구독'):
+                    node.create_subscription(kind, topic, cb, 1)
+        finally:
+            node.close(2.0)
 
 
 def test_main_rejects_bad_port_env(monkeypatch):

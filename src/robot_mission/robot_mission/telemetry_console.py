@@ -14,11 +14,15 @@ C 임의, 다른 파트 미합의 — 통합 시연용으로 C가 정한 잠정 
         종류 3  /odom                          nav_msgs/Odometry
         종류 4  /robot/status                  RobotStatus
         종류 5  /safety/stop_reason            std_msgs/UInt8
+  - 예외 하나: D 설정 cctv_topic을 준 때만 고정 CCTV를 D가 직접 구독한다 (D-C3 #7). D의 CCTV
+    콜백·cctv_transport 타입이고, 이름을 푼(remap 포함) 토픽이 /cctv/ 아래일 때만이다. 로봇
+    카메라나 다른 A·B 토픽을 이 길로 받을 수는 없다. 기본(빈 값)은 구독하지 않는다.
   - 잡아 둔 콜백(D의 on_compressed('r1', …), on_odom 등)은 C 텔레메트리 TCP에서 받은 메시지로 부른다.
     연결이 끊기면 직접 구독으로 우회하지 않는다. D의 입력 기한이 지나 화면에 단절로 보인다.
   - on_observations는 D summarize_observations 결과에 대상별 observation_id와
     bbox {x, y, width, height}를 더한다.
-  - state()에 최상위 키 telemetry {source: 'c_tcp', connected, …}를 더한다 (검증용).
+  - state()에 최상위 키 telemetry {source: 'c_tcp', connected, …, cctv_direct}를 더한다 (검증용).
+    cctv_direct는 직접 구독하는 CCTV 토픽, 없으면 ''.
   - 라벨·박스는 C가 영상에 그리지 않는다. D 화면이 종류 2(B 관측 원문)로 표시한다.
   - D #75(5601a73)의 /map 지도 표시는 C 텔레메트리가 다루지 않는다 (D 직접 구독 그대로, 손대지 않음).
 
@@ -83,6 +87,9 @@ CAPTURE = {
 }
 # 이 타입의 구독은 위 5개 말고는 만들지 않는다 (D가 A·B에 직접 붙지 않게).
 GUARDED_TYPES = {Image, CompressedImage, TargetObservationArray, Odometry, RobotStatus, UInt8}
+
+# D가 직접 구독해도 되는 CCTV 토픽의 앞부분. C 임의, 다른 파트 미합의
+CCTV_PREFIX = '/cctv/'
 
 ROBOT_ID = 'r1'
 RECONNECT_SEC = 0.5        # C 임의, 다른 파트 미합의
@@ -256,6 +263,7 @@ class TelemetryConsoleNode(ConsoleNode):
 
     # Node.__init__ 안에서(이 클래스 __init__ 본문보다 먼저) 불리는 구독도 있어 클래스 기본값을 둔다.
     _tm_handlers = None
+    _tm_cctv = ''            # 직접 구독하는 CCTV 토픽 (푼 이름)
     telemetry = None
 
     def __init__(self, port=None, recv=None, start=True):
@@ -285,7 +293,8 @@ class TelemetryConsoleNode(ConsoleNode):
         if start:
             self.telemetry.start()
         self.get_logger().info(
-            f'C 텔레메트리 입력 {HOST}:{self.telemetry.port} (A·B 직접 구독 없음, '
+            f'C 텔레메트리 입력 {HOST}:{self.telemetry.port} (A·B 직접 구독 '
+            f'{"CCTV " + self._tm_cctv + "만" if self._tm_cctv else "없음"}, '
             f'비상 정지는 D 직접 발행 유지)')
 
     def _log(self, level, text):
@@ -309,17 +318,40 @@ class TelemetryConsoleNode(ConsoleNode):
         robots = [(r.robot_id, r.prefix) for r in self.robots]
         if robots != [(ROBOT_ID, '')]:
             problems.append(f'로봇 {robots} (r1 하나, 접두어 없음이어야 함)')
+        topic = getattr(self, 'cctv_topic', '')     # CCTV가 없는 옛 D면 ''
+        if topic and not self._tm_cctv_name(topic):
+            problems.append(f'cctv_topic={topic!r} ({CCTV_PREFIX} 아래여야 함)')
         if problems:
             text = 'C 텔레메트리 어댑터 시작 거부: ' + '; '.join(problems)
             self.get_logger().error(text)
             raise ValueError(text)
         self._tm_checked = True
 
+    def _tm_cctv_name(self, topic):
+        """이름을 푼 CCTV 토픽. 허용 범위 밖이거나 이름이 잘못되면 ''."""
+        try:
+            name = self.resolve_topic_name(topic)
+        except Exception:   # noqa: BLE001 — rclpy 이름 오류 종류와 관계없이 거부
+            return ''
+        return name if name.startswith(CCTV_PREFIX) else ''
+
+    def _tm_is_cctv(self, msg_type, topic, callback):
+        """D 설정에 적은 CCTV를 D의 CCTV 콜백으로 구독하려는 것인지."""
+        want = getattr(self, 'cctv_topic', '')
+        if not want or topic != want:
+            return False
+        kind, name = ((CompressedImage, 'on_cctv_compressed')
+                      if self.cctv_transport == 'compressed' else (Image, 'on_cctv_image'))
+        return msg_type is kind and callback == getattr(self, name, None)
+
     def create_subscription(self, msg_type, topic, callback, qos_profile, **kwargs):
         if self._tm_handlers is None or msg_type not in GUARDED_TYPES:
             return super().create_subscription(msg_type, topic, callback, qos_profile, **kwargs)
         self._tm_check()
         kind = CAPTURE.get((msg_type, topic))
+        if kind is None and self._tm_is_cctv(msg_type, topic, callback):
+            self._tm_cctv = self._tm_cctv_name(topic)
+            return super().create_subscription(msg_type, topic, callback, qos_profile, **kwargs)
         if kind is None:
             text = f'A·B 직접 구독은 만들지 않습니다: {topic} ({msg_type.__name__})'
             self.get_logger().error(text)
@@ -346,6 +378,7 @@ class TelemetryConsoleNode(ConsoleNode):
         state = super().state()
         state['telemetry'] = (self.telemetry.view() if self.telemetry is not None
                               else {'source': 'c_tcp', 'connected': False})
+        state['telemetry']['cctv_direct'] = self._tm_cctv
         return state
 
     def _stop_console(self, timeout):

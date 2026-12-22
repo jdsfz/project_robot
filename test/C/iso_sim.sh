@@ -6,7 +6,8 @@
 #   bash test/C/iso_sim.sh tc15 [probe 인자]    T-C-15: 이동 중 C 강제 종료 → A 독립 정지 (tc15_probe.py --help)
 #   bash test/C/iso_sim.sh slow [demo|strict]  느린 시뮬에서 관측 수신 한도 2 s(시연)와 1 s 비교 (slow_probe.py). 없으면 둘 다
 # 환경 변수: ISO_WORK(~/ppe_runs/iso_sim) ISO_DOMAIN(102) OUT(결과 폴더, 새 폴더여야 함)
-#   B_ENTRYPOINT·GZ_FLAGS·C_DEMO_CAMERA_HZ 는 real-b 에서 run.sh 로 넘긴다.
+#   B_ENTRYPOINT·GZ_FLAGS·C_DEMO_CAMERA_HZ·D_CCTV·ZONES_FILE 은 real-b 에서 run.sh 로 넘긴다 (검사는 run.sh).
+#   상대 경로 ZONES_FILE 은 사본(ws) 기준: ZONES_FILE=src/robot_perception/config/zones_classroom.yaml (기록만, 출동에 안 쓰임)
 # 기본 102: 단위 시험이 85~100(성능 모니터 시험 93)을 쓰므로 피한다. 102 이상은 UDP 포트가 리눅스 임시 포트 범위(32768~)와
 #   겹쳐 드물게 포트를 못 잡을 수 있다. 그때는 ISO_DOMAIN 을 바꾼다.
 # 도메인·파티션·포트는 C 가 시험용으로 고른 값 (다른 파트 미합의). 한 번에 하나만 돌린다: Gazebo 두 개면 시간 측정이 틀어진다.
@@ -14,7 +15,7 @@ set -eo pipefail
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=${ISO_WORK:-$HOME/ppe_runs/iso_sim}; WS=$WORK/ws
 MODE=${1:-}; shift || true
-case $MODE in build|real-b|tc15|slow) ;; *) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 2;; esac
+case $MODE in build|real-b|tc15|slow) ;; *) sed -n '2,13p' "${BASH_SOURCE[0]}"; exit 2;; esac
 if [ "$MODE" = slow ]; then
   case "$#:${1:-}" in 0:|1:demo|1:strict) ;; *) echo "slow 인자는 demo 또는 strict" >&2; exit 2;; esac
 fi
@@ -64,6 +65,7 @@ trap 'exit 130' INT TERM
 if [ "$MODE" = real-b ]; then
   "${clean[@]}" OUT="$OUT" BAG=1 GZ_FLAGS="${GZ_FLAGS:--r -s --headless-rendering}" \
     B_ENTRYPOINT="${B_ENTRYPOINT:-}" C_DEMO_CAMERA_HZ="${C_DEMO_CAMERA_HZ:-}" \
+    D_CCTV="${D_CCTV:-0}" ZONES_FILE="${ZONES_FILE:-}" \
     bash tools/demo_front/run.sh auto swap 8>&-
   grep -h 'source_status' "$OUT/perception.log" || true
   "${clean[@]}" bash -c 'source /opt/ros/jazzy/setup.bash; source install/setup.bash

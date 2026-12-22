@@ -331,7 +331,7 @@ D 협업요청 원문의 의견 칸은 D 문서라 채우지 않았습니다.
 | 적재·센서·배터리 | `load`, `sensors`, `battery_unknown`, `battery_low`, `battery_floor_unset` |
 | 전달점·지도·설정 | `handover_point`, `handover_point_changed`, `map_version`, `map_version_changed`, `map_changed`, `config_version`, `config_changed`, `delivery_mode`, `response_timeout_unset`, `stop_timeout_unset`, `frame_timeout_unset` |
 | 추종·위험구역 | `follow_unset`, `robot_position`, `no_direction`, `in_hazard_zone`, `outside_drivable`, `invalid_area` |
-| 자동 모드·재출동 | `auto_off`, `default_off`, `operator_off`, `restart`, `redispatch_limit_unset`, `redispatch_time_unknown`, `redispatch_wait`, `redispatch_old_observation`, 12-19 추가 `cooldown_wait`(모든 대상 공통 대기), `cooldown_unset`, `already_on`, 자동 모드가 저절로 꺼진 사유 `source_lost`·`robot_state_lost`·`recovery_lock` 등 |
+| 자동 모드·재출동 | `auto_off`, `default_off`, `operator_off`, `restart`, `redispatch_limit_unset`, `redispatch_time_unknown`, `redispatch_wait`, `redispatch_old_observation`, 12-19 추가 `cooldown_wait`(모든 대상 공통 대기), `cooldown_unset`, `already_on`, 자동 모드가 저절로 꺼진 사유 `source_lost`·`robot_state_lost`·`recovery_lock` 등, 12-22 추가 `d_disconnected`(D 단절로 꺼짐. 막힌 동안 `auto_on` 거부 사유로도 씀. 끄는 정책은 D 동의, 코드 이름은 C 임의) |
 | 승인 대기 (TCP만, 12-19 [C 제안]) | `hold_mismatch`(`approve`의 `hold_id`가 지금 대기 항목과 다름) |
 | 이동 중단 | `target_changed`, `target_lost`, `target_expired`, `input_lost`, `input_invalid`, `position_invalid`, `goal_rejected`, `goal_aborted`, `goal_canceled`, `return_failed`, `receipt_timeout`, `operator_cancel` |
 | 잠금·기록·시각 | `active_mission`, `recovery_lock`, `restart`(C 재시작 잠금의 사유로도 씀, 12-19 [C 제안]), `clock_reversed`, `clock_unset`, `storage_failure` |
@@ -343,16 +343,48 @@ D 협업요청 원문의 의견 칸은 D 문서라 채우지 않았습니다.
 
 > 표·열 구성과 기록 방식, 임무 ID 형식(`demo-<uuid32>`)과 목표 ID 형식(`<임무 ID>/handover[/n]`, `<임무 ID>/base`)은 **잠정(C 임의, D 미합의) — 협업요청 C-D1 (C-D1.3 #5)**입니다.
 
-SQLite 파일 하나입니다. 기본 표는 세 개이고, 12-19에 `d_requests`, `ppe_rechecks`, `dock_evidence`가 늘었습니다. 이 셋은 **첫 기록 때 만들어지므로** 파일에 없을 수 있습니다. C 상세설계서 7절의 `missions`·`goals` 표는 설계안이고 만들지 않았습니다.
+> **12-22 추가(D-C2, D 동의):** `wall_ms`, `run_id`, 실행 표 `runs`, `PRAGMA user_version`. D 동의는 [D 협업요청](../parts/D_대시보드/협업요청.md) 「C 협업요청 『D에게』 표에 대한 D 답」에 있습니다. 실행 표와 그 열의 이름, 버전 번호는 **C 임의, 다른 파트 미합의**입니다. 이 절이 DB의 유일한 설명서입니다.
+
+SQLite 파일 하나입니다. `approvals`, `events`, `dispatch_log`, `runs`, `d_replies`, `hold_inputs`는 C가 시작할 때 만듭니다. `d_requests`, `ppe_rechecks`, `dock_evidence`는 **첫 기록 때 만들어지므로** 파일에 없을 수 있습니다. C 상세설계서 7절의 `missions`·`goals` 표는 설계안이고 만들지 않았습니다.
 
 | 표 | 열 | 내용과 D의 용도 |
 |---|---|---|
 | `approvals` | `mid`, `obs` | 임무 ID와 근거 관측 키 `[camera_id, session_id, observation_id]`(JSON). 자동 출동 임무도 들어감 |
-| `events` | `seq`, `event`, `snapshot` | 상태가 바뀔 때마다 임무 전체를 JSON으로 저장. `seq`가 가장 큰 행이 현재 상태. 임무별 이력은 `snapshot.mid`로 모음 |
-| `dispatch_log` | `seq`, `kind`, `now`, `request`, `data` | 자동 모드 `on`(운영자, 입력원·지도·설정 버전·A 세션, 그때의 입력과 설정)/`off`(꺼진 사유), 자동 출동 보류 `hold`(새 사유는 바로, 같은 임무 ID·같은 사유는 대상이 바뀌어도 10 s에 한 번. 12-19 마지막 수정, C 임의, 12-19 밤 모의 재확인 통과. TCP의 승인 대기 `holds`와 다르며 `holds`는 DB에 남지 않음), 거부 `refused`, 취소 `cancel`, 재개 `resume`, 늦은 A 응답 `late_result`, 저장 실패 `storage_failure` 등. `data`는 JSON |
-| `d_requests` | `seq`, `now`, `request`, `data` | D의 TCP 요청과 C 답의 감사 기록(협업요청 C-D1.6 13절 #13). 결정에는 쓰지 않음 |
+| `events` | `seq`, `event`, `snapshot`, `wall_ms`, `run_id` | 상태가 바뀔 때마다 임무 전체를 JSON으로 저장. `seq`가 가장 큰 행이 현재 상태. 임무별 이력은 `snapshot.mid`로 모음 |
+| `dispatch_log` | `seq`, `kind`, `now`, `request`, `data`, `wall_ms`, `run_id` | 자동 모드 `on`(운영자, 입력원·지도·설정 버전·A 세션, 그때의 입력과 설정)/`off`(꺼진 사유. D 단절로 꺼지면 `d_disconnected`), 자동 출동 보류 `hold`(새 사유는 바로, 같은 임무 ID·같은 사유는 대상이 바뀌어도 10 s에 한 번. 12-19 마지막 수정, C 임의, 12-19 밤 모의 재확인 통과. TCP의 승인 대기 `holds`와 다르며 `holds`는 DB에 남지 않음), 거부 `refused`, 취소 `cancel`, 재개 `resume`, 늦은 A 응답 `late_result`, 저장 실패 `storage_failure` 등. `data`는 JSON |
+| `runs` | `id`, `env`, `wall_ms`, `config_version` | C를 시작할 때마다 한 행(12-22). `env`는 C 시작 인자 그대로(`mock`·`gazebo`·`real`), `wall_ms`는 시작 시각, `config_version`은 그때의 설정 버전. 끝난 시각은 남기지 않음 |
+| `d_requests` | `seq`, `now`, `request`, `data`, `wall_ms`, `run_id` | D의 TCP 요청과 C 답의 감사 기록(협업요청 C-D1.6 13절 #13). 결정에는 쓰지 않음 |
+| `d_replies` | `request`, `now`, `key`, `c_reply`, `a_result`, `watch` | D 요청 ID마다 한 행. C 재시작 뒤 같은 요청이 다시 와도 두 번 실행하지 않으려고 남김(C 임의, D 미합의). `now`는 ROS ns. `key`는 같은 ID에 다른 내용이 왔는지 가리는 C 내부 값, `c_reply`·`a_result`는 D에 보낸 답(JSON), `watch`는 `a_result`를 기다리는 C 내부 값. 실행 직전에 `c_reply` 없이 만들고 답이 정해지면 **제자리에서 채움**. `c_reply`가 NULL이면 실행 중이었거나 C가 도중에 끝난 것, `a_result`가 NULL이거나 JSON `null`이면 A 결과가 아직 없거나 없는 요청. D는 `request`, `c_reply`, `a_result`만 읽음 |
+| `hold_inputs` | `seq`, `now`, `kind`, `request`, `log_seq`, `reasons`, `causes`, `captured_ns`, `data` | 출동을 보류·거부하거나 자동 모드가 대상을 못 찾았을 때의 입력(C 임의, B·D 미합의). 결정에는 쓰지 않음. `kind`는 `hold`·`refused`·`auto_wait`, `log_seq`는 설명하는 `dispatch_log.seq`(`auto_wait`는 NULL), `reasons`·`causes`는 JSON 목록(판정 사유·입력 쪽 원인), `captured_ns`는 근거 프레임 촬영 시각(ROS ns, 프레임이 없으면 NULL), `data`는 JSON(`input`, `robot_session`, `robot_stamp_ns`). `auto_wait`는 바뀔 때만 남고 같은 사유는 10 s에 한 번이라 횟수를 통계로 쓰지 않음 |
 | `ppe_rechecks` | `seq`, `now`, `mission`, `observation`, `captured_ns`, `result` | 수령 뒤 착용 재확인(12-19, [C 제안] B·D 미합의). 판정이 바뀔 때만 한 행. `result`는 `worn`·`not_worn`·`unknown`. 행이 없으면 수령 뒤 관측이 없었다는 뜻 |
 | `dock_evidence` | `seq`, `now`, `arrival`, `contact`, `charging`, `data` | 충전 위치 도착·접점·충전 판정(12-19, [C 제안] A·D 미합의). 세 값 중 하나라도 바뀔 때만 한 행이고 행 사이는 최소 1 s입니다(12-19 마지막 수정, C 임의, 12-19 밤 모의 재확인 통과). 1 s 안의 변화는 그 뒤에도 남아 있으면 늦게 기록되고, 그 전에 되돌아가면 DB에 남지 않으므로 지금 값은 상태 필드로 봅니다. `data`는 근거 JSON: `fresh`, `charging`, `robot_xy`, `moving`, `dock`, `battery`, `mission_id`, `goal`, `goal_succeeded`(C 목표의 성공 여부. 도착 판정에는 쓰지 않음). mock에서는 만들어지지 않음 |
+
+**시각과 실행 (12-22)**
+
+- `wall_ms`는 그 행을 쓸 때 C PC의 벽시계(UTC, Unix ms)입니다. 날짜 검색과 표시에만 쓰고, C는 판정에 쓰지 않습니다. PC 시각이 바뀌면 되돌아갈 수 있으므로 **순서는 `seq`로** 봅니다. `now`와 `snapshot` 안의 `*_ns`는 전과 같은 ROS ns입니다.
+- `run_id`는 `runs.id`와 같습니다. C를 다시 시작하면 새 값이고, 한 임무가 여러 실행에 걸치면 행마다 다를 수 있습니다.
+- 12-22 이전 행은 두 열이 **NULL**이고 채워 넣지 않습니다. 그 행의 환경은 알 수 없으므로 통계에서 「환경 미상」으로 둡니다.
+- 제자리에서 바뀌는 `events`의 마지막 `stopped` 행은 `wall_ms`·`run_id`도 마지막 갱신 값으로 바뀝니다.
+
+**스키마 버전 (12-22)** — `PRAGMA user_version`
+
+| 값 | 뜻 |
+|---|---|
+| 0 | 12-22 이전. `wall_ms`, `run_id`, `runs` 없음 |
+| 1 | 지금 |
+
+- C가 옛 파일을 열면 자동으로 1로 올립니다. 기존 행과 열은 그대로 두고 한 트랜잭션으로 처리하므로, 도중에 실패하거나 종료되면 옛 상태로 되돌아갑니다. 별도 백업 파일은 만들지 않습니다.
+- C가 모르는 더 높은 버전이면 파일을 바꾸지 않고 시작하지 않습니다. D도 모르는 버전이면 그렇다고 표시합니다.
+- 옛 C로 버전 1 파일을 열어도 동작하며, 그때 쓴 행은 두 열이 NULL입니다.
+- D는 읽기 전용이라 파일을 올리지 않습니다. 옛 이력 파일(버전 0)을 직접 열 때는 새 열이 없을 수 있습니다.
+
+```sql
+-- 환경별 임무 수. 임무가 처음 기록된 실행의 환경으로 센다. 옛 행은 NULL.
+SELECT r.env, count(*) FROM (
+    SELECT min(seq) AS seq FROM events GROUP BY json_extract(snapshot,'$.mid')) f
+JOIN events e ON e.seq = f.seq LEFT JOIN runs r ON r.id = e.run_id
+GROUP BY r.env;
+```
 
 `snapshot`에서 D가 쓸 항목은 `mid`, `target`, `phase`, `point`, `mode`, `delivery`, `goal_seq`, `result`, `result_ns`, `stop_ns`, `received`, `unreceived`, `recovering`, `reason`, `last_ns`, `basis`입니다. 수령 근거는 `basis.receipt`에 있습니다(12-19, [C 제안] D 미합의): `observation_id`, `captured_ns`(촬영 시각), `position`(`[x, y, z]`), `frame_id`, `stop_ns`, `stop_goal`, `waiting_since_ns`(수령 대기 시작), `received_ns`. 시각은 ROS ns입니다. 12-19 이전 DB에는 없습니다. 종료 상태는 `completed`, `unreceived`, `cancelled`, `rejected`이고 `failed`는 잠긴 상태입니다.
 
@@ -373,13 +405,13 @@ FROM events GROUP BY mid;
 
 **지금의 한계**
 
-- launch(`mission_demo.launch.py`, `mission.launch.py`)의 기본값은 `db_path:=:memory:`라서 다른 프로세스가 읽을 수 없습니다. 이력을 보려면 파일 경로를 주어야 합니다. 공용 경로는 미정입니다.
-- 시각은 모두 C 노드의 ROS 시각(ns)이며 벽시계가 아닙니다. `demo_clock:=true`면 100초에서 시작하는 시험 시계입니다. 실행이 다르면 시각을 서로 비교할 수 없습니다.
-- `robot_id`, 환경 구분(모의·Gazebo·실물), 실행 회차, 스키마 버전 열이 없습니다. 이것이 없으면 D의 회차별·환경별 통계를 DB만으로 만들 수 없습니다.
+- launch(`mission_demo.launch.py`, `mission.launch.py`)의 기본값은 `db_path:=:memory:`라서 다른 프로세스가 읽을 수 없습니다. 이력을 보려면 파일 경로를 주어야 합니다. 시연은 실행마다 새 파일을 씁니다(사용자 결정 12-22, D 답).
+- `wall_ms`를 뺀 시각은 모두 C 노드의 ROS 시각(ns)이며 벽시계가 아닙니다. `demo_clock:=true`면 100초에서 시작하는 시험 시계입니다. 실행이 다르면 ROS 시각을 서로 비교할 수 없습니다.
+- `robot_id` 열이 없습니다. `ppe_rechecks`, `dock_evidence`, `d_replies`, `hold_inputs`에는 `wall_ms`와 `run_id`가 없습니다.
 - 운영자는 자동 모드, 재개, 미수령 복귀, 현장 종료 기록에만 남습니다. 승인·취소·수령에는 남지 않습니다. 12-18 시험용 서비스로 들어온 재개·미수령 복귀·현장 종료는 운영자가 자리표시 `console_no_identity`로 기록됩니다(실제 운영자 아님, C 임의 — C-D1).
 - 잠금(`recovering`) 중 정지 근거 갱신은 `events`의 마지막 `stopped` 행을 제자리에서 갱신하며 `seq`가 늘지 않습니다(12-18). `seq` 증가로만 새 기록을 읽으면 이 갱신을 놓치므로, 잠금 중 상태는 마지막 행의 `snapshot`을 다시 읽어야 합니다([C-D1](../parts/C_임무_운영_통합/협업요청.md#c-d1-운영자-승인취소-창구-이름) C-D1.3 #5).
 - 승인 시도 이전의 단순 거부(`no_heartbeat`, `no_frame`, `ambiguous_target`, `active_mission` 등)는 DB에 남지 않고 서비스 응답과 로그에만 있습니다. `hold`의 `mid`는 열리지 않은 임무의 번호일 수 있으므로 임무 수로 세지 않습니다.
-- `snapshot`은 C 내부 구조라 바뀔 수 있습니다. WAL 전환, 읽기용 뷰, 위 열 추가는 C 코드 변경이 필요한 제안이며 미구현입니다.
+- `snapshot`은 C 내부 구조라 바뀔 수 있습니다. WAL 전환과 읽기용 뷰는 C 코드 변경이 필요한 제안이며 미구현입니다.
 
 ### 8.9 D와 정할 것
 

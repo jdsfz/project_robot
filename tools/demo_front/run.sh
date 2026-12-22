@@ -16,6 +16,10 @@
 #   C_DEMO_CAMERA_HZ(비움) — 비우면 A 원본 월드 그대로(기본). 20만 허용: C 시연용 카메라 입력 프로필
 #     (C 실험, A 미합의). camera_world.py가 원본 classroom.sdf에서 $OUT/camera.sdf를 만들고 A sim.launch.py의
 #     기존 world 인자로 넘긴다. A 원본 파일·물리·TF·B·안전 설정은 바꾸지 않는다. 다른 값은 거부.
+#   D_CCTV(0) — 1이면 D가 고정 CCTV /cctv/image_raw(raw)를 직접 구독한다 (화면 표시용, D_CONSOLE=1 필요).
+#     로봇 카메라 등 다른 입력은 그대로 C 텔레메트리로만 받는다. C 임무는 CCTV를 쓰지 않는다
+#   ZONES_FILE(비움) — 위험구역 YAML. 주면 B에 zones_file로 넘기고 zone_watch.py가 이벤트를 기록만 한다
+#     (진단 전용, C 판단에 안 쓰임). 예: src/robot_perception/config/zones_classroom.yaml (B 임시 값, A 확인 전)
 #   NAV_WAIT(60, 1~60) — Nav2를 띄운 뒤 모든 노드가 active가 될 때까지의 시한(초). 넘으면 출동 없이 끝낸다
 #   AUTO_TIMEOUT(420) D_LINK_WAIT(90) SIM_WAIT(12) STACK_WAIT(25) OUT(~/ppe_runs/demo_front/<시각>)
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -49,6 +53,10 @@ STACK_WAIT=${STACK_WAIT:-25}
   || die "C_TELEMETRY_PORT가 D_HTTP_PORT·D_TCP_PORT와 같음"
 [[ $D_CONSOLE =~ ^[01]$ ]] || die "D_CONSOLE은 0 또는 1"
 [ "$1" != auto ] || [ "$D_CONSOLE" = 1 ] || die "auto는 D 관제 연결 확인이 필요함 (D_CONSOLE=1)"
+D_CCTV=${D_CCTV:-0}
+[[ $D_CCTV =~ ^[01]$ ]] || die "D_CCTV은 0 또는 1"
+[ "$D_CCTV" = 0 ] || [ "$D_CONSOLE" = 1 ] || die "D_CCTV=1은 D 관제가 필요함 (D_CONSOLE=1)"
+CCTV_TOPIC=/cctv/image_raw                                # A 교실 월드·bridge.yaml의 고정 CCTV
 CAM_HZ=${C_DEMO_CAMERA_HZ:-}
 case "$CAM_HZ" in
   '') CAM_PROFILE=original ;;
@@ -73,6 +81,20 @@ if [ -n "${B_ENTRYPOINT:-}" ]; then
   [ -f "$B_ENTRYPOINT" ] || die "B_ENTRYPOINT 파일 없음: $B_ENTRYPOINT"
   [[ $B_ENTRYPOINT == *.py ]] || die "B_ENTRYPOINT는 .py 파일"
 fi
+# ROS 인자 값은 YAML로 읽힌다. 읽은 값이 글자 그대로가 아닌 경로(': ', ' #', 줄바꿈 등)는 거부
+plain_path() {
+  python3 -c 'import sys, yaml
+p = sys.argv[1]
+try: ok = p.startswith("/") and p.isprintable() and yaml.safe_load(p) == p
+except yaml.YAMLError: ok = False
+sys.exit(0 if ok else 1)' "$1"
+}
+ZONES=
+if [ -n "${ZONES_FILE:-}" ]; then
+  [ -f "$ZONES_FILE" ] || die "ZONES_FILE 파일 없음: $ZONES_FILE"
+  ZONES=$(realpath -- "$ZONES_FILE") || die "ZONES_FILE 경로 실패: $ZONES_FILE"
+  plain_path "$ZONES" || die "ZONES_FILE 경로에 ROS 인자로 넘길 수 없는 글자: $ZONES"
+fi
 
 set +u
 source /opt/ros/jazzy/setup.bash
@@ -84,6 +106,13 @@ D_YAML=$ROOT/install/robot_console/share/robot_console/config/console.yaml
 VENV_SITE=${PPE_VENV:-$HOME/venvs/ppe-train}/lib/python3.12/site-packages
 [ -d "$VENV_SITE/rfdetr" ] || [ "$DRY" = 1 ] || die "B 인식 환경 없음: $VENV_SITE/rfdetr (PPE_VENV)"
 B_PYTHONPATH="${PYTHONPATH:+$PYTHONPATH:}$VENV_SITE"
+# 구역 파일은 설치된 B가 쓰는 검사로 미리 읽어 본다 (B launch는 모르는 인자를 조용히 넘길 수 있음)
+if [ -n "$ZONES" ]; then
+  python3 -c 'import sys
+from robot_perception.zones import load_zones
+print("위험구역:", [z.zone_id for z in load_zones(sys.argv[1])[1]] or sys.exit("구역이 비어 있음"))' "$ZONES" \
+    || die "ZONES_FILE을 설치된 B가 읽을 수 없음: $ZONES (B 설치본이 오래됐으면 colcon build)"
+fi
 # C 텔레메트리 모듈이 설치본에 있는지 (import 없이 찾기만). 없으면 D를 띄울 수 없다(직접 구독 대안 없음).
 # telemetry_image(그리기 없는 JPEG)까지 본다: 오래된 설치본의 라벨 그리던 서버가 실행되지 않게.
 TM_MODULES=ok
@@ -121,6 +150,10 @@ if [ -e "$OUT" ] || [ -L "$OUT" ]; then
 fi
 mkdir -p "$OUT" || die "로그 폴더 실패: $OUT"
 [ -w "$OUT" ] || die "OUT에 쓸 수 없음: $OUT"
+OUT=$(cd "$OUT" && pwd) || die "OUT 절대 경로 실패"
+plain_path "$OUT" || die "OUT 경로에 ROS 인자로 넘길 수 없는 글자: $OUT"
+# 실행마다 새 DB (사용자 결정 12-22, D #90): C db_path와 D mission_db_path에 같은 절대 경로를 넘긴다
+MISSION_DB=$OUT/mission.db
 echo "로그: $OUT"
 
 # ---- 실행 인자 기록 (실제로 쓰는 값) ----
@@ -147,13 +180,16 @@ else
          use_sim_time:=true params_file:="$B_YAML")
   B_MODE="real launch(perception.launch.py source:=real)"
 fi
-C_PARAMS=(-p env:=gazebo -p use_sim_time:=true -p db_path:="$OUT/mission.db"
+if [ -n "$ZONES" ]; then      # 비우면 B 인자는 전과 똑같다
+  if [ -n "${B_ENTRYPOINT:-}" ]; then B_CMD+=(-p zones.file:="$ZONES"); else B_CMD+=(zones_file:="$ZONES"); fi
+fi
+C_PARAMS=(-p env:=gazebo -p use_sim_time:=true -p db_path:="$MISSION_DB"
           -p d_tcp_enable:=true -p d_tcp_host:=127.0.0.1 -p d_tcp_port:="$D_TCP_PORT")
 if [ ${#MCMD[@]} -gt 0 ]; then
   C_CMD=("${MCMD[@]}" --ros-args --params-file "$C_YAML" "${C_PARAMS[@]}")
 else
   C_CMD=(ros2 launch robot_mission mission.launch.py env:=gazebo params_file:="$C_YAML"
-         use_fake_b:=false db_path:="$OUT/mission.db" d_tcp_enable:=true d_tcp_port:="$D_TCP_PORT")
+         use_fake_b:=false db_path:="$MISSION_DB" d_tcp_enable:=true d_tcp_port:="$D_TCP_PORT")
 fi
 # D = C 텔레메트리 경로 (TELEMETRY.md): C telemetry_server가 A·B 입력 5개를 구독하고 영상은 JPEG(최대
 # 15 fps)으로, D 어댑터 telemetry_console(D ConsoleNode 상속)이 그것만 받는다. 비상 정지는 D가 A에 직접.
@@ -161,7 +197,8 @@ T_CMD=(python3 -u -B -m robot_mission.telemetry_server --ros-args -p use_sim_tim
 D_CMD=(python3 -u -B -m robot_mission.telemetry_console --ros-args --params-file "$D_YAML"
        -p http_host:=127.0.0.1 -p http_port:="$D_HTTP_PORT" -p mission_link:=tcp
        -p mission_tcp_host:=127.0.0.1 -p mission_tcp_port:="$D_TCP_PORT" -p use_sim_time:=true
-       -p camera_transport:=compressed)
+       -p camera_transport:=compressed -p mission_db_path:="$MISSION_DB")
+if [ "$D_CCTV" = 1 ]; then D_CMD+=(-p cctv_topic:="$CCTV_TOPIC" -p cctv_transport:=raw); fi
 {
   echo "root=$ROOT"; echo "commit=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)"
   echo "ROS_DOMAIN_ID=$ROS_DOMAIN_ID GZ_PARTITION=$GZ_PARTITION FASTDDS_BUILTIN_TRANSPORTS=$FASTDDS_BUILTIN_TRANSPORTS"
@@ -176,7 +213,10 @@ D_CMD=(python3 -u -B -m robot_mission.telemetry_console --ros-args --params-file
   echo "b_yaml=$B_YAML sha256=$(sha256sum "$B_YAML" | cut -c1-16) (src sha256=$(sha256sum src/robot_perception/config/perception.yaml | cut -c1-16))"
   echo "b_mode=$B_MODE use_fake_b=false b_pythonpath_extra=$VENV_SITE (B only)"
   echo "d_console=$D_CONSOLE d_http=127.0.0.1:$D_HTTP_PORT c_tcp=127.0.0.1:$D_TCP_PORT mission_link=tcp"
+  echo "mission_db=$MISSION_DB (실행마다 새 파일, C db_path = D mission_db_path)"
+  echo "zones_file=${ZONES:-없음}$([ -z "$ZONES" ] || echo " sha256=$(sha256sum "$ZONES" | cut -c1-16) (B 임시 값, 진단 전용: zone_watch.log)")"
   if [ "$D_CONSOLE" = 1 ]; then
+    echo "d_cctv=$D_CCTV$([ "$D_CCTV" = 0 ] || echo " $CCTV_TOPIC raw D 직접 구독 (표시용)")"
     echo "d_route=c_telemetry c_telemetry=127.0.0.1:$C_TELEMETRY_PORT camera_transport=compressed ros_fallback=none telemetry_modules=$TM_MODULES logs=telemetry.log,console.log"
     printf 't: C_TELEMETRY_PORT=%s' "$C_TELEMETRY_PORT"; printf ' %q' "${T_CMD[@]}"; echo
   fi
@@ -192,6 +232,8 @@ rec=("${PIPESTATUS[@]}")
 cp "$C_YAML" "$OUT/used_mission.yaml" || die "기록 실패: used_mission.yaml"
 cp "$B_YAML" "$OUT/used_perception.yaml" || die "기록 실패: used_perception.yaml"
 if [ "$D_CONSOLE" = 1 ]; then cp "$D_YAML" "$OUT/used_console.yaml" || die "기록 실패: used_console.yaml"; fi
+if [ -n "$ZONES" ]; then cp "$ZONES" "$OUT/used_zones.yaml" || die "기록 실패: used_zones.yaml"; fi
+[ ! -e "$MISSION_DB" ] && [ ! -L "$MISSION_DB" ] || die "임무 DB가 이미 있음 (덮어쓰지 않음): $MISSION_DB"
 if [ "$DRY" = 1 ]; then echo "DRY_RUN: 아무것도 띄우지 않음"; exit 0; fi
 
 # ---- 실행: 이 스크립트가 띄운 프로세스 그룹만 정리 ----
@@ -222,6 +264,9 @@ PYTHONPATH="$B_PYTHONPATH" "${B_CMD[@]}" > "$OUT/perception.log" 2>&1 & PIDS+=($
 if [ "$D_CONSOLE" = 1 ]; then
   C_TELEMETRY_PORT="$C_TELEMETRY_PORT" "${T_CMD[@]}" > "$OUT/telemetry.log" 2>&1 & PIDS+=($!)
   C_TELEMETRY_PORT="$C_TELEMETRY_PORT" "${D_CMD[@]}" > "$OUT/console.log" 2>&1 & PIDS+=($!)
+fi
+if [ -n "$ZONES" ]; then
+  python3 -u -B "$HERE/zone_watch.py" "$OUT/zone_events.jsonl" "$OUT/zone_summary.json" > "$OUT/zone_watch.log" 2>&1 & PIDS+=($!)
 fi
 if [ -n "$BAG" ]; then
   ros2 bag record -o "$OUT/bag" /perception/observations /mission_demo/mission_state \
@@ -263,6 +308,10 @@ with open(out, 'w', encoding='utf-8') as f:
 sys.exit(0 if ok else 1)
 PY
   [ $? = 0 ] || die "D가 C 텔레메트리에 연결되지 않음 — 준비 안 됨 ($OUT/telemetry.json, telemetry.log)"
+  # D가 이 실행의 C DB를 읽는지, 켰으면 CCTV 설정이 적용됐는지 (오래된 설치본이면 여기서 걸림)
+  CCTV_CHECK=(); [ "$D_CCTV" = 0 ] || CCTV_CHECK=(--cctv "$CCTV_TOPIC")
+  python3 "$HERE/d_inputs_check.py" "$D_HTTP_PORT" "$MISSION_DB" "$OUT/d_inputs.json" 15 "${CCTV_CHECK[@]}" \
+    || die "D가 이 실행의 임무 DB 또는 CCTV를 쓰지 않음 — 준비 안 됨 ($OUT/d_inputs.json, console.log)"
 fi
 
 if [ "$1" = auto ]; then
@@ -272,6 +321,11 @@ if [ "$1" = auto ]; then
   rc=${st[0]}
   [ "$rc" = 124 ] && { echo "RESULT 시간 초과 (${AUTO_TIMEOUT}s)" | tee -a "$OUT/auto.log"; rc=124; }
   [ "${st[1]}" = 0 ] || { echo "run.sh: auto.log 기록 실패 (tee exit ${st[1]})" >&2; [ "$rc" = 0 ] && rc=3; }
+  if [ "$rc" = 0 ]; then       # 완료한 임무가 D 이력에도 같은 DB에서 보이는지
+    mid=$(grep -oE 'RESULT 복귀 완료 mission_id=[^ ]+$' "$OUT/auto.log" | tail -1); mid=${mid##*=}
+    [ -n "$mid" ] && python3 "$HERE/d_inputs_check.py" "$D_HTTP_PORT" "$MISSION_DB" "$OUT/d_history.json" 10 --mission "$mid" \
+      || { echo "run.sh: 임무는 끝났지만 D 이력에서 확인되지 않음 ($OUT/d_history.json)" >&2; rc=4; }
+  fi
   echo "auto_exit=$rc" >> "$OUT/run_args.txt" || { echo "run.sh: auto_exit 기록 실패" >&2; [ "$rc" = 0 ] && rc=3; }
   exit "$rc"
 else

@@ -51,6 +51,8 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
 - The D console TCP link (d_link): off unless d_tcp_enable, default 127.0.0.1:8765, its
   messages, kinds, state names and codes are C proposal, not agreed with D (C-D1.6). No
   authentication. The /mission_demo endpoints stay (C-D1.6 10, option 1).
+- D lost for 10 s switches auto mode off, reason d_disconnected (agreed, D reply #90);
+  when the 10 s start and what counts as connected is C provisional, see d_outage.
 - Mission ID demo-<uuid> and goal ID <mission ID>/handover|base: C provisional format,
   D reads it from the DB, not agreed (C-D1).
 - dock_point, dock_radius_m: A's charging position and radius, for display only; unset
@@ -73,6 +75,7 @@ import json
 import math
 import os
 import signal
+import sqlite3
 import time
 import uuid
 
@@ -83,7 +86,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
-from robot_mission import a_link, d_link, dock_evidence, obs_interval
+from robot_mission import a_link, d_link, d_outage, dock_evidence, obs_interval
 from robot_mission.mission_bridge import (
     MissionBridge, one_line, receipt_timeout_problem, SimConfig)
 from robot_mission.observation_reader import OBSERVATION_QOS
@@ -221,6 +224,12 @@ class MissionNode(Node):
             raise StartRefused('; '.join(problems))
 
         self.env, self.link, self.events = env, None, deque()
+        # One ID per run of this node, in the DB records and in D's hello alike.
+        self.run_id = uuid.uuid4().hex
+        # D disconnect policy; never blocks while the TCP link is off (see d_outage).
+        self.d_outage, self._d_off_failed = d_outage.DOutage(), False
+        d_policy = {'env': env, 'run_id': self.run_id,
+                    'd_auto_blocked': self.d_outage.blocked}
         self._draining, self.closing = False, False
         self.odom_finite = False  # whether the newest odometry values were usable
         # True from the moment a stop signal arrives; main() connects the Stopper.
@@ -232,11 +241,11 @@ class MissionNode(Node):
                 f'demo_approve_once={once} settings={asdict(config)} '
                 'signals: publish /mission_demo/command, subscribe /mission_demo/status')
             self.pub = self.create_publisher(String, '/mission_demo/command', 10)
-            self.bridge = MissionBridge(
+            self.bridge = self._open_bridge(
                 db_path, publish=self.publish_command, log=self._write_log,
                 command_ready=lambda: self.pub.get_subscription_count() > 0,
                 config=config, demo_approve_once=once, auto_allowed=self._auto_allowed,
-                limit_abort_retry=env in ABORT_LIMIT_ENVS)
+                limit_abort_retry=env in ABORT_LIMIT_ENVS, **d_policy)
             self.create_subscription(String, '/mission_demo/status', self.on_status, 50)
         else:
             # A reports at 5 Hz; its status is alive for status_timeout_sec.
@@ -261,12 +270,15 @@ class MissionNode(Node):
                 f'{a["stalled_topic"]} (Bool, transient local) and '
                 f'{a["stop_reason_topic"]} (UInt8); heartbeat {self.heartbeat_text()}. '
                 'No velocity or e-stop output.')
-            self.bridge = MissionBridge(
+            self.bridge = self._open_bridge(
                 db_path, publish=self.publish_command, log=self._write_log,
                 command_ready=self._a_ready, config=config,
                 robot_inputs=self.link.readiness, on_close=self._closed_on_site,
                 robot_moving=self.robot_moving, auto_allowed=self._auto_allowed,
-                dock=self.dock_state, limit_abort_retry=self.env in ABORT_LIMIT_ENVS)
+                dock=self.dock_state, limit_abort_retry=self.env in ABORT_LIMIT_ENVS,
+                **d_policy)
+        # Newest dispatch_log row about auto mode already told or older than this run.
+        self._d_off_seq = self.bridge.controller.auto['seq']
         # 진단 전용 (obs_interval): 판정·한도·명령에 쓰지 않는다.
         self.obs_diag = obs_interval.ObsIntervalDiag(
             receipt_limit_ns=config.frame_receipt_timeout_ns)
@@ -303,14 +315,25 @@ class MissionNode(Node):
         self.create_timer(0.1, self.on_timer, clock=steady)
         self.create_timer(PERF_PERIOD_SEC, self.publish_perf, clock=steady)
 
+    def _open_bridge(self, db_path, **kwargs):
+        """Open the mission DB; refuse the start if it cannot be used (exit code 2)."""
+        try:
+            return MissionBridge(db_path, **kwargs)
+        except sqlite3.Error as error:
+            # A newer schema version, not a database, no such directory, locked...
+            reason = f'mission database db_path={db_path} cannot be used: {error}'
+            self.log('error', f'start refused: {reason}')
+            raise StartRefused(reason) from error
+
     def _start_d_link(self, tcp, points, map_frame):
         """Open the D console TCP server last, so nothing after it can refuse the start."""
-        protocol = d_link.Protocol(env=self.env, run_id=uuid.uuid4().hex)
+        protocol = d_link.Protocol(env=self.env, run_id=self.run_id)
 
         try:
             # Errors (busy, overload) are built when sent, so sent_ms is the sending time.
             self.d_server = d_link.Server(tcp['host'], tcp['port'], encode=protocol.encode,
-                                          error=protocol.error)
+                                          error=protocol.error, on_up=self.d_outage.up,
+                                          on_down=self.d_outage.down)
         except OSError as error:
             reason = f'd_tcp {tcp["host"]}:{tcp["port"]} cannot be opened: {error}'
             self.log('error', f'start refused: {reason}')
@@ -359,6 +382,48 @@ class MissionNode(Node):
                 'connected': bool(server and server.connected),
                 'errors': server.errors if server else 0}
 
+    def _apply_d_outage(self):
+        """
+        Switch auto mode off once D has been lost for 10 s (d_outage), and save it.
+
+        Until it is saved it is tried again every tick, and the bridge opens no automatic
+        mission meanwhile (d_auto_blocked). The open mission is not touched.
+        """
+        if self.closing or self.stop_requested():
+            return
+
+        def turn_off():
+            ok, self._d_off_text = self.bridge.d_disconnected(
+                self.now(), time.monotonic_ns())
+            return ok
+
+        saved = self.d_outage.settle(time.monotonic_ns(), turn_off)
+        if saved:
+            self._log_d_off()
+        elif saved is False and not self._d_off_failed:
+            self.log('error', 'D link: lost, but auto mode off is not saved (retrying, no '
+                              f'automatic dispatch meanwhile): {self._d_off_text}')
+        if saved is not None:
+            self._d_off_failed = not saved
+
+    def _log_d_off(self):
+        """Say what the outage did: switched auto mode off, or found it off already."""
+        lost = f'D link: lost for {self.d_outage.limit_ns / NS_PER_SEC:g} s'
+        try:
+            auto = self.bridge.controller.auto
+        except sqlite3.Error as error:
+            self.log('warn', f'{lost}, auto mode is off (reason unreadable: {error})')
+            return
+        # The bridge may have switched it off itself just before this call, so its answer
+        # does not tell; a new row with our reason does.
+        reasons = auto.get('reasons', [])
+        if reasons == ['d_disconnected'] and auto['seq'] > self._d_off_seq:
+            self._d_off_seq = auto['seq']
+            self.log('warn', f'{lost}, auto mode switched off; an open mission goes on')
+        else:
+            self.log('info', f'{lost}, nothing changed: auto mode was already off '
+                             f'reasons={",".join(reasons)}')
+
     def _serve_d_link(self):
         """Timer part of the TCP link: restart a dead thread, drain with a new budget."""
         if self.console is None or self.d_server is None:
@@ -383,7 +448,8 @@ class MissionNode(Node):
         # sends. Lines beyond it wait for the next tick.
         self._d_budget -= self.console.drain(
             self.d_server.inbox, self.now(), time.monotonic_ns(), after_line=self._drain,
-            max_lines=max(0, self._d_budget), live=self.d_server.live)
+            max_lines=max(0, self._d_budget), live=self.d_server.live,
+            before=self._apply_d_outage)
 
     def _start_a(self, a, points, config):
         # Imported here so the mock run needs neither Nav2 nor the new interfaces.
@@ -787,6 +853,7 @@ class MissionNode(Node):
         if self._tick_mono is not None:
             self.perf.sample('tick_gap_ms', start - self._tick_mono)
         self._tick_mono = start
+        self._apply_d_outage()   # before anything of this tick can dispatch
         if self.link is not None:
             requests, events = self.link.tick(self.now(), time.monotonic_ns())
             self._run(requests)
@@ -894,6 +961,8 @@ class MissionNode(Node):
         return self._operator(self.bridge.resume, response)
 
     def on_auto_on(self, request, response):
+        if not self._shutting_down(response):
+            self._apply_d_outage()   # save an owed off first, so it cannot undo this one
         return self._operator(self.bridge.auto_on, response)
 
     def on_auto_off(self, request, response):
