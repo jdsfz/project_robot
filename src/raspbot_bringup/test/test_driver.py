@@ -1,5 +1,11 @@
 import math
+import signal
+import subprocess
+import sys
+import time
+from types import SimpleNamespace
 
+from geometry_msgs.msg import Twist
 import pytest
 from raspbot_bringup.raspbot_driver import integrate, RaspbotDriver, to_power, wheel_speeds
 from rclpy.parameter import Parameter
@@ -69,4 +75,101 @@ def test_driver_timers_use_steady_clock():
         assert [t.clock.clock_type for t in node.timers] == [ClockType.STEADY_TIME] * 2  # tick·초음파
         node.destroy_node()
     finally:
+        rclpy.shutdown()
+
+
+class FakeBot:
+    """Raspbot_Lib 처럼 통신이 끊기면 예외 없이 None 을 돌려주는 가짜 보드."""
+
+    def __init__(self, data=None):
+        self.data = data
+        self.writes = []
+
+    def read_data_array(self, reg, length):
+        return self.data
+
+    def __getattr__(self, name):
+        return lambda *args: self.writes.append((name, *args))
+
+
+def use_fake_lib(monkeypatch, bot):
+    monkeypatch.setitem(sys.modules, 'Raspbot_Lib', SimpleNamespace(Raspbot=lambda: bot))
+
+
+def test_board_without_response_refuses_start(monkeypatch):
+    """C-A4 #9: 라이브러리는 있어도 보드가 응답하지 않으면 시작 거부."""
+    import rclpy
+    bot = FakeBot(None)
+    use_fake_lib(monkeypatch, bot)
+    rclpy.init()
+    try:
+        with pytest.raises(RuntimeError, match='응답하지 않음.*mock:=true'):
+            RaspbotDriver()
+        assert bot.writes == []
+    finally:
+        rclpy.shutdown()
+
+
+def test_ultrasonic_failure_publishes_nothing(monkeypatch):
+    """읽기 실패를 inf(앞이 비었음)로 내지 않고, 콜백도 죽지 않는다."""
+    import rclpy
+    bot = FakeBot([1])
+    use_fake_lib(monkeypatch, bot)
+    rclpy.init()
+    try:
+        node = RaspbotDriver()
+        sent = []
+        monkeypatch.setattr(node.scan_pub, 'publish', sent.append)
+        node.read_ultrasonic()
+        assert math.isclose(sent[0].ranges[0], 0.257, abs_tol=1e-6)  # 0x0101 mm
+
+        bot.data = None
+        node.read_ultrasonic()
+
+        def broken(reg, length):
+            raise OSError('I2C')
+        bot.read_data_array = broken
+        node.read_ultrasonic()
+        assert len(sent) == 1
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()
+
+
+@pytest.mark.parametrize('sig', [signal.SIGTERM, signal.SIGINT])
+def test_signal_stops_motors(sig, tmp_path, monkeypatch):
+    """A-SAF-03: launch 가 SIGTERM 으로 꺼도 모터 0 을 내고 정상 종료."""
+    import rclpy
+    monkeypatch.setenv('ROS_DOMAIN_ID', '94')  # 다른 시뮬·실물에 명령이 새지 않게
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
+    log = tmp_path / 'driver.log'
+
+    def motor_lines():
+        return [x for x in log.read_text().splitlines() if '모터 {' in x]
+
+    with log.open('w') as f:
+        # cmd_timeout 을 길게: 마지막 0 이 명령 만료가 아니라 종료 정리에서 나온 것임을 보장
+        proc = subprocess.Popen(
+            [sys.executable, '-c',
+             'import sys; from raspbot_bringup.raspbot_driver import main; sys.exit(main())',
+             '--ros-args', '-p', 'mock:=true', '-p', 'cmd_timeout:=60.0'],
+            stdout=f, stderr=subprocess.STDOUT)
+    rclpy.init()
+    try:
+        node = rclpy.create_node('test_cmd')
+        pub = node.create_publisher(Twist, 'cmd_vel_safe', 10)
+        cmd = Twist()
+        cmd.linear.x = 0.1
+        deadline = time.monotonic() + 20
+        while not any("'fl': 27" in x for x in motor_lines()):
+            assert time.monotonic() < deadline, log.read_text()
+            pub.publish(cmd)
+            time.sleep(0.1)
+        proc.send_signal(sig)
+        assert proc.wait(timeout=5) == 0, log.read_text()
+        assert "{'fl': 0, 'rl': 0, 'fr': 0, 'rr': 0}" in motor_lines()[-1]
+        node.destroy_node()
+    finally:
+        proc.kill()
+        proc.wait()
         rclpy.shutdown()
