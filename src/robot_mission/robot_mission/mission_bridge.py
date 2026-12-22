@@ -43,6 +43,11 @@ SIM_ONLY_STOP_TIMEOUT_NS = 2_000_000_000
 SIM_ONLY_REDISPATCH_NS = 300_000_000_000
 SIM_ONLY_AUTO_COOLDOWN_NS = 30_000_000_000
 
+# Locker stop before the handover (user decision 12-21, asked by A), off unless switched on.
+# How long the robot waits there for the operator to confirm the load: C provisional
+# (C 임의, 다른 파트 미합의), loading was never timed.
+SIM_ONLY_LOAD_TIMEOUT_NS = 120_000_000_000
+
 # Self-approval is limited to the camera ID of B's fake publisher.
 DEMO_CAMERA_ID = 'fake_cctv_0'
 
@@ -92,6 +97,10 @@ class SimConfig:
     auto_cooldown_ns: int = SIM_ONLY_AUTO_COOLDOWN_NS
     # Gazebo demo only, see MissionBridge._receipt_ok. None: frame_timeout_ns on both clocks.
     frame_receipt_timeout_ns: int | None = None
+    # mock and Gazebo only, see locker_problem. While on, loaded above is ignored: only
+    # confirm_load says that the helmet is on the robot.
+    locker_enabled: bool = False
+    load_timeout_ns: int = SIM_ONLY_LOAD_TIMEOUT_NS
 
 
 def receipt_timeout_problem(env, config):
@@ -106,6 +115,20 @@ def receipt_timeout_problem(env, config):
             or not 0 < age <= value <= MAX_FRAME_RECEIPT_TIMEOUT_NS):
         return (f'{name} must be an integer from sim_frame_timeout_ns ({age!r}) to '
                 f'{MAX_FRAME_RECEIPT_TIMEOUT_NS}, got {value!r}')
+    return ''
+
+
+def locker_problem(env, config):
+    """Return why the locker settings must refuse the start, or ''."""
+    # Checked while off too: the Controller takes no other value.
+    if type(config.load_timeout_ns) is not int or config.load_timeout_ns <= 0:
+        return f'sim_load_timeout_ns must be an integer > 0, got {config.load_timeout_ns!r}'
+    if config.locker_enabled is False:
+        return ''
+    if config.locker_enabled is not True:
+        return f'sim_locker_enabled must be true or false, got {config.locker_enabled!r}'
+    if env not in ('mock', 'gazebo'):
+        return f'sim_locker_enabled is for mock and Gazebo only, refused for env={env}'
     return ''
 
 
@@ -206,7 +229,8 @@ class MissionBridge:
                 redispatch_ns=config.redispatch_ns,
                 cooldown_ns=config.auto_cooldown_ns),
             limit_abort_retry=limit_abort_retry, env=env, run_id=run_id,
-            config_version=config.config_version)
+            config_version=config.config_version, locker_enabled=config.locker_enabled,
+            load_timeout_ns=config.load_timeout_ns)
         self.run_id = self.controller.run_id
         self.frame, self.frame_mono = None, 0
         self._frame_ns = 0      # ROS time at which self.frame arrived
@@ -279,7 +303,9 @@ class MissionBridge:
             source_ok=(f is not None and f.source_status == SOURCE_CAMERA_OK
                        and self._receipt_ok(mono, ros_now)),
             handover_point=c.handover_point, map_version=c.map_version,
-            config_version=c.config_version, loaded=c.loaded,
+            config_version=c.config_version,
+            # With the locker stop only the mission's own confirmed load counts.
+            loaded=None if c.locker_enabled else c.loaded,
             sensors_ok=robot['sensors_ok'], battery=robot['battery'],
             robot_ready=alive and self.session is not None and bool(self.command_ready()),
             robot_session=self.session,
@@ -506,7 +532,7 @@ class MissionBridge:
             inputs = self.inputs(mono, now, ros_now=now)
             # Only the return goal to base (after a receipt or an unreceived return)
             # takes A's readiness here; the Controller still checks robot_unmet and the
-            # stop evidence. A handover claim sets its own readiness after its full
+            # stop evidence. A handover or locker claim sets its own readiness after its full
             # checks, so a mission opened without inputs (old DB) never starts on it.
             self._send(self.controller.handle(
                 'claim', m.goal, m.session, now=now, frame=self.frame, inputs=inputs,
@@ -1153,6 +1179,70 @@ class MissionBridge:
         except sqlite3.Error as error:
             return False, f'refused: storage_failure {error}'
 
+    def confirm_load(self, request_id, operator, mission_id, now, mono):
+        """
+        Operator says the helmet is on the robot at the locker. Return (success, message).
+
+        The Controller decides (the mission named, waiting there, standing still, in
+        time) and then opens the handover goal, which is claimed here at once with its
+        own checks. Only reachable with locker_enabled. The request and its reason names
+        are C proposals, not agreed with A or D (C 제안, 다른 파트 미합의).
+        """
+        self._who('confirm_load', request_id, operator)
+        if not self.config.locker_enabled:
+            return self._refused('confirm_load', ['locker_disabled'])
+        if now <= 0:
+            return False, 'refused: clock_unset'
+        try:
+            inputs, _ = self._start(now, mono)
+            if self.estop_state(mono)[0] == 'active':
+                return self._refused('confirm_load', ['estop_active'])
+            ok, reason = self.controller.confirm_load(
+                request_id, operator, mission_id, inputs, now=now)
+            if not ok:
+                # The watch above may have ended the wait: send the robot back now.
+                self._claim(now, mono)
+                return self._refused('confirm_load', [reason])
+            self.log('info', f'load confirmed by the operator mission_id={mission_id}')
+            self._report()
+            self._claim(now, mono)
+            self._report()
+            return True, f'loaded: mission {mission_id}, handover goal next'
+        except sqlite3.Error as error:
+            return False, f'refused: storage_failure {error}'
+
+    def reconfirm_target(self, request_id, operator, mission_id, track_id, now, mono):
+        """
+        Operator names the worker again at the handover point. Return (success, message).
+
+        On the way over the locker the robot loses sight of the worker, and B may give a
+        new track ID. C never picks one itself: the operator names it, and the Controller
+        takes it only on its own conditions and records the old and the new target. Moves
+        nothing and records no receipt; receive stays a request of its own. Only with
+        locker_enabled. Name and rules are C provisional (C 임의, 다른 파트 미합의).
+        """
+        self._who('reconfirm_target', request_id, operator)
+        if not self.config.locker_enabled:
+            return self._refused('reconfirm_target', ['locker_disabled'])
+        if now <= 0:
+            return False, 'refused: clock_unset'
+        try:
+            inputs, _ = self._start(now, mono)
+            if self.estop_state(mono)[0] == 'active':
+                return self._refused('reconfirm_target', ['estop_active'])
+            if self.frame is None:
+                return self._refused('reconfirm_target', ['no_frame'])
+            ok, reason = self.controller.reconfirm_target(
+                request_id, operator, mission_id, track_id, self.frame, inputs, now=now)
+            if not ok:
+                return self._refused('reconfirm_target', [reason])
+            self.log('warn', f'target named again by the operator mission_id={mission_id} '
+                             f'track_id={track_id}; the receipt is still open')
+            self._report()
+            return True, f'reconfirmed: mission {mission_id}, track {track_id}, not received yet'
+        except sqlite3.Error as error:
+            return False, f'refused: storage_failure {error}'
+
     def return_unreceived(self, now, mono, *, request_id=None, operator=None):
         """Operator approval in operator_wait to go back without receipt."""
         self._who('return_unreceived', request_id, operator)
@@ -1179,7 +1269,7 @@ class MissionBridge:
 
     def resume(self, now, mono, *, request_id=None, operator=None):
         """
-        Operator resume in operator_wait: a new handover goal on a new observation.
+        Operator resume in operator_wait: a new handover or locker goal.
 
         A return waiting after an emergency stop (point base) is resumed instead with
         _resume_return, which needs no B frame (C-A9 #8).
@@ -1206,7 +1296,7 @@ class MissionBridge:
             self._report()
             self._claim(now, mono)
             self._report()
-            return True, f'resumed: mission {m.mid}, new handover goal next'
+            return True, f'resumed: mission {m.mid}, new {m.point} goal next'
         except sqlite3.Error as error:
             return False, f'refused: storage_failure {error}'
 
@@ -1291,6 +1381,11 @@ class MissionBridge:
                  # [C proposal], not agreed with A or D (C-A9 #8): active, released, unknown.
                  'estop': self.estop_state(mono)[0],
                  'mission_id': '', 'phase': 'idle'}
+        if self.config.locker_enabled:
+            # Absent while the feature is off, so that state stays as it was.
+            # [C proposal], not agreed with D.
+            data |= {'locker_enabled': True, 'loaded': False, 'load_started_ns': 0,
+                     'load_timeout_ns': self.config.load_timeout_ns}
         if m is None:
             return data
         recheck = self._recheck if (self._recheck or {}).get('mission') == m.mid else {}
@@ -1307,6 +1402,8 @@ class MissionBridge:
         # judgement saw the robot still when the operator closed on site; False: C could
         # not tell (no fresh /odom, or mock). None: not closed on site.
         data['close_stop_checked'] = closed.get('robot_moving') is False if closed else None
+        if self.config.locker_enabled:
+            data |= {'loaded': m.loaded, 'load_started_ns': m.load_started_ns}
         return data | {
             'mission_id': m.mid, 'phase': m.phase, 'open': m.phase not in CLOSED,
             'point': m.point, 'recovering': m.recovering, 'reason': m.reason,

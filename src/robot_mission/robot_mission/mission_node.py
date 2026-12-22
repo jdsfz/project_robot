@@ -42,6 +42,14 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
 - sim_frame_receipt_timeout_ns (unset by default, env=gazebo only, at most 2 s): wall
   limit of the B receipt while the frame is younger than sim_frame_timeout_ns on the ROS
   clock. Only the Gazebo demo file sets it; not agreed with B (C-B1 #4).
+- sim_locker_enabled (off by default; mock and Gazebo only, real refuses it): the robot
+  first stops at point_locker (A's simulation value) and goes on only after the operator
+  confirmed the load (bridge.confirm_load). sim_loaded is then ignored. Without a
+  confirmation within sim_load_timeout_ns (120 s on the ROS clock, never measured) it
+  returns unreceived. The request comes over the D link or as the same JSON line on the
+  String topic /mission_demo/confirm_load, which also takes reconfirm_target; a Trigger
+  cannot name the mission. The stop is a user decision of 12-21; names, the time limit
+  and the requests are not agreed with A, B or D.
 - Subscription QoS: RobotStatus depth 10, /odom sensor_data (C-A1 #14).
 - A clock jump back of more than 1 s is treated as a reset (C-A1 #13); a late
   accepted goal is canceled again every 1 s (C-A1 #12); a refused cancel is only
@@ -88,7 +96,7 @@ from rclpy.node import Node
 from rclpy.signals import SignalHandlerOptions
 from robot_mission import a_link, d_link, d_outage, dock_evidence, obs_interval
 from robot_mission.mission_bridge import (
-    MissionBridge, one_line, receipt_timeout_problem, SimConfig)
+    locker_problem, MissionBridge, one_line, receipt_timeout_problem, SimConfig)
 from robot_mission.observation_reader import OBSERVATION_QOS
 from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
@@ -99,6 +107,9 @@ GUARDED = ('handover_point', 'map_version', 'config_version')
 # Settings that may keep their mock value outside mock but must be set on purpose.
 EXPLICIT = ('loaded', 'min_battery', 'frame_timeout_ns', 'response_timeout_ns',
             'stop_timeout_ns')
+# Where the helmet is loaded, map frame, used only with sim_locker_enabled. A's simulation
+# value (A request of 12-21, make_classroom.py HELMET_POSE); no value for the robot exists.
+LOCKER_POINT = (1.80, -3.25, -1.5708)
 # Replaced by RobotStatus values outside mock; never logged as if they were real.
 FROM_A = ('battery', 'sensors_ok')
 # Only here one resume per mission may retry an aborted handover goal (abort_retry_used);
@@ -110,6 +121,9 @@ CANCEL_ALL_EXPIRY_NS = 10 * NS_PER_SEC
 # tell a silent C from a quiet one. C provisional, not agreed with D (C-D1).
 STATE_PERIOD_NS = NS_PER_SEC
 STATE_TOPIC = '/mission_demo/mission_state'
+# C's own operator tool, only with sim_locker_enabled; see _start_local_requests.
+LOCAL_TOPIC = '/mission_demo/confirm_load'
+LOCAL_REPLY_TOPIC = '/mission_demo/confirm_load_reply'
 PERF_TOPIC = 'mission/performance'   # relative: follows the node namespace
 PERF_PERIOD_SEC = 1.0
 # B 관측 수신 진단 (obs_interval). 진단 전용: 결정·한도에 쓰지 않는다. 로그로만 낸다(새 토픽
@@ -179,6 +193,9 @@ class MissionNode(Node):
         problem = receipt_timeout_problem(env, config)
         if problem:
             type_problems.append(problem)
+        problem = locker_problem(env, config)
+        if problem:
+            type_problems.append(problem)
         a = {
             # Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07).
             'nav_action': declare('nav_action', '/navigate_to_pose'),
@@ -201,6 +218,12 @@ class MissionNode(Node):
         }
         # Config-file values, provisional until A confirms them (C-A2, C-A4 #5).
         points = {name: declare('point_' + name, None) for name in a_link.POINTS}
+        locker = declare('point_locker', list(LOCKER_POINT))
+        if config.locker_enabled is True:
+            if a_link.pose_of(locker, a['map_frame'] or 'map') is None:
+                type_problems.append('point_locker must be [x, y, yaw_rad]')
+            else:
+                points['locker'] = locker
         # A's battery_sim dock values (battery.yaml), copied by whoever configures C: not
         # agreed with A (C-A6). Unset is fine: the arrival is then shown as unset.
         self.dock, problem = dock_evidence.dock_of(
@@ -311,6 +334,8 @@ class MissionNode(Node):
         self._d_budget = d_link.REQUESTS_PER_TICK
         if tcp['enable']:
             self._start_d_link(tcp, points, a['map_frame'])
+        if config.locker_enabled:
+            self._start_local_requests()
         steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.create_timer(0.1, self.on_timer, clock=steady)
         self.create_timer(PERF_PERIOD_SEC, self.publish_perf, clock=steady)
@@ -327,7 +352,8 @@ class MissionNode(Node):
 
     def _start_d_link(self, tcp, points, map_frame):
         """Open the D console TCP server last, so nothing after it can refuse the start."""
-        protocol = d_link.Protocol(env=self.env, run_id=self.run_id)
+        protocol = d_link.Protocol(env=self.env, run_id=self.run_id,
+                                   locker=self.bridge.config.locker_enabled)
 
         try:
             # Errors (busy, overload) are built when sent, so sent_ms is the sending time.
@@ -358,6 +384,30 @@ class MissionNode(Node):
             f'D console TCP link listening on {host}:{port}: line JSON v'
             f'{d_link.PROTOCOL_VERSION}, C proposal, not agreed with D (C-D1.6); '
             'no authentication, no encryption')
+
+    def _start_local_requests(self):
+        """
+        Open C's own operator topics for the locker stop; none while it is off.
+
+        D holds the only TCP connection, so C's operator tool sends the same JSON line
+        here. C test path (C 임의, 다른 파트 미합의): D does not use it.
+        """
+        if self.console is None:
+            self.log('warn', f'{LOCAL_TOPIC} not opened: it needs d_tcp_enable. Without it '
+                             'the load cannot be confirmed and every trip returns unreceived')
+            return
+        self.local_pub = self.create_publisher(String, LOCAL_REPLY_TOPIC, 10)
+        self.create_subscription(String, LOCAL_TOPIC, self.on_local_request, 10)
+
+    def on_local_request(self, msg):
+        """Handle one operator line like a TCP line, on this (the executor) thread."""
+        if self.closing or self.stop_requested():
+            self.console.shutting_down = True
+        self._apply_d_outage()
+        for answer in self.console.on_local(msg.data.encode('utf-8', 'replace'),
+                                            self.now(), time.monotonic_ns()):
+            self.local_pub.publish(String(data=json.dumps(answer, ensure_ascii=False)))
+        self._drain()
 
     def close_d_link(self):
         """Refuse further TCP requests, then close the server and its thread."""
