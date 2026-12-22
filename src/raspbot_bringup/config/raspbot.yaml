@@ -8,6 +8,7 @@ raspbot_driver:
     max_power: 100           # Ctrl_Muto 허용 범위 확인 후 조정 (0~100 / 0~255)
     cmd_timeout: 0.5         # s, 드라이버 자체 명령 만료 (A-SAF-01)
     ultrasonic: true
-    camera_tilt: 70          # 상하 서보 각도. 90=수평, 작을수록 위. 70 = 위로 20도 (A-1 #4, 실측 후 확정)
+    camera_pan: 122          # 좌우 서보(ID 1). 122 = 정면, 작을수록 오른쪽 (B 실측 12-21, B 상세설계서 5.3)
+    camera_tilt: 49          # 상하 서보(ID 2). 25 = 수평, 클수록 위, 1당 약 0.85°. 49 = 위로 20° (A-1 #4, B 실측 12-21)
     motor_id: {fl: 0, rl: 1, fr: 2, rr: 3}    # manual_jiy.py 와 같음
     direction: {fl: 1, rl: 1, fr: 1, rr: 1}   # 바퀴가 거꾸로 돌면 -1

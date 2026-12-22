@@ -70,3 +70,36 @@ def test_driver_timers_use_steady_clock():
         node.destroy_node()
     finally:
         rclpy.shutdown()
+
+
+def test_servo_uses_measured_values_and_approaches_from_above(monkeypatch):
+    """B 실측(12-21): pan 122 정면, tilt 49 = 위로 20°, tilt 는 늘 위에서 내려와 맞춤."""
+    import sys
+    import types
+
+    import rclpy
+    calls = []
+
+    class FakeBot:
+        def Ctrl_Servo(self, sid, angle):  # noqa: N802  라이브러리 함수 이름 그대로
+            calls.append((sid, angle))
+
+        def Ctrl_Ulatist_Switch(self, state):  # noqa: N802
+            pass
+
+        def Ctrl_Muto(self, mid, speed):  # noqa: N802
+            pass
+
+        def read_data_array(self, reg, n):
+            return [0] * n
+
+    monkeypatch.setitem(sys.modules, 'Raspbot_Lib', types.SimpleNamespace(Raspbot=FakeBot))
+    monkeypatch.setattr('raspbot_bringup.raspbot_driver.time.sleep', lambda s: None)
+    rclpy.init()
+    try:
+        node = RaspbotDriver(parameter_overrides=[Parameter('ultrasonic', value=False)])
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()
+    assert calls[0] == (1, 122)
+    assert calls[1:] == [(2, 59), (2, 49)]

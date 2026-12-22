@@ -8,6 +8,7 @@
 오류를 남기고 종료 코드 1로 끝난다 (C-A4 #9: 모터가 안 붙었는데 정상처럼 보이면 안 됨).
 """
 import math
+import time
 
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
@@ -57,7 +58,8 @@ class RaspbotDriver(Node):
                          for i, w in enumerate(('fl', 'rl', 'fr', 'rr'))}
         self.direction = {w: d(f'direction.{w}', 1).value for w in WHEELS}
         self.use_ultrasonic = d('ultrasonic', True).value
-        self.camera_tilt = d('camera_tilt', 70).value
+        self.camera_pan = d('camera_pan', 122).value
+        self.camera_tilt = d('camera_tilt', 49).value
 
         self.bot = None
         if d('mock', False).value:
@@ -66,8 +68,12 @@ class RaspbotDriver(Node):
             try:
                 from Raspbot_Lib import Raspbot
                 self.bot = Raspbot()
-                self.bot.Ctrl_Servo(1, 90)  # 카메라 좌우 정면 (manual_jiy.py 와 같은 서보 번호)
+                self.bot.Ctrl_Servo(1, self.camera_pan)  # 카메라 좌우 (ID 1)
+                # 접근 방향에 따라 약 2° 달라짐(B 실측 12-21) → 늘 위에서 내려와 맞춤
+                self.bot.Ctrl_Servo(2, min(110, self.camera_tilt + 10))
+                time.sleep(0.3)
                 self.bot.Ctrl_Servo(2, self.camera_tilt)
+                time.sleep(0.5)
                 if self.use_ultrasonic:
                     self.bot.Ctrl_Ulatist_Switch(1)
             except Exception as e:  # noqa: BLE001  라이브러리 없음·I2C 오류 모두
