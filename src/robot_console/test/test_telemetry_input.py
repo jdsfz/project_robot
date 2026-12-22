@@ -45,11 +45,17 @@ class FakeRelay:
                 self.client = client
                 self.accepted += 1
 
-    def wait_client(self, timeout=4.0):
+    def wait_client(self, timeout=4.0, after=0):
+        """
+        손님을 받아 적을 때까지 기다린다.
+
+        링크가 「연결됨」이 된 것과 수락 스레드가 손님을 적은 것은 다른 시점이다. 보내기 전에 이것을 부른다.
+        after를 주면 받은 손님 수가 그보다 많아질 때까지 기다린다 (재접속한 새 손님인지 확인).
+        """
         end = time.monotonic() + timeout
         while time.monotonic() < end:
             with self._lock:
-                if self.client is not None:
+                if self.client is not None and self.accepted > after:
                     return True
             time.sleep(0.01)
         return False
@@ -162,13 +168,15 @@ def test_status_connecting_then_ok_then_lost_then_ok_again():
         assert wait_for(lambda: link.view()['status'] == tl.STATUS_OK)
         view = link.view()
         assert view['mode'] == 'telemetry' and view['connects'] == 1
+        assert relay.wait_client()                               # 손님을 적은 뒤에 보낸다
         assert relay.send(tl.KIND_STOP_REASON, b'\x00') and wait_for(lambda: rec.got)
         assert link.view()['packets']['stop_reason'] == 1
         assert link.view()['last_received'] is not None
         relay.drop()
         assert wait_for(lambda: link.view()['status'] == tl.STATUS_LOST)
         assert link.view()['disconnects'] == 1 and link.view()['last_error']
-        assert wait_for(lambda: relay.client is not None and link.view()['status'] == tl.STATUS_OK)
+        assert relay.wait_client(after=1)                        # 새 손님
+        assert wait_for(lambda: link.view()['status'] == tl.STATUS_OK)
         assert link.view()['connects'] == 2                      # 다시 접속
     finally:
         assert link.close(2.0)
@@ -211,6 +219,7 @@ def test_format_error_closes_connection_counts_and_reconnects(bad, text):
         assert wait_for(lambda: link.view()['format_errors'] == 1)
         assert wait_for(lambda: text in (link.view()['last_error'] or ''))
         assert wait_for(lambda: link.view()['connects'] == 2)    # 닫고 다시 접속
+        assert relay.wait_client(after=1)                        # 닫힌 옛 손님이 아니라 새 손님에게 보낸다
         assert relay.send(tl.KIND_STOP_REASON, b'\x01') and wait_for(lambda: rec.got)
     finally:
         assert link.close(2.0)
@@ -501,8 +510,8 @@ def test_relay_loss_makes_inputs_stale_without_direct_subscription_then_recovers
         assert rig.topics() == before                                    # 직접 구독으로 우회하지 않음
         assert not any(t in rig.topics() for t in ('/odom', '/safety/stop_reason'))
         # 중계가 살아 있는데 값만 안 오는 경우: 같은 입력이 단절이어도 relay_down은 거짓
-        assert wait_for(lambda: relay.client is not None and
-                        rig.node.state()['input_link']['status'] == 'ok', 5.0)
+        assert relay.wait_client(5.0, after=1)                           # 새 손님
+        assert wait_for(lambda: rig.node.state()['input_link']['status'] == 'ok', 5.0)
         time.sleep(0.5)
         later = rig.node.state()['robots']['r1']['inputs']['odom']
         assert later['status'] == 'stale' and later['relay_down'] is False
