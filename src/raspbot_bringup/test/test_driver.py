@@ -175,8 +175,8 @@ def test_signal_stops_motors(sig, tmp_path, monkeypatch):
         rclpy.shutdown()
 
 
-def test_servo_faces_front_level_and_approaches_from_above(monkeypatch):
-    """B 실측(12-21): pan 122 정면, tilt 25 수평(사용자 12-22), tilt 는 늘 위에서 내려와 맞춤."""
+def test_servo_faces_front_up20_and_approaches_from_above(monkeypatch):
+    """B 실측(12-21): pan 122 정면, tilt 49 = 위로 20°(DEC-008, 사용자 12-22), tilt 는 늘 위에서 내려와 맞춤."""
     import sys
     import types
 
@@ -205,4 +205,4 @@ def test_servo_faces_front_level_and_approaches_from_above(monkeypatch):
     finally:
         rclpy.shutdown()
     assert calls[0] == (1, 122)
-    assert calls[1:] == [(2, 35), (2, 25)]
+    assert calls[1:] == [(2, 59), (2, 49)]
