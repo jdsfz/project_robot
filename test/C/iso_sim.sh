@@ -4,6 +4,7 @@
 #                                               ISO_REF=HEAD 를 주면 커밋된 소스로, 없으면 작업 트리로
 #   bash test/C/iso_sim.sh real-b               실제 B 인식 + C 시연 왕복 (tools/demo_front/run.sh auto swap) + 관측 증거 검사
 #   bash test/C/iso_sim.sh tc15 [probe 인자]    T-C-15: 이동 중 C 강제 종료 → A 독립 정지 (tc15_probe.py --help)
+#   bash test/C/iso_sim.sh slow [demo|strict]  느린 시뮬에서 관측 수신 한도 2 s(시연)와 1 s 비교 (slow_probe.py). 없으면 둘 다
 # 환경 변수: ISO_WORK(~/ppe_runs/iso_sim) ISO_DOMAIN(102) OUT(결과 폴더, 새 폴더여야 함)
 #   B_ENTRYPOINT·GZ_FLAGS·C_DEMO_CAMERA_HZ 는 real-b 에서 run.sh 로 넘긴다.
 # 기본 102: 단위 시험이 85~100(성능 모니터 시험 93)을 쓰므로 피한다. 102 이상은 UDP 포트가 리눅스 임시 포트 범위(32768~)와
@@ -13,7 +14,10 @@ set -eo pipefail
 SRC=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 WORK=${ISO_WORK:-$HOME/ppe_runs/iso_sim}; WS=$WORK/ws
 MODE=${1:-}; shift || true
-case $MODE in build|real-b|tc15) ;; *) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 2;; esac
+case $MODE in build|real-b|tc15|slow) ;; *) sed -n '2,12p' "${BASH_SOURCE[0]}"; exit 2;; esac
+if [ "$MODE" = slow ]; then
+  case "$#:${1:-}" in 0:|1:demo|1:strict) ;; *) echo "slow 인자는 demo 또는 strict" >&2; exit 2;; esac
+fi
 mkdir -p "$WORK"; WORK=$(cd "$WORK" && pwd); WS=$WORK/ws
 # 빌드도 잠근다: 도는 시험의 사본을 지우고 다시 만들면 안 된다
 exec 8>"$WORK/lock"; flock -n 8 || { echo "다른 iso_sim.sh 가 실행 중: $WORK" >&2; exit 2; }
@@ -33,7 +37,10 @@ if [ "$MODE" = build ]; then
   if [ -n "${ISO_REF:-}" ]; then      # 커밋된 소스 + 지금의 test/C (이 시험 도구)
     git -C "$SRC" archive "$ISO_REF" | tar -x -C "$WS"
     cp "$SRC"/test/C/*.py "$SRC"/test/C/*.sh "$WS/test/C/"
-    echo "ref=$ISO_REF $(git -C "$SRC" rev-parse "$ISO_REF") + 작업 트리 test/C" > "$WORK/source.txt"
+    # probe 가 쓰는 Nav2 준비 확인 도구가 그 커밋에 없거나 옛것이면 작업 트리 것을 쓴다 (읽기만 하는 도구)
+    ready=tools/demo_front/nav_ready.py; note=
+    if ! grep -qs -- --nav-only "$WS/$ready"; then cp "$SRC/$ready" "$WS/$ready"; note=" + 작업 트리 $ready"; fi
+    echo "ref=$ISO_REF $(git -C "$SRC" rev-parse "$ISO_REF") + 작업 트리 test/C$note" > "$WORK/source.txt"
   else                                # 작업 트리 그대로 (커밋 안 한 변경 포함)
     (cd "$SRC" && git ls-files -co --exclude-standard -z) \
       | rsync -a --from0 --ignore-missing-args --files-from=- "$SRC/" "$WS/"
@@ -61,6 +68,24 @@ if [ "$MODE" = real-b ]; then
   grep -h 'source_status' "$OUT/perception.log" || true
   "${clean[@]}" bash -c 'source /opt/ros/jazzy/setup.bash; source install/setup.bash
     python3 test/C/check_real_b.py "$1"' _ "$OUT"
+elif [ "$MODE" = slow ]; then
+  worst=0
+  for arm in ${1:-demo strict}; do
+    mkdir -p "$OUT/$arm"; rc=0
+    # 한 번에 최대 240 s. 넘기면 SIGTERM(스스로 정리) → 20 s 뒤 SIGKILL, 판정 불가(2)
+    "${clean[@]}" bash -c 'source /opt/ros/jazzy/setup.bash; source install/setup.bash
+      guard() { python3 tools/demo_front/guard.py --domain "$ROS_DOMAIN_ID" --partition "$GZ_PARTITION"; }
+      guard || exit 2
+      timeout -k 20 240 python3 test/C/slow_probe.py "$1" --out "$2"; rc=$?
+      guard || { echo "정리 뒤 남은 프로세스 있음" >&2; rc=2; }
+      exit $rc' _ "$arm" "$OUT/$arm" 8>&- || rc=$?
+    [ $rc -le 2 ] || rc=2
+    echo "slow $arm: 종료 코드 $rc"
+    # 2(불성립)가 하나라도 있으면 비교 전체가 불성립
+    [ $rc -le $worst ] || worst=$rc
+  done
+  echo "결과: $OUT"
+  exit $worst
 else
   mkdir -p "$OUT"
   "${clean[@]}" bash -c 'source /opt/ros/jazzy/setup.bash; source install/setup.bash
@@ -68,7 +93,7 @@ else
     out=$1; shift
     python3 test/C/tc15_probe.py --out "$out" "$@"; rc=$?
     python3 tools/demo_front/guard.py --domain "$ROS_DOMAIN_ID" --partition "$GZ_PARTITION" \
-      || { echo "정리 뒤 남은 프로세스 있음" >&2; [ $rc != 0 ] || rc=2; }
+      || { echo "정리 뒤 남은 프로세스 있음" >&2; rc=2; }
     exit $rc' _ "$OUT" "$@" 8>&-
 fi
 echo "결과: $OUT"

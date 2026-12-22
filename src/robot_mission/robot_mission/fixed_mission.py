@@ -159,13 +159,20 @@ class Controller:
     """One serialized mock event loop per SQLite file. Times are virtual ns."""
 
     def __init__(self, path, *, freshness_ns, settings=dispatch.Settings(),
-                 mock_approval=False):
-        """mock_approval allows approve without inputs. For rehearsal tests only."""
+                 mock_approval=False, limit_abort_retry=False):
+        """
+        Open the mission database.
+
+        mock_approval allows approve without inputs. For rehearsal tests only.
+        limit_abort_retry allows one resume per mission after an aborted handover goal:
+        simulation policy, C provisional (C 임의, 다른 파트 미합의), never set for env=real.
+        """
         if freshness_ns <= 0:
             raise ValueError('freshness_ns must be positive')
         self.freshness = freshness_ns
         self.settings = settings
         self.mock_approval = mock_approval
+        self.limit_abort_retry = limit_abort_retry is True
         # Set while storage fails. No move is possible; the next successful write locks
         # the mission and clears this.
         self.alarm = None
@@ -778,6 +785,9 @@ class Controller:
 
         delivery=None keeps the mode; fixed_handoff switches to the fixed point. The new
         goal still goes through claim. Ending the mission is handle('cancel').
+        With limit_abort_retry, after A aborted a handover goal only one more resume may
+        move the robot; any later one is refused as abort_retry_used (_abort_retried).
+        Cancel and return_unreceived stay available.
         """
         if not request_id or not operator:
             return ['operator_required']
@@ -797,6 +807,8 @@ class Controller:
                 ob = candidate(frame, m.target, now)
                 reasons = self._unmet(ob, m.target, m.session, inputs, now, False, delivery)
                 reasons += ['conflicting_frame'] * self._conflict(m.target[0])
+                if self.limit_abort_retry and self._abort_retried(m):
+                    reasons.insert(0, 'abort_retry_used')
                 if delivery not in (m.delivery, FIXED):
                     reasons.append('delivery_mode')
                 if ob is not None and time_to_ns(ob.last_seen) <= m.since_ns:
@@ -815,6 +827,20 @@ class Controller:
                            observation_id=ob.observation_id)
             self._record('resume', m)
             return []
+
+    def _abort_retried(self, m):
+        """
+        Whether a handover move was issued after A had aborted one: the retry is used up.
+
+        A aborts a goal it cannot finish, e.g. behind a near obstacle, and the next goal
+        leads to the same place. Read from the recorded events, so the mission snapshot
+        keeps its fields and a restart changes nothing.
+        """
+        first = self.db.execute(
+            "SELECT min(json_extract(snapshot,'$.issued')) FROM events "
+            "WHERE event='aborted' AND json_extract(snapshot,'$.mid')=? "
+            "AND json_extract(snapshot,'$.point')='handover'", (m.mid,)).fetchone()[0]
+        return first is not None and m.issued > first
 
     def _stopped(self, m, now):
         return bool(m.stop_ns) and now - m.stop_ns <= self.freshness

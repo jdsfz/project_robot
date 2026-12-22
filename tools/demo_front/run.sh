@@ -16,6 +16,7 @@
 #   C_DEMO_CAMERA_HZ(비움) — 비우면 A 원본 월드 그대로(기본). 20만 허용: C 시연용 카메라 입력 프로필
 #     (C 실험, A 미합의). camera_world.py가 원본 classroom.sdf에서 $OUT/camera.sdf를 만들고 A sim.launch.py의
 #     기존 world 인자로 넘긴다. A 원본 파일·물리·TF·B·안전 설정은 바꾸지 않는다. 다른 값은 거부.
+#   NAV_WAIT(60, 1~60) — Nav2를 띄운 뒤 모든 노드가 active가 될 때까지의 시한(초). 넘으면 출동 없이 끝낸다
 #   AUTO_TIMEOUT(420) D_LINK_WAIT(90) SIM_WAIT(12) STACK_WAIT(25) OUT(~/ppe_runs/demo_front/<시각>)
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HERE=$ROOT/tools/demo_front
@@ -34,9 +35,13 @@ D_TCP_PORT=${D_TCP_PORT:-8765}
 D_CONSOLE=${D_CONSOLE:-1}
 C_TELEMETRY_PORT=${C_TELEMETRY_PORT:-18766}
 AUTO_TIMEOUT=${AUTO_TIMEOUT:-420}
-for v in ROS_DOMAIN_ID D_HTTP_PORT D_TCP_PORT C_TELEMETRY_PORT AUTO_TIMEOUT; do
+NAV_WAIT=${NAV_WAIT:-60}
+for v in ROS_DOMAIN_ID D_HTTP_PORT D_TCP_PORT C_TELEMETRY_PORT AUTO_TIMEOUT NAV_WAIT; do
   [[ ${!v} =~ ^[0-9]+$ ]] || die "$v=${!v} 는 숫자가 아님"
 done
+[[ $NAV_WAIT =~ ^([1-9]|[1-5][0-9]|60)$ ]] || die "NAV_WAIT=$NAV_WAIT 는 1~60 밖"
+STACK_WAIT=${STACK_WAIT:-25}
+[[ $STACK_WAIT =~ ^[0-9]{1,4}(\.[0-9]{1,3})?$ ]] || die "STACK_WAIT=$STACK_WAIT 는 0 이상의 초가 아님 (예: 25, 2.5)"
 [ "$D_HTTP_PORT" != "$D_TCP_PORT" ] || die "D_HTTP_PORT와 D_TCP_PORT가 같음"
 [ "$C_TELEMETRY_PORT" -ge 1 ] && [ "$C_TELEMETRY_PORT" -le 65535 ] \
   || die "C_TELEMETRY_PORT=$C_TELEMETRY_PORT 는 1~65535 밖"
@@ -91,6 +96,12 @@ sys.exit(0 if all(u.find_spec(m) for m in ("robot_mission.telemetry_server",
   [ "$TM_MODULES" = ok ] || [ "$DRY" = 1 ] \
     || die "설치본에 robot_mission.telemetry_server·telemetry_console·telemetry_image 없음 — 먼저 colcon build"
 fi
+
+# 설치된 C가 지금 소스와 같은지 (오래된 설치본으로 시험하는 실수 방지). 다르면 알리고 기록만 한다
+C_BUILD=same
+C_PKG=$(python3 -c 'import importlib.util as u; print(u.find_spec("robot_mission").submodule_search_locations[0])' 2>/dev/null)
+[ -n "$C_PKG" ] && diff -rq -x __pycache__ "$ROOT/src/robot_mission/robot_mission" "$C_PKG" >/dev/null 2>&1 \
+  || { C_BUILD=differs; echo "run.sh: 경고: 설치된 robot_mission이 소스와 다름 — colcon build --packages-select robot_mission" >&2; }
 
 # ---- 이미 도는 세션 보호: 같은 도메인·파티션·포트가 있으면 시작 안 함, 같은 도메인 잠금 ----
 GUARD_PORTS=(--port "$D_HTTP_PORT" --port "$D_TCP_PORT")
@@ -160,6 +171,8 @@ D_CMD=(python3 -u -B -m robot_mission.telemetry_console --ros-args --params-file
     echo "camera_profile=$CAM_PROFILE C_DEMO_CAMERA_HZ=$CAM_HZ (C 실험, A 미합의) src_world=$SRC_WORLD sha256=$(sha256sum "$SRC_WORLD" | cut -c1-16) world=$CAM_WORLD sha256=$(sha256sum "$CAM_WORLD" | cut -c1-16) run_sh_changes=world_only (물리·TF·B·안전 인자 그대로)"
   fi
   echo "c_yaml=$C_YAML sha256=$(sha256sum "$C_YAML" | cut -c1-16)"
+  echo "c_install_vs_src=$C_BUILD c_pkg=$C_PKG $(grep -oE '^ *sim_frame_(receipt_)?timeout_ns: *[0-9]+' "$C_YAML" | tr -s ' \n' ' ')"
+  echo "nav_ready: 모든 Nav2 노드 active, 시한 ${NAV_WAIT}s (Nav2 시작부터, 단조 시계), 자동 재시작 없음"
   echo "b_yaml=$B_YAML sha256=$(sha256sum "$B_YAML" | cut -c1-16) (src sha256=$(sha256sum src/robot_perception/config/perception.yaml | cut -c1-16))"
   echo "b_mode=$B_MODE use_fake_b=false b_pythonpath_extra=$VENV_SITE (B only)"
   echo "d_console=$D_CONSOLE d_http=127.0.0.1:$D_HTTP_PORT c_tcp=127.0.0.1:$D_TCP_PORT mission_link=tcp"
@@ -182,20 +195,27 @@ if [ "$D_CONSOLE" = 1 ]; then cp "$D_YAML" "$OUT/used_console.yaml" || die "기�
 if [ "$DRY" = 1 ]; then echo "DRY_RUN: 아무것도 띄우지 않음"; exit 0; fi
 
 # ---- 실행: 이 스크립트가 띄운 프로세스 그룹만 정리 ----
-set -m
+# set -m는 띄우는 동안만 켠다(프로세스마다 자기 그룹). 켠 채로 앞에서 기다리면 Ctrl+C가 기다리던 명령만
+# 끝내고 이 스크립트는 다음 줄로 넘어가, 확인을 건너뛰고 '준비됨'이나 승인까지 갈 수 있다.
 PIDS=()
 stop() {
   trap - EXIT INT TERM
   for ((i=${#PIDS[@]}-1; i>=0; i--)); do kill -INT -- -"${PIDS[i]}" 2>/dev/null; done
   sleep 8
   for p in "${PIDS[@]}"; do kill -KILL -- -"$p" 2>/dev/null; done
+  # 끝난 뒤 분석용 요약. 실패해도 종료 코드는 바꾸지 않는다
+  [ ! -f "$OUT/mission.log" ] || python3 "$HERE/obs_summary.py" "$OUT/mission.log" "$OUT/obs_summary.json"
 }
 trap stop EXIT
 trap 'exit 130' INT TERM
 
+set -m
 ros2 launch "${SIM_ARGS[@]}" > "$OUT/sim.log" 2>&1 & PIDS+=($!)
+set +m
 sleep "${SIM_WAIT:-12}"
 python3 "$HERE/place.py" > "$OUT/place.log" 2>&1 || die "place.py 실패 ($OUT/place.log)"
+NAV_T0=$(python3 -c 'import time; print(time.monotonic())') || die "단조 시각 읽기 실패"
+set -m
 ros2 launch "${NAV_ARGS[@]}" > "$OUT/nav.log" 2>&1 & PIDS+=($!)
 PYTHONPATH="$B_PYTHONPATH" "${B_CMD[@]}" > "$OUT/perception.log" 2>&1 & PIDS+=($!)
 "${C_CMD[@]}" > "$OUT/mission.log" 2>&1 & PIDS+=($!)
@@ -207,7 +227,16 @@ if [ -n "$BAG" ]; then
   ros2 bag record -o "$OUT/bag" /perception/observations /mission_demo/mission_state \
     /tf /tf_static /odom /cmd_vel_safe > "$OUT/bag.log" 2>&1 & PIDS+=($!)
 fi
-sleep "${STACK_WAIT:-25}"
+set +m
+
+# 출동 전 확인: Nav2 lifecycle이 모두 active, C가 시연 수신 한도로 실행 중 (auto·손 시연 공통).
+# 이 스크립트의 auto·'준비됨'만 막는다. C·D는 이미 떠 있어서 그 사이 D 화면·서비스로 직접 승인하는 것은 못 막는다.
+python3 "$HERE/nav_ready.py" "$C_YAML" "$OUT/nav.log" "$OUT/nav_ready.json" "$NAV_T0" "$NAV_WAIT" \
+  || die "출동 전 준비 확인 실패 — 준비 안 됨 ($OUT/nav_ready.json, nav.log)"
+# 나머지 기동 대기: Nav2를 띄운 때부터 모두 STACK_WAIT초가 되게 남은 만큼만
+rest=$(python3 -c 'import sys, time; print(max(0.0, float(sys.argv[1]) - (time.monotonic() - float(sys.argv[2]))))' \
+  "$STACK_WAIT" "$NAV_T0") || die "남은 기동 대기 계산 실패"
+sleep "$rest"
 
 if [ "$D_CONSOLE" = 1 ]; then
   python3 "$HERE/d_link_check.py" "$D_HTTP_PORT" "$D_TCP_PORT" "$OUT/d_link.json" "${D_LINK_WAIT:-90}"
@@ -237,7 +266,8 @@ PY
 fi
 
 if [ "$1" = auto ]; then
-  timeout --signal=INT --kill-after=15 "$AUTO_TIMEOUT" python3 "$HERE/auto.py" "${@:2}" | tee "$OUT/auto.log"
+  # --foreground: Ctrl+C가 auto.py에도 닿게 같은 그룹에 둔다
+  timeout --foreground --signal=INT --kill-after=15 "$AUTO_TIMEOUT" python3 "$HERE/auto.py" "${@:2}" | tee "$OUT/auto.log"
   st=("${PIPESTATUS[@]}")
   rc=${st[0]}
   [ "$rc" = 124 ] && { echo "RESULT 시간 초과 (${AUTO_TIMEOUT}s)" | tee -a "$OUT/auto.log"; rc=124; }

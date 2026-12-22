@@ -498,3 +498,37 @@ ros2 run robot_console console_node --ros-args --params-file $OUT/console.tcp.ya
 - 이미 쓴 `request_id`로 다른 요청을 보내면 `request_id_reused`로 거부되고 실행되지 않는다(Gazebo 1회, 메모리 기록 기준).
 - **한계:** 새로 바뀐 분기(C 재시작이나 256건 초과 뒤 DB에서 되찾은 기록과의 ID 충돌)는 **단위 시험으로만** 확인했다. Gazebo에서는 실행되지 않았다. 위 "미실시" 항목도 그대로 남아 있다.
 - 증거: [Gazebo 보고](../../log/c20/review-gz/REPORT.md), [모의 결과](../../log/c20/review-mock/RESULT.md).
+
+## 9. 격리 시뮬 확인: 실제 B 왕복, T-C-15, 느린 시뮬 (12-22)
+
+Gazebo 전용이며 실물에는 쓰지 않는다. `iso_sim.sh`가 저장소를 `~/ppe_runs/iso_sim/ws`에 복사해 빌드하고 그 사본에서만 실행한다. 저장소의 `build/`·`install/`은 건드리지 않는다. **`test/C`나 소스를 바꾼 뒤에는 `build`부터 다시 한다.** 하지 않으면 옛 판정이 돈다. 한 번에 하나만 돈다.
+
+```bash
+bash test/C/iso_sim.sh build                       # 작업 트리 그대로. ISO_REF=HEAD 를 앞에 주면 커밋된 소스
+bash test/C/iso_sim.sh real-b                      # 실제 B 인식 + C 왕복
+bash test/C/iso_sim.sh tc15                        # 이동 중 C 강제 종료 60 s + 재시작 60 s
+bash test/C/iso_sim.sh tc15 --no-watchdog --hold 30 --restart-hold 0   # 대조: 감시 끔
+bash test/C/iso_sim.sh slow                        # 느린 시뮬, 수신 한도 2 s 와 1 s 를 차례로
+```
+
+`tc15`·`slow`의 종료 코드: `0` 기대대로, `1` 기대와 다름, `2` 시험이 성립하지 않음(준비 실패, 증거 부족, 잘못된 인자). `2`는 통과도 제품 실패도 아니다. 결과 폴더(`OUT`, 없으면 `~/ppe_runs/iso_sim/<모드>-<시각>`)에 `result.json`, `samples.json`, 로그, `source.txt`가 남는다.
+
+아래 시한·문턱·부하는 모두 **C 임의, 다른 파트 미합의**다(정지 2.0 s는 C-A3.3 제안, A 미합의).
+
+**승인 전 Nav2 확인(`tc15`·`slow`)**: `tools/demo_front/nav_ready.py --nav-only`로 Nav2 노드가 모두 active이고 `/navigate_to_pose` 서버가 보일 때까지 기다린 뒤 승인한다. 시한은 Nav2를 띄운 때부터 60 s다. 넘기면 승인하지 않고 `2`로 끝나며 이유는 `result.json`의 `error`와 `nav_ready.json`·`nav_ready.log`에 남는다. `a_ready`만 보면 Nav2가 아직 inactive라 목표가 거부될 수 있다(12-22 `slow demo`에서 0.29 s 차이로 발생). `--nav-only`는 C 수신 한도를 보지 않는다. `strict`는 그 한도 줄을 일부러 뺐고, 실제 한도는 `slow` 판정이 C 로그로 따로 확인한다. `ISO_REF`로 만든 사본에 이 도구가 없으면 작업 트리 것을 복사하고 `source.txt`에 적는다.
+
+시험이 끝난 뒤 같은 도메인·파티션에 프로세스가 남아 있으면 판정과 관계없이 `2`다.
+
+**T-C-15 판정**
+- 통과: 끊은 뒤 2.0 s 안에 `/odom`과 `/cmd_vel_safe`가 0, 목표가 취소·실패로 끝남, 인계점 0.3 m 밖에서 멈춘 채 유지, 새 목표 0건, A 로그에 **이번 끊김 뒤 2.0 s 안의** 감지와 목표 1개 취소 응답. 재시작한 C는 같은 임무를 복구 잠금·자동 꺼짐으로 알리고 끝까지 살아 있어야 한다.
+- 판정 불가(`2`): 정지 구간이나 유지 구간에 표본이 1.0 s 넘게 빔, 멈춘 때가 시한 앞인지 뒤인지 표본으로 가를 수 없음, NaN·무한대, 끊기 직전에 이미 멈춤, C가 실제로 끊기지 않음, 시뮬·Nav2가 먼저 꺼짐, 재시작한 C의 상태가 없거나 3 s 넘게 오래됨.
+- 비교는 반올림 전 값으로 한다(2.004 s는 실패). `odom_stop_sec`은 마지막으로 움직인 표본, `_upper`는 그 다음 선 표본의 시각이다.
+- 대조(`--no-watchdog`)는 시한을 넘겨 달려 **목표 성공으로 도착**해야 `0`이다. 새 목표나 재시작 뒤 움직임 같은 다른 실패가 섞이면 `1`, 감시 노드가 떠 있으면 `2`다.
+- `--hold`는 10 s 이상(대조는 20 s 이상), `--restart-hold`는 0 또는 10 s 이상만 받는다. `full_c_a3_4_hold`가 `false`면 C-A3.4의 60 s 관찰을 채우지 않은 짧은 확인이다.
+
+**느린 시뮬 비교(`slow`)**
+- 가짜 B로 이동 중 이 시험의 Gazebo 배속만 10 s 동안 0.15로 낮춘다. `demo`(시연 설정, 2 s)는 1~2 s 수신 간격을 겪고도 `receipt`까지 가야 하고, `strict`(결과 폴더의 설정 복사본에서 한도 한 줄만 뺀 1 s)는 `input_lost`로 멈춰야 한다. 하나만 돌리려면 뒤에 `demo` 또는 `strict`를 붙인다.
+- `input_lost`는 B의 STALE에서도 나므로 C 진단 로그가 수신 간격 때문이라고 남긴 것만 센다. 부하가 약했거나 간격이 2 s를 넘으면 `2`다. 한 설정에 최대 240 s로 제한한다.
+- 시계만 움직이는 단위 시험은 `src/robot_mission/test/test_frame_timeout.py`에 이미 있다.
+
+**한계:** `slow`의 가짜 B는 늘 OK를 내는 `static`이므로 실제 B가 느려진 경우를 보여 주지 않는다. 실물의 링크 두절, 정지 거리, 배터리·도킹도 다루지 않는다. 이 도구의 `0` 한 번을 T-C-15 전체 충족으로 적지 않는다.
