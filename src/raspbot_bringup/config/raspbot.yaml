@@ -9,6 +9,6 @@ raspbot_driver:
     cmd_timeout: 0.5         # s, 드라이버 자체 명령 만료 (A-SAF-01)
     ultrasonic: true
     camera_pan: 122          # 좌우 서보(ID 1). 122 = 정면, 작을수록 오른쪽 (B 실측 12-21, B 상세설계서 5.3)
-    camera_tilt: 25          # 상하 서보(ID 2). 25 = 수평, 클수록 위, 1당 약 0.85° (B 실측 12-21). 실물은 정면 수평(사용자 12-22). real.launch.py 의 카메라 TF pitch 와 같이 바꿀 것
+    camera_tilt: 49          # 상하 서보(ID 2). 25 = 수평, 클수록 위, 1당 약 0.85° (B 실측 12-21). 49 = 위로 20° (DEC-008, 사용자 12-22). 바꾸면 make_raspbot.CAM_PITCH(TF)도 같이
     motor_id: {fl: 0, rl: 1, fr: 2, rr: 3}    # manual_jiy.py 와 같음
     direction: {fl: 1, rl: 1, fr: 1, rr: 1}   # 바퀴가 거꾸로 돌면 -1

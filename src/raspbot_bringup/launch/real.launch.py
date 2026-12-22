@@ -48,8 +48,8 @@ def generate_launch_description():
         Node(package='raspbot_bringup', executable='robot_status', output='screen'),
         # 센서 위치·각도는 시뮬과 같은 값 (make_raspbot.py). 실측하면 그 파일을 고침
         static_tf('base_link', 'raspbot/base_link/ultrasonic', x=raspbot.US_X, z=raspbot.US_Z),
-        # 실물 카메라는 수평 (raspbot.yaml camera_tilt 25, 사용자 12-22). 시뮬은 위로 20° 그대로
-        static_tf('base_link', 'camera_link', x=raspbot.CAM_X, z=raspbot.CAM_Z, pitch=0.0),
+        static_tf('base_link', 'camera_link',
+                  x=raspbot.CAM_X, z=raspbot.CAM_Z, pitch=raspbot.CAM_PITCH),
         static_tf('camera_link', raspbot.CAM_FRAME, roll=-math.pi / 2, yaw=-math.pi / 2),
         # 카메라 (manual_jiy.py 와 같은 640x480 MJPG). B 파트가 /camera/image_raw 를 구독
         Node(package='usb_cam', executable='usb_cam_node_exe',
