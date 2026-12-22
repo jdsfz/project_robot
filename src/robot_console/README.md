@@ -127,6 +127,21 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
 
 임무 서버가 보내는 사유 코드(거부·보류·자동 모드 꺼짐·임무 사유)는 `console_state.py`의 문구표로 한국어로 보입니다. 표는 둘입니다: 처음부터 있던 `REASON_LABELS`(문구는 바꾸지 않음)와 작업 22에서 더한 `EXTRA_REASON_LABELS`이며, 화면에는 합친 표(`/api/state`의 `reason_labels`)가 갑니다. 대상은 인터페이스 문서 8.7절의 코드와 임무 서버 코드가 실제로 내는 사유입니다. 문구 뜻은 임무 서버 코드의 조건에서 가져왔고(뜻이 분명하지 않은 것은 코드 주석에 `TODO(미확정)`), 표에 없는 코드는 **받은 그대로** 보입니다(`not_receipt phase=…`처럼 값이 붙은 코드는 앞 단어 문구 + 원문). 임무 이력·통계 화면의 사유와 결과 사유도 같은 표를 거치며, 원래 코드는 글자 위에 마우스를 올리면(title) 보입니다. 사유 코드의 이름과 뜻은 임무 서버 임의이며 고정 계약이 아닙니다.
 
+## CCTV 인식 결과 (작업 25)
+
+| 파라미터 | 기본 | 뜻 |
+|---|---|---|
+| `cctv_observations_topic` | `''` (꺼짐) | CCTV 인식 결과 토픽(`TargetObservationArray`). 빈 값이면 구독을 만들지 않는다. 이름은 합의 전이라 설정으로 받는다(인식 쪽 제안 `/perception/cctv/observations`) |
+| `timeouts.cctv_observations` | 2.0 s | 마지막 수신 뒤 이 시간이 지나면 「단절」 |
+
+켜려면 `ros2 run robot_console console_node --ros-args -p cctv_observations_topic:=/perception/cctv/observations`. 공통 입력이라 로봇 접두어를 붙이지 않고, QoS는 `/perception/observations`와 같습니다. `input_link: telemetry`여도 이 입력은 D가 직접 구독합니다(중계 종류 1~5에 없음, 「중계 경유」 표시 없음).
+
+- 「인식 결과」 탭은 **탑재 카메라 쪽**과 **CCTV 쪽**을 따로 보입니다(묶음마다 받은 `camera_id` 그대로·`source`·`frame`·입력 상태 알약). 두 영상원의 대상은 합치거나 같은 사람으로 묶지 않으며, `track_id`는 영상원 안에서만 쓰는 번호라 서로 비교하는 표시가 없습니다. 꺼져 있으면 「꺼짐 (설정 없음)」, 받은 적이 없으면 「수신 전」(단절 아님)입니다.
+- 지도: CCTV 관측 중 위치가 유효한 대상을 ◆ 모양(탑재 카메라 쪽은 ▲ ●)에 「CCTV 번호」 꼬리표로 그리고, 지도 위 줄에 「◆ CCTV 인식 대상 n」을 둡니다. 프레임이 지도와 다르면 그리지 않고 「CCTV 대상 n개는 프레임(…)이 달라 그리지 않음」으로 알립니다. 단절이면 흐리게 보입니다.
+- 「입력 연결」 공통 입력에 「CCTV 인식 결과」 줄이 있습니다.
+- 이번 범위가 아닌 것: 영상 위 박스(박스 좌표와 영상 해상도의 관계 미확인), 구역 이벤트, CCTV 관측으로 승인·출동 요청 만들기.
+- **임무 서버의 텔레메트리 어댑터(`robot_mission.telemetry_console`)로 띄울 때는 켜지 마세요.** 어댑터는 자기가 잡지 않은 관측 구독이 생기면 시작을 거부합니다(기본값은 꺼짐이라 영향 없음).
+
 ## 통계·이력 화면 구성 (작업 24)
 
 값과 세는 규칙은 그대로이고 배치만 정리했습니다(실시간 화면은 그대로).

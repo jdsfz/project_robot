@@ -49,6 +49,12 @@ robot_console:
     cctv_topic: ''
     cctv_transport: raw
     cctv_name: CCTV
+    # CCTV 인식 결과 (작업 25, D-09 후속). 공통 입력이라 로봇 접두어를 붙이지 않는다. 기본은 빈 값(꺼짐: 구독 안 함).
+    # 켜려면 예: -p cctv_observations_topic:=/perception/cctv/observations (타입 TargetObservationArray, 이름은 합의 전
+    # 인식 쪽 제안이라 설정으로 받는다). 기한은 timeouts.cctv_observations. input_link가 telemetry여도 D가 직접 구독한다
+    # (중계에 이 종류가 없음). 임무 서버의 텔레메트리 어댑터로 띄울 때는 켜지 말 것: 어댑터가 잡지 않은 관측 구독은
+    # 시작을 거부한다.
+    cctv_observations_topic: ''
 
     # 웹 서버·화면 (잠정값)
     http_max_body_bytes: 4096     # POST 본문 상한. 넘으면 413
@@ -72,7 +78,8 @@ robot_console:
       # map: 지도는 래치 토픽(transient local)이라 기한 없음 — 시간이 지나도 단절로 바꾸지 않는다 (작업 17)
       battery: 2.0           # robot_status와 같은 메시지로 기록 (A 문서: 2초 넘게 안 오면 끊김)
       mission: 5.0           # C state 1 s 주기, C의 5 s 무수신 종료와 맞춤 (D 답 2절 1번). TODO(미확정: 실측 전)
-      cctv: 2.0              # 영상원 미정(U4): 지금은 늘 '수신 전'
+      cctv: 2.0              # CCTV 영상 (cctv_topic을 줘야 받음, 아니면 꺼짐)
+      cctv_observations: 2.0 # CCTV 인식 결과 (cctv_observations_topic을 줘야 받음, 아니면 꺼짐)
       errors: 10.0           # 오류 계약 전: 지금은 늘 '수신 전'
 
     # 요청 후 이 시간(초) 안에 응답이 없으면 '확인 안 됨'

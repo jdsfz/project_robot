@@ -15,6 +15,7 @@ D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3
   {접두어}/safety/stop_reason       std_msgs/UInt8          A 안전 계층 정지 사유 (로봇별)
   {접두어}/robot/status             RobotStatus             A 로봇 상태·배터리·충전·map 위치 (로봇별)
   cctv_topic (기본 빈 값 = 구독 안 함) Image 또는 CompressedImage  고정 CCTV (공통 입력, 접두어 없음, 작업 19)
+  cctv_observations_topic (기본 빈 값 = 구독 안 함) TargetObservationArray  CCTV 인식 결과 (공통 입력, 작업 25)
 아직 제공되지 않아 '수신 전'으로만 표시하는 항목: 지도, CCTV, 오류
 
 웹 (표준 라이브러리 http.server, 기본 127.0.0.1:8080)
@@ -55,9 +56,9 @@ from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
     raw_value)
 from robot_console.console_state import (
-    all_reason_labels, apply_link_event, AutoOffWatch, build_state, check_request_target,
-    ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor, KIND_HINTS, KIND_LABELS, NO_A_KINDS,
-    odom_value, parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS)
+    all_reason_labels, apply_link_event, AutoOffWatch, build_state, CCTV_OBSERVATIONS,
+    check_request_target, ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor, KIND_HINTS, KIND_LABELS,
+    NO_A_KINDS, odom_value, parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS_ALL)
 from robot_console.estop import EstopController, REPEAT_SEC
 from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
 from robot_console.mission_link import MockMissionLink
@@ -145,6 +146,8 @@ class ConsoleNode(Node):
         # 작업 19 (D-09): 고정 CCTV 영상. 토픽이 빈 값이면 구독을 만들지 않는다(꺼짐). 잘못된 값이면 시작을 거부한다.
         self.cctv_topic = p('cctv_topic', '').value
         self.cctv_name = p('cctv_name', 'CCTV').value
+        # 작업 25 (D-09 후속): CCTV 인식 결과 토픽. 빈 값이면 구독을 만들지 않는다(꺼짐). 이름은 합의 전이라 설정으로 받는다.
+        self.cctv_observations_topic = p('cctv_observations_topic', '').value
         try:
             self.cctv_transport = check_transport(
                 p('cctv_transport', 'raw').value, 'cctv_transport')
@@ -196,9 +199,9 @@ class ConsoleNode(Node):
         t = {name: p(f'timeouts.{name}', default).value for name, default in (
             ('observations', 2.0), ('camera', 2.0), ('odom', 1.0), ('stop_reason', 1.0),
             ('robot_status', 2.0), ('battery', 2.0), ('mission', 5.0),
-            ('cctv', 2.0), ('errors', 10.0))}
+            ('cctv', 2.0), ('cctv_observations', 2.0), ('errors', 10.0))}
         t['map'] = MAP_LATCHED_TIMEOUT   # 지도는 래치 토픽이라 기한 없음 (작업 17 M2)
-        self.shared = InputMonitor({n: (label, t[n]) for n, label in SHARED_INPUTS.items()})
+        self.shared = InputMonitor({n: (label, t[n]) for n, label in SHARED_INPUTS_ALL.items()})
         self.robot_monitors = {
             r.robot_id: InputMonitor({n: (label, t[n]) for n, label in ROBOT_INPUTS.items()})
             for r in self.robots}
@@ -267,6 +270,10 @@ class ConsoleNode(Node):
             self.relay = telemetry_link.TelemetryLink(
                 self.telemetry_host, self.telemetry_port, self._on_telemetry, self._telemetry_log,
                 silence_sec=self.telemetry_silence_sec)
+        if self.cctv_observations_topic:
+            # 공통 입력이라 로봇 접두어를 붙이지 않는다. input_link가 telemetry여도 D가 직접 구독한다 (중계 종류에 없음)
+            self.create_subscription(TargetObservationArray, self.cctv_observations_topic,
+                                     self.on_cctv_observations, OBSERVATION_QOS)
         if self.cctv_topic:
             self._subscribe_cctv('best_effort' if self.camera_reliability == 'best_effort'
                                  else 'reliable')
@@ -462,6 +469,9 @@ class ConsoleNode(Node):
     def on_observations(self, msg):
         self._received(None, 'observations', summarize_observations(msg))
 
+    def on_cctv_observations(self, msg):
+        self._received(None, 'cctv_observations', summarize_observations(msg))
+
     def on_image(self, robot_id, msg):
         self.frames.put(robot_id, msg)
         self._received(robot_id, 'camera', raw_value(
@@ -613,6 +623,9 @@ class ConsoleNode(Node):
         cc['enabled'] = bool(self.cctv_topic)
         cc['rx_hz'] = (self.cctv_frames.rx_hz(CCTV_KEY)
                        if self.cctv_topic and cc['status'] != 'never' else None)
+        state['shared'][CCTV_OBSERVATIONS]['enabled'] = bool(self.cctv_observations_topic)
+        state['cctv_observations'] = {'enabled': bool(self.cctv_observations_topic),
+                                      'topic': self.cctv_observations_topic}
         state['cctv'] = {'enabled': bool(self.cctv_topic), 'topic': self.cctv_topic,
                          'transport': self.cctv_transport, 'name': self.cctv_name}
         # 작업 23 R7·R8: 입력 경로. 중계로 받는 입력에는 via_relay와 relay_down을 붙여 화면이 「중계 끊김」과

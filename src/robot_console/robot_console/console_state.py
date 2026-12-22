@@ -499,6 +499,13 @@ SHARED_INPUTS = {
     'errors': '오류',
 }
 
+# 작업 25: CCTV 인식 결과 입력 (설정 cctv_observations_topic이 있을 때만 받음, 꺼져도 입력 칸은 있다). SHARED_INPUTS는
+# 그대로 두고(기존 시험이 키 집합을 고정) 노드가 쓰는 표를 따로 만든다. CCTV 영상 바로 뒤에 둔다.
+CCTV_OBSERVATIONS = 'cctv_observations'
+SHARED_INPUTS_ALL = {k: v for pair in (
+    ((name, label), (CCTV_OBSERVATIONS, 'CCTV 인식 결과')) if name == 'cctv' else ((name, label),)
+    for name, label in SHARED_INPUTS.items()) for k, v in pair}
+
 _ROBOT_ID = re.compile(r'[a-z][a-z0-9_]*')
 _PREFIX = re.compile(r'(/[A-Za-z][A-Za-z0-9_]*)+')
 

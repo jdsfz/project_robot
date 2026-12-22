@@ -678,6 +678,22 @@ function relayAttentionNote(s, it) {
   if (L.status === 'silent') return ' · 중계에서 값이 오지 않음 (중계 멈춤 또는 입력이 모두 끊김)';
   return ' · 중계 연결이 끊겨 있음';
 }
+// 인식 결과 한 묶음 (작업 25 R5): 영상원(받은 camera_id 그대로)·source_status·frame_id·입력 상태 알약. 표 열은 같다.
+// 탑재 카메라 쪽의 값·문구는 전과 같다 (수신 전이면 「수신 전」).
+function obsGroupHtml(title, ob, isCctv) {
+  const head = `<div class="sec">${esc(title)} ${ob && ob.enabled === false ? '' : inputPill(ob)}</div>`;
+  if (!ob) return head + '<div class="empty">값 없음</div>';
+  if (ob.enabled === false) return head + '<div class="empty">꺼짐 (설정 없음)</div>';
+  if (ob.status === 'never') return head + '<div class="empty">수신 전</div>';
+  const v = ob.value;
+  const rows = v.observations.length === 0
+    ? `<tr><td colspan="5" class="off-t">${v.source_status === 'CAMERA_OK' ? '정상 영상, 대상 미검출' : '영상 입력 이상: 관측 없음'}</td></tr>`
+    : v.observations.map((o) => `<tr><td class="mono">${o.track_id}</td><td>${esc(o.track_state)}</td>` +
+      `<td><b style="color:${helmetColor(o.helmet_confirmed)}">${esc(helmetText(o.helmet_confirmed))}</b><br><span class="off-t">${esc(helmetText(o.helmet))} ${o.confidence}</span></td>` +
+      `<td class="mono">${o.position_valid ? o.position.join(', ') : '<span class="off-t">위치 무효</span>'}</td><td class="off-t">${esc(o.helmet_reason)}</td></tr>`).join('');
+  return head + `<div class="${ob.status === 'ok' ? '' : 'old'}" data-obs="${isCctv ? 'cctv' : 'onboard'}"><div class="why">source ${esc(v.source_status)} · ${esc(v.camera_id)} · frame ${esc(v.frame_id)}</div>` +
+    `<table class="obs"><tr><th>track</th><th>추적</th><th>안전모(확정)</th><th>위치</th><th>사유</th></tr>${rows}</table></div>`;
+}
 function renderLeft(s) {
   const att = s.attention;
   $('att-count').textContent = att.length;
@@ -709,15 +725,9 @@ function renderLeft(s) {
     $('att-seg').innerHTML = '';
     const ob = s.shared.observations;
     $('left-desc').innerHTML = '인식 결과 (공통 입력) ' + inputPill(ob) + ' · 배정 로봇은 임무 서버 값이 없어 표시하지 않습니다.';
-    if (ob.status === 'never') { $('left-list').innerHTML = '<div class="empty">수신 전</div>'; return; }
-    const v = ob.value;
-    const rows = v.observations.length === 0
-      ? `<tr><td colspan="5" class="off-t">${v.source_status === 'CAMERA_OK' ? '정상 영상, 대상 미검출' : '영상 입력 이상: 관측 없음'}</td></tr>`
-      : v.observations.map((o) => `<tr><td class="mono">${o.track_id}</td><td>${esc(o.track_state)}</td>` +
-        `<td><b style="color:${helmetColor(o.helmet_confirmed)}">${esc(helmetText(o.helmet_confirmed))}</b><br><span class="off-t">${esc(helmetText(o.helmet))} ${o.confidence}</span></td>` +
-        `<td class="mono">${o.position_valid ? o.position.join(', ') : '<span class="off-t">위치 무효</span>'}</td><td class="off-t">${esc(o.helmet_reason)}</td></tr>`).join('');
-    $('left-list').innerHTML = `<div class="${ob.status === 'ok' ? '' : 'old'}"><div class="why">source ${esc(v.source_status)} · ${esc(v.camera_id)} · frame ${esc(v.frame_id)}</div>` +
-      `<table class="obs"><tr><th>track</th><th>추적</th><th>안전모(확정)</th><th>위치</th><th>사유</th></tr>${rows}</table></div>`;
+    // 두 영상원의 대상은 합치거나 같은 사람으로 묶지 않는다: track_id는 영상원·세션 안에서만 유효하다 (작업 25 R6)
+    $('left-list').innerHTML = obsGroupHtml('탑재 카메라 쪽', ob, false) +
+      obsGroupHtml('CCTV 쪽', s.shared.cctv_observations, true);
   }
 }
 
@@ -1359,9 +1369,18 @@ function renderMap(s) {
   const allObs = ob.status === 'never' ? [] : ob.value.observations.filter((o) => o.position_valid);
   // 프레임이 다른 대상은 같은 좌표처럼 겹쳐 그리지 않는다.
   const obsFrame = ob.status === 'never' ? null : ob.value.frame_id;
-  const baseFrame = frame || obsFrame;
+  // CCTV 인식 대상 (작업 25 R7): 탑재 카메라 대상과 합치지 않고 따로 그린다. 프레임이 지도와 다르면 그리지 않는다
+  const cc = s.shared.cctv_observations;
+  const ccOn = !!cc && cc.enabled !== false;
+  const ccRecv = ccOn && cc.status !== 'never';
+  const ccAll = ccRecv ? cc.value.observations.filter((o) => o.position_valid) : [];
+  const ccFrame = ccRecv ? cc.value.frame_id : null;
+  const ccStale = ccRecv && cc.status === 'stale';
+  const baseFrame = frame || obsFrame || ccFrame;
   const obs = obsFrame === baseFrame ? allObs : [];
   const hiddenObs = allObs.length - obs.length;
+  const ccObs = ccFrame === baseFrame ? ccAll : [];
+  const hiddenCctv = ccAll.length - ccObs.length;
   const mission = s.shared.mission.status === 'never' ? null : s.shared.mission.value;
   const goalRaw = mission && mission.goal && typeof mission.goal.x === 'number' ? mission.goal : null;
   // 목표(G)도 프레임이 지도 기준 프레임과 같을 때만 그린다. frame이 없거나 문자열이 아니면 그리지 않는다 (작업 11 R1)
@@ -1373,7 +1392,8 @@ function renderMap(s) {
   const lostRobots = s.robot_order.filter((rid) => robotLost(s, rid)).length;
   const layers = [['all', '전체', null], ['robots', '로봇', robots.length], ['targets', '대상', obs.length]];
   const infoSpans = `<span class="info">⨯ 단절 로봇 <b>${lostRobots}</b></span>` +
-    `<span class="info">▲ 미착용(확정) <b>${ob.status === 'never' ? '수신 전' : notWorn}</b></span>`;
+    `<span class="info">▲ 미착용(확정) <b>${ob.status === 'never' ? '수신 전' : notWorn}</b></span>` +
+    (ccOn ? `<span class="info" title="◆ 모양은 CCTV 인식 대상입니다. 탑재 카메라 쪽 대상은 ▲ ●로 그립니다. 두 영상원의 번호는 서로 다른 번호입니다.">◆ CCTV 인식 대상 <b>${ccRecv ? ccObs.length : '수신 전'}</b></span>` : '');
   $('filters').innerHTML = layers.map(([k, l, n]) => `<button data-layer="${k}" class="${ui.mapLayer === k ? 'on' : ''}">${l}${n == null ? '' : ' <b>' + n + '</b>'}</button>`).join('') +
     infoSpans;
   // 좁은 화면의 큰 지도에서는 같은 요약을 지도 아래 오른쪽에 보인다 (CSS가 둘 중 하나만 보이게 함)
@@ -1384,11 +1404,12 @@ function renderMap(s) {
     `프레임 <b class="mono">${esc(baseFrame || '수신 전')}</b>` +
     (noPose.length ? ` · <span class="bad-t">${noPose.map((n) => esc(n)).join(' · ')}</span>` : '') +
     (hiddenObs ? ` · <span class="bad-t">대상 ${hiddenObs}개는 프레임(${esc(obsFrame)})이 달라 그리지 않음</span>` : '') +
+    (hiddenCctv ? ` · <span class="bad-t">CCTV 대상 ${hiddenCctv}개는 프레임(${esc(ccFrame)})이 달라 그리지 않음</span>` : '') +
     (hiddenGoal ? ` · <span class="bad-t">${esc(goalHiddenNote(goalRaw, baseFrame))}</span>` : '');
   $('frame').title = $('frame').textContent;   // 줄이 말줄임되어도 전체 문구는 title로 본다
 
   // 좌표 범위: 받은 점 + 여백 1 m, 최소 6 × 4 m. 격자는 1 m.
-  const pts = robots.map((r) => [r.x, r.y]).concat(obs.map((o) => o.position)).concat(goal ? [[goal.x, goal.y]] : []);
+  const pts = robots.map((r) => [r.x, r.y]).concat(obs.map((o) => o.position)).concat(ccObs.map((o) => o.position)).concat(goal ? [[goal.x, goal.y]] : []);
   // 지도가 있으면 지도 네 모서리(원점 yaw 반영)가 범위다. 지도 밖 점이 있으면 그만큼 넓힌다
   const mcorners = mm ? mapCorners(mm) : null;
   let x0, x1, y0, y1;
@@ -1465,6 +1486,21 @@ function renderMap(s) {
         tag(x, y, 0.25, String(o.track_id), color, label, `확정 · ${o.track_state === 'TRACKED' ? '추적' : o.track_state}`, false));
     }
   }
+  if (ui.mapLayer !== 'robots' && ccObs.length) {
+    // CCTV 대상: 마름모 (탑재 카메라 대상은 ▲ ●). 단절이면 흐리게 하고 꼬리표를 점선으로
+    const marks = [];
+    for (const o of ccObs) {
+      const [x, y] = o.position;
+      const [px, py] = P(x, y);
+      const st = o.helmet_confirmed;
+      const color = helmetColor(st);
+      const fill = st === 'NOT_WORN' || st === 'WORN' ? `fill="${color}"` : `fill="#fff" stroke="${color}" stroke-width="2"`;
+      marks.push(`<ellipse cx="${px}" cy="${py}" rx="10" ry="${iso ? 5 : 10}" fill="rgba(0,0,0,.10)"/>` +
+        `<polygon points="${px},${py - 18} ${px + 10},${py - 9} ${px},${py} ${px - 10},${py - 9}" ${fill}/>` +
+        tag(x, y, 0.25, 'CCTV ' + o.track_id, color, HELMET_TEXT[st] || '알 수 없음', `확정 · ${o.track_state === 'TRACKED' ? '추적' : o.track_state}`, ccStale));
+    }
+    out.push(`<g class="cctv-obs"${ccStale ? ' opacity=".4"' : ''}>${marks.join('')}</g>`);
+  }
   if (goal && ui.mapLayer === 'all') {
     const [gx, gy] = P(goal.x, goal.y);
     out.push(`<ellipse cx="${gx}" cy="${gy}" rx="16" ry="${iso ? 9 : 16}" fill="none" stroke="#f2581d" stroke-width="2.5"/>` + tag(goal.x, goal.y, -0.2, 'G', '#16181f', '목표', '', false));
@@ -1490,7 +1526,7 @@ function renderMap(s) {
           mm ? `${deg(v.yaw)}°` : `${v.x.toFixed(2)},${v.y.toFixed(2)} ${deg(v.yaw)}°`, false));
     }
   }
-  if (!mm && !robots.length && !obs.length) {
+  if (!mm && !robots.length && !obs.length && !ccObs.length) {
     const [cx, cy] = P((x0 + x1) / 2, (y0 + y1) / 2);
     out.push(`<text x="${cx}" y="${cy}" text-anchor="middle" font-size="16" fill="#9ca3af">위치 수신 전</text>`);
   }
@@ -1560,7 +1596,7 @@ function relayLine(s) {
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
   $('inputs-shared').innerHTML = relayLine(s) + Object.entries(s.shared).map(([k, v]) =>
-    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : k === 'cctv' && v.enabled === false ? '<span class="pill p-off">꺼짐 (설정 없음)</span>' : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
+    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : v.enabled === false ? '<span class="pill p-off">꺼짐 (설정 없음)</span>' : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
     `${k === 'mission' ? linkPill(s) : ''}</span></div>`).join('');
   // 로봇별 입력: 열 제목 한 줄, 행은 robot_order 순서
   const rn = ['odom', 'robot_status', 'camera', 'battery', 'stop_reason'];
