@@ -44,8 +44,43 @@ def test_real_profiles_use_compressed_best_effort():
         assert p['image_reliability'] == 'best_effort'
 
 
+def test_real_profiles_set_low_resolution_threshold():
+    robot = _flatten(_params('perception_real.yaml', 'perception_node'))
+    cctv = _flatten(_params('perception_cctv_real.yaml',
+                            'cctv_perception_node'))
+    base = _flatten(_params('perception.yaml', 'perception_node'))
+    assert base['recognition.association.min_head_px'] == 0.0  # Gazebo는 끔
+    for p in (robot, cctv):
+        assert p['recognition.association.min_head_px'] == 12.0
+
+
 def test_real_cctv_does_not_keep_gazebo_room():
     cctv = _flatten(_params('perception_cctv_real.yaml',
                             'cctv_perception_node'))
     x_min, x_max = cctv['position.area_m'][:2]
     assert not x_min < x_max  # 실물 방 범위 전에는 방 밖 검사를 끔
+
+
+def test_all_launch_declares_shared_arguments():
+    import importlib.util
+
+    from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+    path = Path(__file__).parents[1] / 'launch' / 'perception_all.launch.py'
+    spec = importlib.util.spec_from_file_location('perception_all', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    ld = module.generate_launch_description()
+    declared = {e.name for e in ld.entities
+                if isinstance(e, DeclareLaunchArgument)}
+    assert {'robot', 'cctv', 'profile', 'use_sim_time', 'recognition',
+            'zones_file', 'static_tf', 'source'} <= declared
+    assert sum(isinstance(e, IncludeLaunchDescription)
+               for e in ld.entities) == 2
+    # 포함 사이에 설정을 가르는 Push/Pop이 있어야 params_file이 섞이지 않는다
+    kinds = [type(e).__name__ for e in ld.entities
+             if type(e).__name__ in ('PushLaunchConfigurations',
+                                     'PopLaunchConfigurations',
+                                     'IncludeLaunchDescription')]
+    assert kinds == ['PushLaunchConfigurations', 'IncludeLaunchDescription',
+                     'PopLaunchConfigurations', 'PushLaunchConfigurations',
+                     'IncludeLaunchDescription', 'PopLaunchConfigurations']

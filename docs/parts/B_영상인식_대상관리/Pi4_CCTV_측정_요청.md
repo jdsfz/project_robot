@@ -12,7 +12,8 @@ CCTV용 Raspberry Pi 4와 같은 네트워크의 PC에서 SSH로 작업하는 �
 ## 현재 상태
 
 - Raspberry Pi 4, 마이크로SD 16 GB(이전에 로봇 Pi 5에서 쓰던 카드를 새 이미지로 다시 쓴 것). OS만 설치된 상태이며 아직 아무것도 설정하지 않았습니다.
-- 카메라 모델·연결 방식(CSI/USB)은 **미확인**입니다.
+- 카메라는 **Raspberry Pi Camera Rev 1.3**(OV5647 센서, CSI 연결)로 적혀 있다고 전달받았습니다. 직접 확인한 값은 아닙니다(0번에서 확인).
+- CSI 카메라는 MJPEG를 직접 내보내지 않고 센서 원본(raw)을 받아 **Pi 4 CPU가 JPEG로 압축**해야 합니다(Pi 5의 USB 웹캠은 카메라가 MJPG를 출력). 그래서 Pi 5와 같은 방식으로 `/dev/video0`을 읽을 수 없을 수 있고, 같은 CPU 사용률·fps가 나온다고 볼 수 없습니다.
 - 이 Pi는 CCTV 영상을 PC로 보내는 역할입니다(DEC-011). 인식은 PC에서 하는 것이 제안이라 추론 속도는 재지 않습니다.
 
 ## 측정 항목
@@ -22,6 +23,7 @@ CCTV용 Raspberry Pi 4와 같은 네트워크의 PC에서 SSH로 작업하는 �
 - `cat /etc/os-release`, `uname -a`, `cat /proc/device-tree/model`, `nproc`, `free -h`, `df -h`
 - `lsusb`, `v4l2-ctl --list-devices`(없으면 "미설치"로 적고 설치하지 않음), `ls /dev/video*`, `vcgencmd get_camera`
 - 카메라 종류와 지원 형식·해상도·fps(`v4l2-ctl --list-formats-ext`가 되면)
+- CSI 카메라 인식 여부: `vcgencmd get_camera`(안 되면 "미확인"), `dmesg | grep -i -E "ov5647|unicam|camera"`, `ls /dev/media* /dev/v4l-subdev*`, `/boot/firmware/config.txt`의 `camera_auto_detect`·`dtoverlay`, `libcamera-hello --list-cameras` 또는 `rpicam-hello --list-cameras`(없으면 "미설치"로 적고 설치하지 않음)
 - 호스트명, `wlan0`·`eth0` IP
 
 ### 1. Wi-Fi 접속 확인 (가장 먼저)
@@ -35,6 +37,7 @@ CCTV용 Raspberry Pi 4와 같은 네트워크의 PC에서 SSH로 작업하는 �
 ### 2. 카메라 단독 성능
 
 - 카메라 노드나 다른 프로그램이 이미 쓰는지 확인(`fuser /dev/video0`)
+- CSI 카메라는 장치가 raw로만 열리고 MJPEG가 안 나올 수 있습니다. 쓸 수 있는 도구가 있으면(`rpicam-vid --codec mjpeg`, `libcamera-vid`, 또는 GStreamer `libcamerasrc`) 그것으로, 없으면 어떤 경로가 안 되는지만 적고 설치는 승인받은 뒤 합니다. 소프트웨어 JPEG 압축의 **CPU 사용률이 핵심 값**입니다.
 - MJPEG 640×480 30 fps 요청으로 **60초 3회** 캡처만 하고(저장하지 않음, 버림) 회차별 실제 fps, 프레임 크기 평균, 프로세스 CPU 사용률(`top -b` 또는 `pidstat`), 온도 변화(`vcgencmd measure_temp` 시작·끝, `vcgencmd get_throttled`)를 기록합니다.
 - 해당 형식이나 해상도가 안 되면 되는 조합과 fps를 적습니다.
 

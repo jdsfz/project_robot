@@ -12,6 +12,12 @@ perception_node:
     # 영상을 하나도 못 받는다 (A-4 #1 확인 전 안전한 값). Gazebo에서 raw 영상이 빠져 STALE이 난 경우와
     # 실물 압축 영상은 다르므로, 프레임이 빠지면 12-23에 이 값을 다시 본다.
     image_reliability: best_effort
+    recognition:
+      association:
+        # 머리 min(가로, 세로)가 12 px보다 작으면 low_resolution (B 초안, 공개 자료 축소 시험 12-22:
+        # 12 px 미만은 판정한 머리의 18~41%가 정답 머리가 아니고 판정률이 67% 이하, 12~16 px는 11%·76%).
+        # 실물 카메라·압축 품질은 반영되지 않았으니 12-24 보정·12-25 측정 뒤 다시 본다
+        min_head_px: 12.0
     # health.* 는 Gazebo 값 그대로다. 12-22 측정(5 GHz, 30 fps)에서 프레임 간격 최대 265~465 ms,
     # 1000 ms 초과 0회였고 min_rate_hz 5(2초 평균)는 걸리지 않을 것으로 계산했다. max_latency_sec 0.5는
     # 간격 최대(465 ms)에 가까워 12-23 노드 연결 시험에서 STALE이 나는지 본다.
