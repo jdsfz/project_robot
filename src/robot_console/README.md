@@ -81,7 +81,8 @@ ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴�
 | 공통 | B 관측 | `/perception/observations` (`TargetObservationArray`) | 2.0 |
 | 공통 | 임무 | 모의 C 연결 | 2.0 |
 | 공통 | 지도 | `/map` (`nav_msgs/OccupancyGrid`, 파라미터 `map_topic`) | 기한 없음(래치 토픽) |
-| 공통 | CCTV, 오류 | 아직 제공되지 않음 | 항상 "수신 전" |
+| 공통 | CCTV | 설정 `cctv_topic`(기본 빈 값, 접두어 없음). `cctv_transport`: `raw`(`sensor_msgs/Image`)·`compressed`(`CompressedImage`) | 2.0 s. 설정이 없으면 「꺼짐」(단절 아님), 켰는데 받은 적 없으면 「수신 전」 |
+| 공통 | 오류 | 아직 제공되지 않음 | 항상 "수신 전" |
 
 지도(`/map`, Nav2 `map_server`)는 RELIABLE·TRANSIENT_LOCAL·깊이 1로 구독해 늦게 떠도 받습니다(작업 17). 래치 토픽이라 다시 안 올 수 있으므로 **시간이 지났다고 단절로 바꾸지 않고**, 받은 시각·크기·해상도를 보입니다(발행자 수가 0이면 그 사실만 덧붙임). 서버는 `/api/state`에 지도 메타(`seq`·`frame_id`·크기·해상도·원점)만 싣고, 그림은 `GET /api/map.png?seq=N`(PNG, 번호당 한 번 변환·캐시)으로 따로 줍니다. 값 매핑은 0~64 빈 곳(밝게), 65 이상 장애물(어둡게), -1 미지(회색)이며 보간·추정은 하지 않습니다. 지도를 받았으면 지도 칸은 지도의 `frame_id`(map) 기준이고, 로봇은 `/robot/status`의 `pose_valid=true`인 `pose`만 그립니다(위치 무효면 지도 위에 그리지 않고 문구로 알림, odom 값은 섞지 않음). 같은 프레임의 인식 결과·목표를 지도 위에 그립니다. 지도를 못 받았으면 odom 좌표를 그대로 그리고 「odom 기준 — 지도 아님」이라고 표시하며, 프레임이 다른 인식 결과 위치는 겹쳐 그리지 않고 개수만 알립니다.
 
@@ -96,6 +97,16 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 - 화면은 영상 요청을 상태 조회(0.5 s)와 따로 하나씩 반복합니다(`after` = 받은 `X-Frame-Seq`). 숨겨진 탭에서는 멈추고, 오류면 1 s 쉬었다 다시 합니다. 카메라 아래에 `화면 N fps · 수신 M Hz`(최근 3 s 평균)를 보입니다. 수신 Hz는 `/api/state`의 카메라 입력 `rx_hz`(키 추가)이고, 콘솔에서 `cameraStats()`로도 볼 수 있습니다.
 - 화면 fps의 상한은 발행·전송 주기입니다. Gazebo 카메라는 `update_rate` 15(`simulation/models/raspbot/model.sdf`)이고, 이 WSL 환경에서는 640×480 raw가 약 4 Hz로만 도착했습니다(전송 쪽 한계, 측정은 작업 15 notes).
 
+## CCTV 영상 (작업 19)
+
+설정 `cctv_topic`(기본 빈 값 = 꺼짐, 구독을 만들지 않음)에 토픽을 주면(예: `-p cctv_topic:=/cctv/image_raw`) 그 토픽 하나를 공통 입력으로 구독합니다. `cctv_transport`는 `raw`·`compressed`만 받고 다른 값이면 노드가 시작하지 않습니다. 신뢰성은 `camera_reliability`를 그대로 씁니다(auto면 reliable로 받다가 맞지 않으면 best_effort로 다시 구독). 화면은 가운데 카메라 칸 오른쪽 아래의 작은 영상이며, 눌러 탑재 카메라와 맞바꿔 크게 봅니다. 크게 볼 때 이름·해상도·**영상 헤더 stamp**(시뮬 시간일 수 있음)·마지막 수신·수신 Hz를 보입니다. 이번 범위는 영상뿐이며 CCTV 관측(박스)은 그리지 않습니다.
+
+**임무 서버의 텔레메트리 어댑터(`robot_mission.telemetry_console`)로 띄울 때는 CCTV를 켜지 마세요.** 어댑터는 자기가 잡지 않은 영상 구독이 생기면 시작을 거부합니다(기본값은 꺼짐이라 영향 없음).
+
+## 임무 이력 (작업 18)
+
+설정 `mission_db_path`(기본 빈 값 = 꺼짐)에 임무 서버의 SQLite 파일 경로를 주면, 왼쪽 「임무 이력」 탭이 임무 목록·전이·관련 요청을 보입니다. **읽기 전용**(`file:…?mode=ro`)이고 조회마다 열었다 바로 닫으며 트랜잭션을 남기지 않습니다. 임무 서버는 WAL이 아니라 읽는 동안 쓰기가 기다리므로, 0.2 s 안에 못 열면 「임무 서버가 쓰는 중」으로 알리고 포기합니다. 임무 서버 DB 스키마는 아직 문서가 없어 현재 코드(`events`·`d_requests`·`d_replies`) 기준으로 읽고, 표·열이 달라지면 그 부분만 「읽을 수 없음」으로 둡니다. 시각은 임무 서버가 남긴 ns 값 그대로(시뮬 시간일 수 있어 벽시계로 바꾸지 않음)입니다. 임무 서버 `db_path`가 `:memory:`(기본)이면 읽을 수 없습니다.
+
 ## HTTP API
 
 | 메서드 | 경로 | 설명 |
@@ -103,12 +114,15 @@ C의 「C-D2. 관제 화면 카메라 15 fps」 제안(`docs/parts/C_임무_운�
 | GET | `/` | 관제 화면 |
 | GET | `/api/state` | 상태 (JSON, 아래 형태) |
 | GET | `/api/map.png?seq=N` | 지도 그림(PNG, `X-Map-Seq`). 지도가 없거나 그릴 수 없으면 404, `seq`가 지금 번호와 다르면 404 + `X-Map-Seq`, `seq`가 숫자가 아니면 400 |
+| GET | `/api/cctv.jpg[?after=N]` | CCTV 마지막 영상. `/api/camera.jpg`와 같은 규칙·응답 코드(`robot` 인자 없음): `after` 없이 부르면 마지막 프레임(없으면 404), `after=N`이면 번호가 다른 새 프레임을 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`, 없으면 204. `after`가 올바른 정수가 아니면 400, 변환 실패는 404 + `X-Frame-Seq`. `cctv_topic`이 빈 값(꺼짐)이면 404 |
+| GET | `/api/history/missions?q=&limit=` | 임무 이력 목록(작업 18). `q`는 임무 ID 부분 검색(대소문자 무시), `limit` 1~500(기본 50), 아니면 400. 설정 `mission_db_path`가 빈 값·`:memory:`·파일 없음·잠김이면 **200** + `status`(`disabled`·`memory`·`no_file`·`locked`·`error`)와 `message`. 화면이 열 때·새로고침 때만 부르며 `/api/state`에는 싣지 않음 |
+| GET | `/api/history/mission?mid=` | 임무 하나의 시간순 전이(`transitions`)와 관련 요청(`requests`). `mid`가 없거나 128자 초과면 400, DB는 읽혔는데 그 임무가 없으면 404. 표·열을 못 읽으면 그 부분만 `*_status.ok=false` |
 | GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
 | GET | `/api/camera.jpg?robot=r1&after=N` | 카메라 새 프레임 대기(C-D2). 번호가 `N`과 **다른** 프레임이 있으면 바로, 없으면 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`(그 프레임 번호). 프레임이 없거나 기한 안에 새 프레임이 없으면 204. `after`가 0 이상 18자리 이하 정수가 아니면 400, 모르는 로봇은 404(헤더 없음), 그 프레임의 JPEG 변환 실패는 404 + `X-Frame-Seq`. 노드를 다시 띄우면 번호가 1부터 다시 시작하므로 `after`가 서버 번호보다 크면 기다리지 않고 마지막 프레임을 줌 |
 | POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator", "hold_id", "args"}` (아래 응답 코드) |
 | POST | `/api/estop` | 비상 정지. 본문 `{"on": true/false, "operator"}`. `on`이 bool이 아니면 400. 받은 처리 안에서 바로 A `safety/estop`에 냄 |
 
-`/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`), `attention`(확인 필요 항목, 서버가 정렬), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `request_hints`(종류별 C 수락 조건 안내), `no_a_kinds`(C 수락에서 끝나는 종류, A 단계 없음), `mock`. 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
+`/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`), `attention`(확인 필요 항목, 서버가 정렬), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `request_hints`(종류별 C 수락 조건 안내), `no_a_kinds`(C 수락에서 끝나는 종류, A 단계 없음), `mock`, `cctv`(`{enabled, topic, transport, name}`, 작업 19; `shared.cctv`에도 `enabled`·`rx_hz`가 붙음). 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
 
 `POST /api/request` 응답 코드:
 

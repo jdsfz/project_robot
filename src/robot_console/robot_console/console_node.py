@@ -14,12 +14,15 @@ D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3
   {접두어}/odom                     nav_msgs/Odometry       위치·속도 (로봇별)
   {접두어}/safety/stop_reason       std_msgs/UInt8          A 안전 계층 정지 사유 (로봇별)
   {접두어}/robot/status             RobotStatus             A 로봇 상태·배터리·충전·map 위치 (로봇별)
+  cctv_topic (기본 빈 값 = 구독 안 함) Image 또는 CompressedImage  고정 CCTV (공통 입력, 접두어 없음, 작업 19)
 아직 제공되지 않아 '수신 전'으로만 표시하는 항목: 지도, CCTV, 오류
 
 웹 (표준 라이브러리 http.server, 기본 127.0.0.1:8080)
   GET  /                화면
   GET  /api/state       전체 상태 JSON
   GET  /api/camera.jpg?robot=r1  그 로봇의 마지막 카메라 영상 (없으면 404)
+  GET  /api/cctv.jpg[?after=N]  CCTV 마지막 영상 (카메라와 같은 규칙, cctv_topic이 빈 값이면 404)
+  GET  /api/history/missions?q=&limit=, /api/history/mission?mid=  임무 이력 (C DB 읽기 전용, 작업 18)
   POST /api/estop       {"on": bool, "operator"} → A safety/estop에 바로 publish
   POST /api/request     {"kind", "robot_id", "mission_id", "operator", "hold_id"} → 요청 생성
 
@@ -45,6 +48,7 @@ from rclpy.event_handler import SubscriptionEventCallbacks
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
+from robot_console import mission_history
 from robot_console.camera_frames import FrameStore, RESULT_FRAME
 from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
@@ -70,6 +74,7 @@ OBSERVATION_QOS = QoSProfile(
 # 지도는 래치 토픽(transient local)이라 다시 안 올 수 있다. 시간이 지났다고 단절로 바꾸지 않도록 기한을 사실상
 # 없앤다 (작업 17 M2). 발행자가 사라졌는지는 발행자 수(`publishers`)로 따로 알린다.
 MAP_LATCHED_TIMEOUT = 1e9
+CCTV_KEY = ('cctv',)   # cctv_frames·camera_fail 안의 키 (문자열인 로봇 ID와 섞이지 않는다)
 
 PPE_NAMES = {PpeState.UNKNOWN: 'UNKNOWN', PpeState.WORN: 'WORN', PpeState.NOT_WORN: 'NOT_WORN'}
 TRACK_NAMES = {
@@ -127,6 +132,15 @@ class ConsoleNode(Node):
         except ValueError as e:
             self.get_logger().error(str(e))
             raise
+        # 작업 19 (D-09): 고정 CCTV 영상. 토픽이 빈 값이면 구독을 만들지 않는다(꺼짐). 잘못된 값이면 시작을 거부한다.
+        self.cctv_topic = p('cctv_topic', '').value
+        self.cctv_name = p('cctv_name', 'CCTV').value
+        try:
+            self.cctv_transport = check_transport(
+                p('cctv_transport', 'raw').value, 'cctv_transport')
+        except ValueError as e:
+            self.get_logger().error(str(e))
+            raise
         # TODO(미확정: README 인터페이스 절, OPEN-08) 아래 웹 기한·상한은 잠정값이다.
         self.max_body_bytes = p('http_max_body_bytes', 4096).value
         self.body_read_timeout = p('http_body_read_timeout', 2.0).value
@@ -179,15 +193,22 @@ class ConsoleNode(Node):
 
         self.lock = threading.Lock()
         self.map_topic = p('map_topic', '/map').value
+        # 작업 18 (D-13): C 임무 DB 읽기 전용 조회. 빈 값이면 임무 이력이 꺼진다.
+        self.mission_db_path = p('mission_db_path', '').value
         self.map_seq = 0
         self.map_msg = None            # (seq, 검증을 통과한 OccupancyGrid 값) 또는 None
         self.map_png_cache = None      # (seq, png)
         self.map_publishers = None
         self.map_lock = threading.Lock()
         self.frames = FrameStore([r.robot_id for r in self.robots])
+        # CCTV는 로봇 ID와 겹치지 않게 따로 둔다 (robot_id가 'cctv'일 수도 있다)
+        self.cctv_frames = FrameStore([CCTV_KEY])
+        self.cctv_sub = None
+        self.cctv_fallback = False
         self.camera_subs = {}
         self.camera_fallback = set()   # QoS가 맞지 않아 best_effort로 다시 구독해야 하는 로봇
         self.camera_fail = {r.robot_id: None for r in self.robots}  # 마지막으로 로그한 실패 이유
+        self.camera_fail[CCTV_KEY] = None
         self.session_watch = {r.robot_id: SessionWatch() for r in self.robots}
         web = Path(get_package_share_directory('robot_console')) / 'web' / 'index.html'
         self.page = render_page(web.read_text(encoding='utf-8'), ui_config)
@@ -205,6 +226,9 @@ class ConsoleNode(Node):
                                      OBSERVATION_QOS)
             self.create_subscription(UInt8, r.topic('/safety/stop_reason'),
                                      lambda m, rid=rid: self.on_stop_reason(rid, m), 10)
+        if self.cctv_topic:
+            self._subscribe_cctv('best_effort' if self.camera_reliability == 'best_effort'
+                                 else 'reliable')
         # 비상 정지 출력 (작업 12 R1): A safety_monitor 구독과 같은 기본 QoS depth 10. 시작·종료 때
         # 아무것도 내지 않는다 (estop_key와 같음).
         self.estop = EstopController(REPEAT_SEC)
@@ -258,6 +282,30 @@ class ConsoleNode(Node):
         self.camera_subs[rid] = self.create_subscription(
             msg_type, topic, cb, qos, event_callbacks=events)
 
+    def _subscribe_cctv(self, reliability):
+        """CCTV 토픽 하나를 깊이 1로 구독한다 (공통 입력, 접두어 없음). QoS는 탑재 카메라와 같은 방식."""
+        qos = QoSProfile(
+            reliability=(ReliabilityPolicy.RELIABLE if reliability == 'reliable'
+                         else ReliabilityPolicy.BEST_EFFORT),
+            history=HistoryPolicy.KEEP_LAST, depth=1)
+        events = None
+        if self.camera_reliability == 'auto' and reliability == 'reliable':
+            events = SubscriptionEventCallbacks(
+                incompatible_qos=lambda _e: setattr(self, 'cctv_fallback', True))
+        msg_type, cb = ((CompressedImage, self.on_cctv_compressed)
+                        if self.cctv_transport == 'compressed' else (Image, self.on_cctv_image))
+        self.cctv_sub = self.create_subscription(
+            msg_type, self.cctv_topic, cb, qos, event_callbacks=events)
+
+    def _cctv_fallback_tick(self):
+        """비호환 QoS가 알려지면 CCTV를 best_effort로 다시 구독한다 (경고 로그는 한 번)."""
+        if not self.cctv_fallback:
+            return
+        self.cctv_fallback = False
+        self.destroy_subscription(self.cctv_sub)
+        self.get_logger().warning('CCTV 발행 QoS가 reliable과 맞지 않아 best_effort로 다시 구독합니다')
+        self._subscribe_cctv('best_effort')
+
     def _camera_fallback_tick(self):
         """비호환 QoS가 알려진 로봇을 best_effort로 다시 구독한다 (경고 로그는 로봇마다 한 번)."""
         while self.camera_fallback:
@@ -290,6 +338,14 @@ class ConsoleNode(Node):
         if not meta['valid']:
             self.get_logger().warning(f'지도 {seq}번을 그리지 않음: {meta["error"]}')
         self._received(None, 'map', meta)
+
+    def history_missions(self, query, limit):
+        """임무 목록 (화면이 열 때·새로고침할 때만 부른다. 상태 폴링에 싣지 않는다)."""
+        return mission_history.list_missions(self.mission_db_path, query, limit)
+
+    def history_mission(self, mid):
+        """임무 하나의 전이와 관련 요청."""
+        return mission_history.mission_detail(self.mission_db_path, mid)
 
     def _map_publishers_tick(self):
         """지도 발행자 수를 1 s마다 센다. 0이면 마지막 지도를 보여 주되 발행자가 없다고 알린다."""
@@ -333,6 +389,18 @@ class ConsoleNode(Node):
         self._received(robot_id, 'camera', compressed_value(
             msg.format, len(msg.data), stamp_to_sec(msg.header.stamp)))
 
+    def on_cctv_image(self, msg):
+        self.cctv_frames.put(CCTV_KEY, msg)
+        self._received(None, 'cctv', dict(raw_value(
+            msg.width, msg.height, msg.encoding, stamp_to_sec(msg.header.stamp)),
+            frame_id=msg.header.frame_id))
+
+    def on_cctv_compressed(self, msg):
+        self.cctv_frames.put(CCTV_KEY, msg)
+        self._received(None, 'cctv', dict(compressed_value(
+            msg.format, len(msg.data), stamp_to_sec(msg.header.stamp)),
+            frame_id=msg.header.frame_id))
+
     def on_odom(self, robot_id, msg):
         pose, twist = msg.pose.pose, msg.twist.twist
         self._received(robot_id, 'odom', odom_value(
@@ -357,6 +425,7 @@ class ConsoleNode(Node):
     def tick(self):
         now, wall = time.monotonic(), time.time()
         self._camera_fallback_tick()
+        self._cctv_fallback_tick()
         logs = []
         with self.lock:
             for event in self.link.poll(now):
@@ -456,6 +525,13 @@ class ConsoleNode(Node):
         mp['latched'] = True
         if isinstance(mp.get('value'), dict):
             mp['value'] = dict(mp['value'], publishers=self.map_publishers)
+        # 작업 19: CCTV 입력. 꺼져 있으면(토픽 없음) 수신 전과 구분한다 (단절로 세지 않음). 키 추가만
+        cc = state['shared']['cctv']
+        cc['enabled'] = bool(self.cctv_topic)
+        cc['rx_hz'] = (self.cctv_frames.rx_hz(CCTV_KEY)
+                       if self.cctv_topic and cc['status'] != 'never' else None)
+        state['cctv'] = {'enabled': bool(self.cctv_topic), 'topic': self.cctv_topic,
+                         'transport': self.cctv_transport, 'name': self.cctv_name}
         for rid, r in state['robots'].items():
             cam = r['inputs']['camera']
             cam['rx_hz'] = None if cam['status'] == 'never' else self.frames.rx_hz(rid)
@@ -513,6 +589,27 @@ class ConsoleNode(Node):
         ok, buf = cv2.imencode('.jpg', arr, [cv2.IMWRITE_JPEG_QUALITY, int(self.jpeg_quality)])
         return (buf.tobytes(), None) if ok else (None, 'JPEG 인코딩 실패')
 
+    def cctv_jpeg(self):
+        """CCTV 마지막 영상을 JPEG로. 꺼져 있으면 KeyError, 영상 없으면 None."""
+        if not self.cctv_topic:
+            raise KeyError(CCTV_KEY)
+        item = self.cctv_frames.latest(CCTV_KEY)
+        if item is None:
+            return None
+        return self.cctv_frames.jpeg(CCTV_KEY, item[0], item[1],
+                                     lambda m: self._convert(CCTV_KEY, m))[0]
+
+    def cctv_wait(self, after):
+        """camera_wait와 같은 규칙의 CCTV판. 꺼져 있으면 KeyError."""
+        if not self.cctv_topic:
+            raise KeyError(CCTV_KEY)
+        res = self.cctv_frames.wait_frame(CCTV_KEY, after, self.camera_wait_sec)
+        if res[0] != RESULT_FRAME:
+            return None
+        _, seq, msg = res
+        jpg, _ = self.cctv_frames.jpeg(CCTV_KEY, seq, msg, lambda m: self._convert(CCTV_KEY, m))
+        return seq, jpg
+
     def camera_jpeg(self, robot_id):
         """robot_id 로봇의 마지막 영상을 JPEG로. 모르는 로봇이면 KeyError, 영상 없으면 None."""
         if not self.frames.known(robot_id):
@@ -545,10 +642,11 @@ class ConsoleNode(Node):
             if self.camera_fail[robot_id] == reason:
                 return
             self.camera_fail[robot_id] = reason
+        who = 'CCTV' if robot_id == CCTV_KEY else robot_id
         if reason:
-            self.get_logger().warning(f'{robot_id} 압축 영상 변환 실패: {reason}')
+            self.get_logger().warning(f'{who} 압축 영상 변환 실패: {reason}')
         else:
-            self.get_logger().info(f'{robot_id} 압축 영상 다시 전달 (format이 jpeg면 내용 검사 없이 받은 바이트 그대로)')
+            self.get_logger().info(f'{who} 압축 영상 다시 전달 (format이 jpeg면 내용 검사 없이 받은 바이트 그대로)')
 
 
 def main():

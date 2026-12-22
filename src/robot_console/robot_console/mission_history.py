@@ -1,0 +1,285 @@
+"""
+임무 이력 조회 (C 임무 DB 읽기 전용, ROS 불필요). 작업 18, D-13.
+
+C의 SQLite를 `mode=ro` URI로 짧게 열어 읽고 바로 닫는다. 쓰기 문장은 하나도 없다. C 스키마는 문서가 없어
+현재 C 코드(fixed_mission.py·mission_bridge.py) 기준으로 읽으며, 표·열이 달라지면 그 부분만 「읽을 수 없음」으로
+두고 나머지는 보여 준다. 모르는 필드·값은 받은 그대로 둔다.
+
+읽는 표 (C 코드 기준, C 스키마 미문서)
+  events(seq, event, snapshot)          snapshot = Mission 필드 JSON. 임무 단계 전이
+  d_requests(seq, now, request, data)   D 요청 감사. data = {kind, operator, mission_id, hold_id,
+                                        robot_id, accepted, reasons, note}
+  d_replies(request, now, key, c_reply, a_result, watch)   C 답·A 결과 (JSON 글자)
+
+시각: C가 남긴 ns 값이다. C가 시뮬 시간(use_sim_time)으로 돌았으면 벽시계가 아니므로 바꾸지 않고 받은 값 그대로
+돌려준다 (CLOCK_NOTE). d_requests.now는 mission_node.now() = ROS 시계 ns로, Mission.last_ns와 같은 기준이다.
+
+잠금: C는 기본 저널 모드(WAL 아님)라 읽는 동안 C의 쓰기가 기다린다. 그래서 문장마다 자동 커밋으로 끝내고
+(isolation_level=None) fetchall 뒤 바로 연결을 닫는다. 대기 시간은 BUSY_TIMEOUT 0.2 s이며, 넘으면
+「C가 쓰는 중」으로 알리고 포기한다 (C를 기다리게 하지 않는다).
+"""
+import json
+import os
+import sqlite3
+import time
+from urllib.parse import quote
+
+BUSY_TIMEOUT = 0.2
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 500
+MAX_MID_CHARS = 128
+CLOCK_NOTE = '임무 서버 기록 시각, 시뮬 시간일 수 있음 (벽시계로 바꾸지 않고 받은 값 그대로)'
+SCHEMA_NOTE = '임무 서버 DB 스키마 미문서, 현재 코드 기준'
+
+# 전이 표에서 앞 줄과 달라진 것을 알려 줄 Mission 필드 (순서대로)
+CHANGE_FIELDS = ('phase', 'point', 'goal_seq', 'return_seq', 'result', 'reason', 'mode',
+                 'recovering', 'received', 'unreceived', 'cancel_sent', 'last_goal')
+
+STATUS_TEXT = {
+    'ok': '',
+    'disabled': '임무 이력이 꺼져 있습니다 (mission_db_path가 빈 값). '
+                '임무 서버의 DB 파일 경로를 mission_db_path에 적으세요.',
+    'memory': '임무 서버 DB가 메모리(:memory:)라 읽을 수 없습니다. DB 경로 없음.',
+    'no_file': 'DB 파일이 없습니다.',
+    'locked': '임무 서버가 쓰는 중입니다. 잠시 뒤 다시 시도하세요 (기다리지 않고 포기했습니다).',
+    'error': 'DB를 읽을 수 없습니다.',
+}
+
+
+class HistoryError(Exception):
+    """DB 전체를 읽을 수 없을 때. status는 STATUS_TEXT의 키."""
+
+    def __init__(self, status, detail=''):
+        super().__init__(detail or STATUS_TEXT[status])
+        self.status = status
+        self.detail = detail
+
+
+def base_result(path):
+    """모든 응답에 공통인 머리: 경로·읽은 시각·기준."""
+    return {'status': 'ok', 'message': '', 'db_path': path or '', 'read_wall': time.time(),
+            'clock_note': CLOCK_NOTE, 'schema_note': SCHEMA_NOTE}
+
+
+def failure(path, error):
+    """HistoryError를 응답 머리에 담는다 (상태 문구가 든 응답)."""
+    out = base_result(path)
+    out['status'] = error.status
+    out['message'] = STATUS_TEXT[error.status] + (f' ({error.detail})' if error.detail else '')
+    return out
+
+
+def _is_locked(error):
+    text = str(error).lower()
+    return 'locked' in text or 'busy' in text
+
+
+def open_readonly(path):
+    """읽기 전용으로 연다 (쓰기 문장 불가). 못 열면 HistoryError."""
+    if not path:
+        raise HistoryError('disabled')
+    if path.strip() == ':memory:' or path.startswith('file::memory:'):
+        raise HistoryError('memory')
+    if not os.path.isfile(path):
+        raise HistoryError('no_file', path)
+    uri = 'file:' + quote(os.path.abspath(path)) + '?mode=ro'
+    try:
+        # isolation_level=None: 문장마다 자동 커밋이라 트랜잭션을 열어 두지 않는다.
+        db = sqlite3.connect(uri, uri=True, timeout=BUSY_TIMEOUT, isolation_level=None)
+        db.execute('PRAGMA query_only=ON')
+        return db
+    except sqlite3.Error as e:
+        raise _classify(e) from e
+
+
+def _classify(error):
+    if _is_locked(error):
+        return HistoryError('locked', str(error))
+    return HistoryError('error', str(error))
+
+
+def _section(db, sql, args=()):
+    """
+    한 표를 읽는다. 성공하면 ({'ok': True}, 행 목록), 표·열 문제면 ({'ok': False, 'reason'}, []).
+
+    잠김은 이 부분만의 문제가 아니라 DB 전체 문제이므로 HistoryError로 올린다.
+    """
+    try:
+        return {'ok': True}, db.execute(sql, args).fetchall()
+    except sqlite3.Error as e:
+        if _is_locked(e):
+            raise HistoryError('locked', str(e)) from e
+        return {'ok': False, 'reason': f'읽을 수 없음: {e}'}, []
+
+
+def _snapshot(text):
+    """Snapshot 글자를 JSON 객체로 읽어 (dict, None) 또는 (None, 이유)로 돌려준다."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError) as e:
+        return None, f'JSON을 읽을 수 없음: {e}'
+    if not isinstance(data, dict):
+        return None, f'JSON 객체가 아님: {type(data).__name__}'
+    return data, None
+
+
+def _event_rows(db):
+    """events를 읽어 (부분 상태, [(seq, event, snapshot dict or None, 이유)])로 돌려준다."""
+    part, rows = _section(db, 'SELECT seq,event,snapshot FROM events ORDER BY seq')
+    out = []
+    for seq, event, text in rows:
+        data, why = _snapshot(text)
+        out.append((seq, event, data, why))
+    return part, out
+
+
+def _mid_of(data):
+    mid = data.get('mid') if data else None
+    return mid if isinstance(mid, str) else None
+
+
+def list_missions(path, query='', limit=DEFAULT_LIMIT):
+    """임무 목록 (최근 사건 순). mid 부분 검색(대소문자 무시)과 개수 제한."""
+    out = base_result(path)
+    db = None
+    try:
+        db = open_readonly(path)
+        part, rows = _event_rows(db)
+    except HistoryError as e:
+        return failure(path, e)
+    finally:
+        if db is not None:
+            db.close()
+    out['events'] = part
+    groups, broken = {}, 0
+    for seq, event, data, why in rows:
+        mid = _mid_of(data)
+        if mid is None:
+            broken += 1
+            continue
+        g = groups.setdefault(mid, {'mid': mid, 'first_seq': seq, 'events': 0, 'first_ns': None,
+                                    'last_ns': None})
+        g['events'] += 1
+        g['last_seq'] = seq
+        g['event'] = event
+        for key in ('phase', 'result', 'reason', 'mode', 'point', 'recovering'):
+            g[key] = data.get(key)
+        ns = data.get('last_ns')
+        if isinstance(ns, int) and not isinstance(ns, bool) and ns > 0:
+            g['last_ns'] = ns if g['last_ns'] is None else max(g['last_ns'], ns)
+            if g['first_ns'] is None:
+                g['first_ns'] = ns
+    needle = (query or '').strip().lower()
+    missions = [g for g in groups.values() if needle in g['mid'].lower()]
+    missions.sort(key=lambda g: g['last_seq'], reverse=True)
+    out['total'] = len(missions)
+    out['missions'] = missions[:limit]
+    out['unreadable_rows'] = broken
+    return out
+
+
+def _changes(prev, data):
+    """앞 snapshot과 달라진 CHANGE_FIELDS를 [{field, old, new}]로. 앞이 없으면 빈 목록."""
+    if prev is None:
+        return []
+    return [{'field': f, 'old': prev.get(f), 'new': data.get(f)} for f in CHANGE_FIELDS
+            if prev.get(f) != data.get(f)]
+
+
+def _json_or_raw(text):
+    """JSON 글자는 읽은 값으로, 아니면 받은 글자 그대로."""
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except (TypeError, ValueError):
+        return text
+
+
+def _requests(db, mid):
+    """mid에 걸린 D 요청과 그 C 답·A 결과. (부분 상태, 목록)."""
+    part, rows = _section(db, 'SELECT seq,now,request,data FROM d_requests ORDER BY seq')
+    replies = {}
+    rpart, rrows = _section(db, 'SELECT request,c_reply,a_result FROM d_replies')
+    for request, c_reply, a_result in rrows:
+        replies[request] = (_json_or_raw(c_reply), _json_or_raw(a_result))
+    out = []
+    for seq, now, request, text in rows:
+        data = _json_or_raw(text)
+        if not isinstance(data, dict):
+            continue    # 임무와 연결할 수 없다 (mission_id 없음)
+        if data.get('mission_id') != mid:
+            continue
+        c_reply, a_result = replies.get(request, (None, None))
+        out.append({'seq': seq, 'now': now, 'request': request, 'kind': data.get('kind'),
+                    'operator': data.get('operator'), 'accepted': data.get('accepted'),
+                    'reasons': data.get('reasons'), 'hold_id': data.get('hold_id'),
+                    'robot_id': data.get('robot_id'), 'c_reply': c_reply, 'a_result': a_result})
+    if part['ok'] and not rpart['ok']:
+        part = {'ok': True, 'note': '임무 서버 답·로봇 결과: ' + rpart['reason']}
+    return part, out
+
+
+def mission_detail(path, mid):
+    """
+    임무 하나의 시간순 전이와 관련 요청. DB에 그 임무가 없으면 응답에 not_found=True.
+
+    events 자체를 못 읽으면 transitions 부분만 「읽을 수 없음」이고, 요청 부분은 따로 읽는다.
+    """
+    out = base_result(path)
+    db = None
+    try:
+        db = open_readonly(path)
+        part, rows = _event_rows(db)
+        rpart, requests = _requests(db, mid)
+    except HistoryError as e:
+        return failure(path, e)
+    finally:
+        if db is not None:
+            db.close()
+    transitions, prev, bad = [], None, 0
+    for seq, event, data, why in rows:
+        if data is None:
+            # mid를 알 수 없는 줄은 어느 임무 것인지 모른다. 개수만 알린다.
+            bad += 1
+            continue
+        if _mid_of(data) != mid:
+            continue
+        transitions.append({
+            'seq': seq, 'event': event, 'phase': data.get('phase'), 'point': data.get('point'),
+            'goal_seq': data.get('goal_seq'), 'return_seq': data.get('return_seq'),
+            'last_goal': data.get('last_goal'), 'result': data.get('result'),
+            'result_ns': data.get('result_ns'), 'ended_ns': data.get('ended_ns'),
+            'reason': data.get('reason'), 'mode': data.get('mode'),
+            'recovering': data.get('recovering'), 'last_ns': data.get('last_ns'),
+            'changes': _changes(prev, data)})
+        prev = data
+    out['mid'] = mid
+    out['transitions_status'] = part
+    out['transitions'] = transitions
+    out['unreadable_rows'] = bad
+    out['requests_status'] = rpart
+    out['requests'] = requests
+    out['not_found'] = bool(part['ok'] and not transitions and bad == 0)
+    return out
+
+
+def parse_limit(text):
+    """Limit 글자를 1..MAX_LIMIT 정수로 읽는다. 아니면 ValueError."""
+    if text is None or text == '':
+        return DEFAULT_LIMIT
+    if not text.isascii() or not text.isdigit():
+        raise ValueError(f'limit은 1 이상의 정수여야 합니다: {text!r}')
+    value = int(text)
+    if not 1 <= value <= MAX_LIMIT:
+        raise ValueError(f'limit은 1~{MAX_LIMIT}이어야 합니다: {value}')
+    return value
+
+
+def check_mid(text):
+    """Mid 글자를 검사해 돌려준다. 비었거나 너무 길면 ValueError."""
+    if not text:
+        raise ValueError('mid가 없습니다')
+    if len(text) > MAX_MID_CHARS:
+        raise ValueError(f'mid가 너무 깁니다 ({len(text)} > {MAX_MID_CHARS})')
+    return text

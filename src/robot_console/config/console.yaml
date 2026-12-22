@@ -12,6 +12,10 @@ robot_console:
     # 지도 토픽 (nav_msgs/OccupancyGrid, Nav2 map_server). RELIABLE·TRANSIENT_LOCAL·깊이 1로 구독해
     # 늦게 떠도 받는다. 받으면 지도 칸에 map 기준으로 그린다 (작업 17).
     map_topic: /map
+    # 임무 이력 (작업 18, D-13): 임무 서버(C)의 SQLite 파일 경로. 빈 값이면 임무 이력이 꺼진다.
+    # 읽기 전용(mode=ro)으로 화면이 열 때·새로고침 때만 짧게 열었다 닫는다. 쓰지 않는다.
+    # 임무 서버의 db_path가 :memory:(기본)이면 읽을 수 없다 (시연은 db_path를 파일로 준다).
+    mission_db_path: ''
     # 카메라 구독 신뢰성(깊이 1). auto = reliable로 구독하고 발행 쪽 QoS가 맞지 않으면 best_effort로 다시 구독
     # (경고 로그). reliable·best_effort로 고정할 수 있다. 다른 값이면 노드가 시작하지 않는다.
     # C-D2 제안, D 수용 12-21 (docs/parts/C_임무_운영_통합/협업요청.md C-D2)
@@ -19,6 +23,15 @@ robot_console:
     # GET /api/camera.jpg?robot=&after=N 이 새 프레임을 기다리는 최대 시간(초). 0보다 크고
     # http_body_read_timeout보다 작아야 하며, 아니면 노드가 시작하지 않는다. 기다려도 없으면 204.
     camera_wait_sec: 1.0
+
+    # 고정 CCTV 영상 (작업 19, D-09). 공통 입력이라 로봇 접두어를 붙이지 않는다. 기본은 빈 값(꺼짐: 구독 안 함).
+    # 켜려면 예: -p cctv_topic:=/cctv/image_raw. cctv_transport는 camera_transport와 같은 값만(raw | compressed),
+    # 다른 값이면 노드가 시작하지 않는다. 신뢰성은 camera_reliability를 그대로 쓴다. 기한은 timeouts.cctv.
+    # C 텔레메트리 어댑터(robot_mission.telemetry_console)로 띄울 때는 켜지 말 것: 어댑터가 잡지 않은 영상 구독을
+    # 만들면 시작을 거부한다 (D-C3 협의 대상).
+    cctv_topic: ''
+    cctv_transport: raw
+    cctv_name: CCTV
 
     # 웹 서버·화면 (잠정값)
     http_max_body_bytes: 4096     # POST 본문 상한. 넘으면 413

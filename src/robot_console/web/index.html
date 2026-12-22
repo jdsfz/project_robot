@@ -74,6 +74,17 @@
   .facts div { padding:6px 8px; min-width:0; } .facts div + div { border-left:1px solid var(--line); }
   .facts small { display:block; color:var(--sub); font-size:11px; } .facts b { font-size:12.5px; display:block; overflow-wrap:anywhere; }
   .facts em { display:block; font-style:normal; font-size:11px; color:var(--faint); }
+  .nd.hist { cursor:pointer; padding:8px 11px; }
+  .hist-head { font-size:11.5px; color:var(--sub); line-height:1.5; border:1px solid var(--line); border-radius:10px; padding:7px 10px; background:#fafafb; word-break:break-all; }
+  .hist-bar { display:flex; gap:5px; align-items:center; }
+  .hist-bar input { flex:1; min-width:0; padding:4px 7px; border:1px solid var(--line); border-radius:7px; font-size:12px; }
+  .hist-bar b { word-break:break-all; font-size:12px; }
+  .hist-bar button { flex:none; white-space:nowrap; padding:4px 9px; border:1px solid var(--line); border-radius:7px; font-size:12px; background:#fff; color:var(--ink); }
+  .hist-scroll { overflow-x:auto; overflow-y:hidden; flex:none; }
+  table.hist-t { border-collapse:collapse; font-size:11.5px; width:100%; }
+  table.hist-t th, table.hist-t td { padding:3px 6px; border-bottom:1px solid #f0f1f3; text-align:left; vertical-align:top; white-space:nowrap; }
+  table.hist-t th { color:var(--sub); font-weight:600; }
+  table.hist-t td.wrap { white-space:normal; min-width:90px; }
   .why { margin:7px 0 0; font-size:12px; color:var(--sub); }
   .acts { display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12px; color:var(--sub); }
   .acts .go { margin-left:auto; padding:6px 11px; border-radius:9px; background:var(--navy); color:#fff; border:0; font-weight:600; font-size:12px; }
@@ -191,6 +202,23 @@
   .scan .cr { position:absolute; right:10px; top:10px; color:#d1d5db; font-size:11px; }
   .scan .cmode { display:table; color:#f3f4f6; font-size:11px; margin:3px 0 0; padding:1px 6px; border-radius:5px; background:rgba(0,0,0,.55); }
   .scan .ft { position:absolute; left:10px; bottom:8px; color:#cbd5e1; font-size:11px; }
+  /* CCTV (작업 19): 작은 화면 .sub 은 오른쪽 아래, 크게 보면 .scan.cctvbig 에서 탑재 카메라와 자리를 바꾼다 */
+  .scan img.sub { inset:auto 10px 34px auto; width:26%; min-width:120px; max-width:320px; height:auto; aspect-ratio:16/9; border:2px solid #fff; border-radius:7px; background:#000; z-index:2; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.4); }
+  .scan.has img#camera.sub { display:block; }
+  .scan.has img#cctv { display:none; }
+  .scan.cctv-has img#cctv { display:block; opacity:1; filter:none; }
+  .scan.cctv-stale img#cctv { opacity:.4; filter:grayscale(.7); }
+  .scan #cctv-status, .scan #cctv-name, .scan #cctv-foot { display:none; }
+  .scan .cap { position:absolute; right:10px; bottom:10px; max-width:60%; color:#d1d5db; font-size:10.5px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .scan.cctvbig #cam-none, .scan.cctvbig #cam-status, .scan.cctvbig #cam-name, .scan.cctvbig #cam-foot, .scan.cctvbig #cctv-cap { display:none; }
+  .scan.cctvbig #cctv-status, .scan.cctvbig #cctv-name, .scan.cctvbig #cctv-foot { display:block; }
+  .scan.cctvbig img.sub { bottom:50px; }
+  .scan.cctvbig #cctv-name, .scan.cctvbig #cctv-foot { background:rgba(0,0,0,.55); padding:1px 6px; border-radius:5px; color:#f3f4f6; }
+  .stage #pane-cam.big #cctv-name { left:92px; right:auto; top:12px; bottom:auto; }
+  .stage #pane-cam.big #cctv-foot { right:10px; bottom:8px; line-height:1.4; white-space:normal; }
+  .scan.cctv-has .pip { display:none; }
+  .scan.cctvbig:not(.has) .pip { display:grid; cursor:pointer; z-index:2; }
+  .stage .pane.mini .scan img.sub, .stage .pane.mini .scan #cctv-name, .stage .pane.mini .scan #cctv-foot, .stage .pane.mini .scan #cctv-cap { display:none; }
   .pip { position:absolute; right:10px; bottom:10px; width:124px; height:62px; border-radius:7px; border:1.5px dashed #9ca3af; background:rgba(255,255,255,.06); color:#d1d5db; font-size:10.5px; display:grid; place-items:center; text-align:center; }
   .trip { border:1px solid var(--line); border-radius:12px; padding:9px 11px; }
   .trip .row { display:flex; justify-content:space-between; gap:10px; font-size:12px; }
@@ -333,6 +361,7 @@
       <div class="tabs" id="left-tabs">
         <button data-tab="attention" class="on">확인 필요</button>
         <button data-tab="history">요청 이력</button>
+        <button data-tab="missions">임무 이력</button>
         <button data-tab="obs">인식 결과</button>
       </div>
       <div class="seg" id="att-seg"></div>
@@ -350,7 +379,11 @@
             <div class="none" id="cam-none">탑재 카메라 수신 전</div>
             <span class="cl" id="cam-status"></span><span class="cr mono" id="cam-name"></span>
             <span class="ft mono" id="cam-foot"></span>
-            <div class="pip">CCTV<br>수신 전 (영상원 미정)</div>
+            <!-- CCTV (작업 19): 작은 화면으로 오른쪽 아래에 있고, 눌러 탑재 카메라와 맞바꾼다. 꺼짐·수신 전은 상자만 -->
+            <img id="cctv" alt="CCTV">
+            <span class="cl" id="cctv-status"></span><span class="cr mono" id="cctv-name"></span>
+            <span class="ft mono" id="cctv-foot"></span><span class="cap mono" id="cctv-cap"></span>
+            <div class="pip" id="cctv-pip">CCTV<br>꺼짐 (설정 없음)</div>
           </div>
           <span class="pane-tag">카메라</span>
         </div>
@@ -628,6 +661,10 @@ function renderLeft(s) {
         `<div class="why">${esc(l.label)} · ${esc(l.operator)} · ${hms(l.wall)}${l.latency_ms == null ? '' : ` · 수신→publish ${l.latency_ms} ms`}</div>`).join('') + '</div>' : '';
     $('left-list').innerHTML = estopLog + (s.requests.map((r) => requestCard(s, r)).join('') || '<div class="empty">요청 없음</div>');
     $('left-desc').textContent = '모든 로봇의 요청입니다 (최신순). 요청 → 임무 서버 처리 → 로봇 확인. 비상 정지는 임무 서버 요청이 아니라 따로 적습니다.';
+  } else if (ui.leftTab === 'missions') {
+    $('att-seg').innerHTML = '';
+    $('left-desc').textContent = '임무 서버가 남긴 임무 기록을 읽기만 합니다 (이 화면은 DB에 쓰지 않음). 열 때와 새로고침 때만 읽습니다.';
+    if (ui.hist.dirty) renderHistory();
   } else {
     $('att-seg').innerHTML = '';
     const ob = s.shared.observations;
@@ -642,6 +679,114 @@ function renderLeft(s) {
     $('left-list').innerHTML = `<div class="${ob.status === 'ok' ? '' : 'old'}"><div class="why">source ${esc(v.source_status)} · ${esc(v.camera_id)} · frame ${esc(v.frame_id)}</div>` +
       `<table class="obs"><tr><th>track</th><th>추적</th><th>안전모(확정)</th><th>위치</th><th>사유</th></tr>${rows}</table></div>`;
   }
+}
+
+// ---- 임무 이력 (작업 18, D-13): 임무 서버 DB 읽기 전용. 상태 폴링에 싣지 않고 열 때·새로고침 때만 읽는다 ----
+ui.hist = {list: null, detail: null, mid: null, q: '', loading: false, dirty: true, error: '', read: false};
+const fv = (v) => (v === null || v === undefined || v === '') ? '—' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+const nsText = (ns) => (typeof ns === 'number' && ns > 0) ? (ns / 1e9).toFixed(3) + ' s' : '—';
+const nsCell = (ns) => `<span title="${esc(fv(ns))} ns">${esc(nsText(ns))}</span>`;
+
+async function histRead(url) {
+  ui.hist.loading = true; ui.hist.error = ''; ui.hist.dirty = true; renderHistory();
+  try {
+    const r = await fetchJson(url);
+    ui.hist.loading = false;
+    if (r.data === null) { ui.hist.error = `응답을 읽을 수 없음 (HTTP ${r.status})`; return null; }
+    if (!r.ok && r.status !== 404) { ui.hist.error = esc(r.data.error || `HTTP ${r.status}`); return null; }
+    return r.data;
+  } catch (e) {
+    ui.hist.loading = false;
+    ui.hist.error = '관제 서버에서 읽지 못함: 연결을 확인하세요.';
+    return null;
+  } finally {
+    ui.hist.dirty = true; renderHistory();
+  }
+}
+async function histLoadList() {
+  ui.hist.detail = null; ui.hist.mid = null; ui.hist.read = true;
+  const d = await histRead('/api/history/missions?limit=100&q=' + encodeURIComponent(ui.hist.q));
+  if (d) ui.hist.list = d;
+  ui.hist.dirty = true; renderHistory();
+}
+async function histOpen(mid) {
+  ui.hist.mid = mid;
+  const d = await histRead('/api/history/mission?mid=' + encodeURIComponent(mid));
+  if (d) ui.hist.detail = d;
+  ui.hist.dirty = true; renderHistory();
+}
+function histHead(d) {
+  if (!d) return '';
+  return `<div class="hist-head">DB 경로 <span class="mono">${esc(d.db_path || '(없음)')}</span><br>` +
+    `마지막 읽은 시각 ${hms(d.read_wall)} (이 화면 서버 시계)<br>${esc(d.schema_note)}<br>시각 열: ${esc(d.clock_note)}</div>`;
+}
+function partNote(part) {
+  return part && part.ok === false ? `<div class="why bad-t">${esc(part.reason)}</div>` : (part && part.note ? `<div class="why">${esc(part.note)}</div>` : '');
+}
+function histListHtml(d) {
+  if (d.status !== 'ok') return `<div class="nd"><div class="why bad-t">${esc(d.message)}</div></div>`;
+  let html = partNote(d.events);
+  if (d.events && d.events.ok === false) return html;
+  if (d.unreadable_rows) html += `<div class="why bad-t">읽을 수 없음: 임무 번호를 알 수 없는 기록 ${d.unreadable_rows}줄</div>`;
+  const shown = d.missions.map((m) =>
+    `<div class="nd hist" data-hist-mid="${esc(m.mid)}"><div class="who"><b class="mono">${esc(m.mid)}</b>` +
+    `<span class="due mono">${m.events}건</span></div>` +
+    `<div class="why">단계 <b class="mono">${esc(fv(m.phase))}</b> · 결과 ${esc(fv(m.result))} · 사유 ${esc(fv(m.reason))} · 방식 ${esc(fv(m.mode))}</div>` +
+    `<div class="why">첫 ${nsCell(m.first_ns)} · 마지막 ${nsCell(m.last_ns)}</div></div>`).join('');
+  return html + (shown || '<div class="empty">임무 기록 없음</div>') +
+    (d.total > d.missions.length ? `<div class="why">${d.total}개 중 ${d.missions.length}개만 보입니다. 검색으로 좁히세요.</div>` : '');
+}
+function replyText(v) {
+  if (v === null || v === undefined) return '—';
+  if (typeof v !== 'object') return esc(String(v));
+  const bits = [];
+  if ('accepted' in v) bits.push(v.accepted ? '수락' : '거부');
+  if ('ok' in v) bits.push(v.ok ? '성공' : '실패');
+  ['reason', 'detail', 'goal_id'].forEach((k) => { if (v[k]) bits.push(`${k} ${esc(String(v[k]))}`); });
+  return bits.length ? bits.join(' · ') : esc(JSON.stringify(v));
+}
+function histDetailHtml(d) {
+  if (d.status !== 'ok') return `<div class="nd"><div class="why bad-t">${esc(d.message)}</div></div>`;
+  let html = `<div class="hist-bar"><button data-hist="back">← 목록</button><b class="mono">${esc(d.mid)}</b></div>`;
+  html += partNote(d.transitions_status);
+  if (d.unreadable_rows) html += `<div class="why bad-t">읽을 수 없음: 임무 번호를 알 수 없는 기록 ${d.unreadable_rows}줄 (이 목록에 없음)</div>`;
+  if (d.transitions_status.ok) {
+    const rows = d.transitions.map((t) => {
+      const ch = t.changes.map((c) => `${esc(c.field)} ${esc(fv(c.old))}→${esc(fv(c.new))}`).join('<br>') || '—';
+      return `<tr><td class="mono">${t.seq}</td><td>${nsCell(t.last_ns)}</td><td class="mono">${esc(fv(t.event))}</td><td class="mono">${esc(fv(t.phase))}</td>` +
+        `<td class="mono">${esc(fv(t.point))}${t.goal_seq ? '/' + esc(t.goal_seq) : ''}${t.return_seq ? ' 복귀' + esc(t.return_seq) : ''}</td>` +
+        `<td class="wrap">${esc(fv(t.result))}${t.reason ? ' · ' + esc(t.reason) : ''}</td><td class="wrap">${ch}</td></tr>`;
+    }).join('');
+    html += '<div class="sec">시간순 전이</div><div class="hist-scroll"><table class="hist-t"><tr><th>번호</th><th>기록 시각</th><th>사건</th><th>단계</th><th>목표</th><th>결과·사유</th><th>바뀐 것</th></tr>' +
+      (rows || '<tr><td colspan="7" class="off-t">기록 없음</td></tr>') + '</table></div>';
+  }
+  html += partNote(d.requests_status);
+  const reqs = d.requests.map((q) =>
+    `<tr><td class="mono">${esc(q.request)}</td><td>${nsCell(q.now)}</td><td>${esc(fv(q.kind))}</td><td>${esc(fv(q.operator))}</td>` +
+    `<td class="wrap">${replyText(q.c_reply !== null ? q.c_reply : {accepted: q.accepted, reasons: q.reasons})}</td><td class="wrap">${replyText(q.a_result)}</td></tr>`).join('');
+  html += '<div class="sec">관련 요청 (조작자·조작)</div><div class="hist-scroll"><table class="hist-t"><tr><th>요청</th><th>기록 시각</th><th>조작</th><th>조작자</th><th>임무 서버 답</th><th>로봇 결과</th></tr>' +
+    (reqs || (d.requests_status.ok ? '<tr><td colspan="6" class="off-t">관련 요청 없음</td></tr>' : '')) + '</table></div>';
+  return html;
+}
+function renderHistory() {
+  if (ui.leftTab !== 'missions') return;
+  ui.hist.dirty = false;
+  const h = ui.hist;
+  const d = h.mid ? h.detail : h.list;
+  let html = histHead(d);
+  if (!h.mid) {
+    html += `<div class="hist-bar"><input id="hist-q" type="search" placeholder="임무 ID 일부" value="${esc(h.q)}" aria-label="임무 ID 검색">` +
+      '<button data-hist="search">검색</button><button data-hist="refresh">새로고침</button></div>';
+  } else {
+    html += '<div class="hist-bar"><button data-hist="refresh">새로고침</button></div>';
+  }
+  if (h.loading) html += '<div class="why">읽는 중…</div>';
+  if (h.error) html += `<div class="why bad-t">${h.error}</div>`;
+  if (d) html += h.mid ? histDetailHtml(d) : histListHtml(d);
+  else if (!h.loading && !h.error) html += '<div class="empty">새로고침을 누르면 읽습니다.</div>';
+  const keep = document.activeElement && document.activeElement.id === 'hist-q';
+  $('left-list').innerHTML = html;
+  if (keep && $('hist-q')) $('hist-q').focus();
 }
 
 // ---- 로봇 카드 (F10) ----
@@ -748,6 +893,89 @@ function showFrame(blob) {
   camState.shown.push(performance.now());
   while (camState.shown.length && performance.now() - camState.shown[0] > CAM_FPS_WINDOW_MS) camState.shown.shift();
 }
+
+// ---- CCTV (작업 19, D-09) ----
+// 영상은 상태 조회와 따로 /api/cctv.jpg?after=N 으로 받는다 (카메라와 같은 방식). 설정이 꺼져 있으면(서버 state.cctv.enabled=false)
+// 요청하지 않는다. 받은 적 없으면 「수신 전」, 한 번 받은 뒤 기한을 넘기면 「단절」, 설정이 없으면 「꺼짐」이다.
+const cctvState = {on: false, gen: 0, seq: null, shown: [], url: null, big: false};
+async function cctvLoop(gen) {
+  while (gen === cctvState.gen) {
+    if (document.hidden) { await sleepMs(500); continue; }
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const r = await fetch(`/api/cctv.jpg?after=${cctvState.seq === null ? 0 : cctvState.seq}`, {cache: 'no-store', signal: ctl.signal});
+      if (gen !== cctvState.gen) return;
+      const seq = r.headers.get('X-Frame-Seq');
+      if (r.status === 200) {
+        const blob = await r.blob();
+        if (gen !== cctvState.gen) return;
+        const old = cctvState.url;
+        cctvState.url = URL.createObjectURL(blob);
+        $('cctv').src = cctvState.url;
+        if (old) URL.revokeObjectURL(old);
+        cctvState.seq = seq;
+        cctvState.shown.push(performance.now());
+        while (cctvState.shown.length && performance.now() - cctvState.shown[0] > CAM_FPS_WINDOW_MS) cctvState.shown.shift();
+      } else if (r.status === 204) {
+        await sleepMs(0);
+      } else if (r.status === 404 && seq !== null) {
+        cctvState.seq = seq;
+      } else {
+        await sleepMs(CAM_RETRY_MS);
+      }
+    } catch (e) {
+      if (gen !== cctvState.gen) return;
+      await sleepMs(CAM_RETRY_MS);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+function renderCctv(s) {
+  const c = s.cctv || {enabled: false, name: 'CCTV'};
+  const v = s.shared.cctv;
+  const scan = $('scan');
+  if (c.enabled && !cctvState.on) { cctvState.on = true; cctvState.gen += 1; cctvLoop(cctvState.gen); }
+  const has = c.enabled && v.status !== 'never';
+  if (!has) cctvState.big = false;
+  const big = cctvState.big;
+  scan.classList.toggle('cctv-has', has);
+  scan.classList.toggle('cctv-stale', has && v.status === 'stale');
+  scan.classList.toggle('cctvbig', big);
+  const img = $('cctv'), cam = $('camera');
+  img.classList.toggle('sub', !big);
+  cam.classList.toggle('sub', big);
+  for (const [el, sub, label] of [[img, !big, 'CCTV'], [cam, big, '탑재 카메라']]) {
+    if (sub) { el.setAttribute('role', 'button'); el.setAttribute('tabindex', '0'); el.setAttribute('aria-label', `${label} 크게 보기`); el.title = `${label} · 눌러 크게 보기`; }
+    else { el.removeAttribute('role'); el.removeAttribute('tabindex'); el.removeAttribute('aria-label'); el.title = ''; }
+  }
+  // CCTV를 크게 보는 중 탑재 카메라 영상이 아직 없으면 되돌아가는 상자를 둔다 (작은 영상이 없으므로)
+  const pip = $('cctv-pip');
+  const back = big && !scan.classList.contains('has');
+  pip.classList.toggle('back', back);
+  if (back) { pip.setAttribute('role', 'button'); pip.setAttribute('tabindex', '0'); pip.setAttribute('aria-label', '탑재 카메라 크게 보기'); }
+  else { pip.removeAttribute('role'); pip.removeAttribute('tabindex'); pip.removeAttribute('aria-label'); }
+  pip.innerHTML = back ? '탑재 카메라<br>수신 전 · 눌러 돌아가기' : !c.enabled ? 'CCTV<br>꺼짐 (설정 없음)' : 'CCTV<br>수신 전';
+  const val = v.value || {};
+  const hz = v.rx_hz == null ? '—' : v.rx_hz.toFixed(1);
+  const fps = fpsOf(cctvState.shown, performance.now(), CAM_FPS_WINDOW_MS);
+  $('cctv-status').innerHTML = !has ? '' : v.status === 'ok' ? '<span class="pill p-ok">● 정상</span>' : `<span class="pill p-bad">⨯ 단절 · ${hms(v.last_received)} 영상</span>`;
+  $('cctv-name').textContent = c.name + (val.width != null ? ` · ${val.width}×${val.height}` : '');
+  $('cctv-cap').textContent = !has ? '' : `${c.name} · ${hz} Hz${v.status === 'stale' ? ' · 단절' : ''}`;
+  $('cctv-foot').textContent = !has ? '' :
+    `촬영 ${typeof val.stamp === 'number' ? val.stamp.toFixed(3) + ' s' : '—'} (영상 헤더, 시뮬 시간일 수 있음) · 수신 ${secs(v.age_s)} 전 · ${hz} Hz · 화면 ${fps === null ? '—' : fps.toFixed(1)} fps`;
+}
+// 작은 영상을 누르거나 Enter·Space를 누르면 CCTV와 탑재 카메라를 맞바꾼다
+function cctvSwap(target) {
+  if (!target.closest || !target.closest('#scan img.sub, #scan .pip.back')) return false;
+  cctvState.big = !cctvState.big;
+  if (ui.s) renderCctv(ui.s);
+  return true;
+}
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && cctvSwap(e.target)) e.preventDefault();
+});
 
 // ---- 안전모 판정 문구 (작업 16): 지도 표식과 B 관측 표가 같은 표를 쓴다 ----
 // /api/state 값(helmet·helmet_confirmed)은 영문 코드 그대로 두고 화면에서만 바꾼다.
@@ -1072,7 +1300,7 @@ function linkPill(s) {
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
   $('inputs-shared').innerHTML = Object.entries(s.shared).map(([k, v]) =>
-    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
+    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : k === 'cctv' && v.enabled === false ? '<span class="pill p-off">꺼짐 (설정 없음)</span>' : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
     `${k === 'mission' ? linkPill(s) : ''}</span></div>`).join('');
   // 로봇별 입력: 열 제목 한 줄, 행은 robot_order 순서
   const rn = ['odom', 'robot_status', 'camera', 'battery', 'stop_reason'];
@@ -1367,6 +1595,7 @@ function render(s) {
   renderSteps(s);
   renderInputs(s);
   renderDetail(s);
+  renderCctv(s);
 }
 
 // ---- 선택과 확인 창 ----
@@ -1460,14 +1689,33 @@ $('who-toggle').onclick = () => {
   $('who-toggle').setAttribute('aria-expanded', String(!box.hidden));
 };
 
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'hist-q') { ui.hist.q = e.target.value; histLoadList(); }
+});
+
 document.addEventListener('click', (e) => {
   if (stageActivate(e.target)) return;
+  if (cctvSwap(e.target)) return;
   const ask = e.target.closest('[data-ask]');
   if (ask) { openDialog(ask.dataset.ask, ask.dataset.robot, ask.dataset.mission, ask.dataset.hold); return; }
   const sel = e.target.closest('[data-select]');
   if (sel) { selectRobot(sel.dataset.select); return; }
+  const hist = e.target.closest('[data-hist], [data-hist-mid]');
+  if (hist) {
+    if (hist.dataset.histMid) histOpen(hist.dataset.histMid);
+    else if (hist.dataset.hist === 'back') { ui.hist.mid = null; ui.hist.dirty = true; renderHistory(); }
+    else if (hist.dataset.hist === 'search') { ui.hist.q = $('hist-q').value; histLoadList(); }
+    else if (ui.hist.mid) histOpen(ui.hist.mid);
+    else histLoadList();
+    return;
+  }
   const tab = e.target.closest('[data-tab]');
-  if (tab) { ui.leftTab = tab.dataset.tab; if (ui.s) render(ui.s); return; }
+  if (tab) {
+    ui.leftTab = tab.dataset.tab;
+    if (ui.leftTab === 'missions') { ui.hist.dirty = true; if (!ui.hist.read) histLoadList(); }
+    if (ui.s) render(ui.s);
+    return;
+  }
   const seg = e.target.closest('[data-seg]');
   if (seg) { ui.attFilter = seg.dataset.seg; if (ui.s) render(ui.s); return; }
   const view = e.target.closest('[data-view]');

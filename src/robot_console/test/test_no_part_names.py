@@ -64,7 +64,7 @@ def test_all_korean_string_literals_in_screen_modules_checked():
                              '(A 직접, C 거치지 않음)')
     found = []
     for name in ('console_state.py', 'estop.py', 'mission_tcp.py', 'console_node.py',
-                 'robot_status.py', 'mission_link.py'):
+                 'robot_status.py', 'mission_link.py', 'mission_history.py'):
         src = (ROOT / 'robot_console' / name).read_text('utf-8')
         for t in tokenize.generate_tokens(io.StringIO(src).readline):
             if (t.type in (tokenize.STRING, tokenize.FSTRING_MIDDLE) and PART.search(t.string)
