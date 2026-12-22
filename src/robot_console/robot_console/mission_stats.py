@@ -59,17 +59,6 @@ def _bump(table, key, n=1):
     table[key] = table.get(key, 0) + n
 
 
-def _runs(db):
-    """실행 표(runs)를 {id: {env, wall_ms, config_version}}로 읽는다. 못 읽으면 ({'ok': False}, {})."""
-    cols = mh.columns_of(db, 'runs')
-    if not {'id', 'env'} <= cols:
-        return {'ok': False, 'reason': '읽을 수 없음: runs 표(id, env 열)가 없음'}, {}
-    sel = 'id,env,' + ('wall_ms' if 'wall_ms' in cols else 'NULL') + ',' + (
-        'config_version' if 'config_version' in cols else 'NULL')
-    part, rows = mh._section(db, f'SELECT {sel} FROM runs')
-    return part, {r[0]: {'env': r[1], 'wall_ms': r[2], 'config_version': r[3]} for r in rows}
-
-
 def _tally(entries):
     """
     임무 목록으로 수를 센다. entries = [(mid, 마지막 snapshot dict, 나온 사유 목록)].
@@ -109,7 +98,7 @@ def stats_of(path):
         db = mh.open_readonly(path)
         info = mh.schema_info(db)
         part, rows = mh._event_rows(db, info)
-        rpart, runs = _runs(db) if info['has_runs'] else ({'ok': False, 'reason': ''}, {})
+        rpart, runs = mh.read_runs(db) if info['has_runs'] else ({'ok': False, 'reason': ''}, {})
     except mh.HistoryError as e:
         return mh.failure(path, e)
     finally:

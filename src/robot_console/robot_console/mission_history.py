@@ -187,6 +187,54 @@ def _event_rows(db, info=None):
     return part, out
 
 
+def read_runs(db):
+    """
+    실행 표(runs)를 ({부분 상태}, {id: {env, wall_ms, config_version}})로 읽는다.
+
+    표나 id·env 열이 없으면 ({'ok': False, 'reason'}, {}). 통계와 이력 상세가 함께 쓴다.
+    """
+    cols = columns_of(db, 'runs')
+    if not {'id', 'env'} <= cols:
+        return {'ok': False, 'reason': '읽을 수 없음: runs 표(id, env 열)가 없음'}, {}
+    sel = 'id,env,' + ('wall_ms' if 'wall_ms' in cols else 'NULL') + ',' + (
+        'config_version' if 'config_version' in cols else 'NULL')
+    part, rows = _section(db, f'SELECT {sel} FROM runs')
+    return part, {r[0]: {'env': r[1], 'wall_ms': r[2], 'config_version': r[3]} for r in rows}
+
+
+# 끝난 단계 (임무 서버 fixed_mission.CLOSED 복사, mission_stats.CLOSED와 같은 값)
+CLOSED_PHASES = ('completed', 'unreceived', 'cancelled', 'rejected')
+
+
+def elapsed_of(transitions):
+    """
+    임무 하나의 걸린 시간 = 마지막 전이 시각 − 첫 전이 시각 (작업 24 R6). 순수 함수.
+
+    transitions는 seq 순서의 전이 dict 목록(wall_ms·last_ns·phase 키). 돌려주는 값:
+      {'ok': True, 'seconds', 'clock': 'PC'|'ROS', 'ongoing': 진행 중인지}
+      {'ok': False, 'reason': 계산하지 않는 이유, 'ongoing': ...}
+    모든 전이에 wall_ms가 있으면 PC 시각으로, 아니면 ROS 시각(last_ns)으로 계산한다. 전이가 1건 이하이거나 시각이
+    없거나 시각이 뒤로 가면(실행이 바뀐 것) 계산하지 않는다. 진행 중은 마지막 단계가 끝난 단계가 아닌 경우다.
+    """
+    last_phase = transitions[-1].get('phase') if transitions else None
+    ongoing = bool(transitions) and last_phase not in CLOSED_PHASES
+    out = {'ok': False, 'ongoing': ongoing}
+    if len(transitions) <= 1:
+        return {**out, 'reason': '전이가 1건 이하'}
+    walls = [ms_of(t.get('wall_ms')) for t in transitions]
+    if all(w is not None for w in walls):
+        seconds = (walls[-1] - walls[0]) / 1000
+        if seconds < 0:
+            return {**out, 'reason': 'PC 시각이 뒤로 감'}
+        return {'ok': True, 'seconds': seconds, 'clock': 'PC', 'ongoing': ongoing}
+    ns = [t.get('last_ns') for t in transitions]
+    if not all(isinstance(v, int) and not isinstance(v, bool) and v > 0 for v in ns):
+        return {**out, 'reason': '시각이 없는 전이가 있음'}
+    if any(b < a for a, b in zip(ns, ns[1:])):
+        return {**out, 'reason': 'ROS 시각이 뒤로 감 (실행이 바뀜)'}
+    return {'ok': True, 'seconds': (ns[-1] - ns[0]) / 1e9, 'clock': 'ROS', 'ongoing': ongoing}
+
+
 def ms_of(value):
     """wall_ms 값이 날짜 계산에 쓸 수 있는 정수면 그 값, 아니면 None (NULL·글자 등)."""
     return value if isinstance(value, int) and not isinstance(value, bool) else None
@@ -339,6 +387,7 @@ def mission_detail(path, mid):
         info = schema_info(db)
         part, rows = _event_rows(db, info)
         rpart, requests = _requests(db, mid)
+        runs_part, runs = read_runs(db) if info['has_runs'] else ({'ok': False, 'reason': ''}, {})
     except HistoryError as e:
         return failure(path, e)
     finally:
@@ -370,6 +419,9 @@ def mission_detail(path, mid):
     out['unreadable_rows'] = bad
     out['requests_status'] = rpart
     out['requests'] = requests
+    out['elapsed'] = elapsed_of(transitions)
+    used = {t['run_id'] for t in transitions if t['run_id'] is not None}
+    out['runs'] = {rid: runs[rid] for rid in used if rid in runs} if runs_part['ok'] else {}
     out['not_found'] = bool(part['ok'] and not transitions and bad == 0)
     return out
 
