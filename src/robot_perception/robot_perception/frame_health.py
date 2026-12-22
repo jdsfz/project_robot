@@ -107,6 +107,7 @@ class FrameHealth:
         self.session_index = 0
         # 마지막 CAMERA_OK 뒤에 DISCONNECTED·INVALID가 있었으면 다음 회복에서 새 세션
         self.need_new_session = True
+        self.force_new_session = False   # 실행 설정이 바뀌면 정상 상태에서도 새 세션
         self.last_frame = None
         self.last_frame_problem = ''
         self.good_streak = 0
@@ -114,6 +115,17 @@ class FrameHealth:
         self.reason = 'no_frame_yet'
         # 수신 주기를 볼 수 있게 된 시각: 시작 또는 마지막 새 세션 시작 시각
         self.window_start = start_time
+
+    def request_new_session(self):
+        """
+        지도·보정 설정이 바뀌었을 때 새 세션을 시작한다.
+
+        정상(CAMERA_OK)이면 다음 판정에서 바로, 아니면 회복 때 새 세션이 되게 한다.
+        """
+        if self.status == SOURCE_CAMERA_OK:
+            self.force_new_session = True
+        else:
+            self.need_new_session = True
 
     # ---- 프레임 수신 ----
     def frame_problem(self, f, now):
@@ -201,7 +213,13 @@ class FrameHealth:
             elif self.need_new_session:
                 self.session_index += 1
                 self.need_new_session = False
+                self.force_new_session = False
                 new_session = True
+        if (self.force_new_session and not new_session
+                and raw == SOURCE_CAMERA_OK and prev == SOURCE_CAMERA_OK):
+            self.session_index += 1
+            self.force_new_session = False
+            new_session = True
         if prev == SOURCE_CAMERA_OK and status != SOURCE_CAMERA_OK:
             # 정상에서 벗어나면 회복에 새 프레임이 recover_frames장 필요
             self.good_streak = 0

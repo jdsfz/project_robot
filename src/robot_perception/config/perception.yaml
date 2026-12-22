@@ -73,6 +73,7 @@ perception_node:
     position:
       ground_z: 0.0                        # map 바닥 높이 (m)
       bottom_margin_px: 2.0                # 박스 아래쪽이 화면 아래 끝에서 2 px 안이면 발밑 잘림 → 무효
+      side_margin_px: 2.0                  # 박스 왼쪽·오른쪽이 화면 옆 끝에서 2 px 안이면 잘림 → 무효 (12-23, C 요청 2.6 #1). 0이면 끔
       pixel_error_px: 2.0                  # 발밑 2 px 오차일 때 위치 변화를 예상 오차로 계산
       limit_distances_m: [3.0, 5.0]        # OPEN-08 2번 제안: 3 m 이내 0.5 m, 3~5 m 1.0 m, 5 m 초과 무효
       limit_errors_m: [0.5, 1.0]

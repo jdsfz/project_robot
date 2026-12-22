@@ -184,3 +184,29 @@ def test_disconnect_then_stale_then_ok_still_gives_new_session():
     st = f.frames(0.5)
     assert st.status == SOURCE_CAMERA_OK
     assert st.session_index == 2
+
+
+def test_request_new_session_while_ok():
+    # 지도·보정 설정이 바뀌면(C-1 #15) 정상 상태에서도 새 세션
+    f = Feed()
+    st = f.frames(2.0)
+    assert st.status == SOURCE_CAMERA_OK
+    first = st.session_index
+    f.h.request_new_session()
+    st = f.frames(0.2)
+    assert st.session_index == first + 1
+    assert st.status == SOURCE_CAMERA_OK
+    # 한 번만 올라간다
+    assert f.frames(1.0).session_index == first + 1
+
+
+def test_request_new_session_while_not_ok_applies_at_recovery():
+    f = Feed()
+    first = f.frames(2.0).session_index
+    f.t += 3.0                               # 프레임이 끊김
+    assert f.h.evaluate(f.t).status == SOURCE_DISCONNECTED
+    f.h.request_new_session()                # 끊긴 동안 설정이 바뀜
+    st = f.frames(1.0)
+    assert st.status == SOURCE_CAMERA_OK
+    assert st.session_index == first + 1     # 회복 때 한 번만 올라감
+    assert f.frames(1.0).session_index == first + 1

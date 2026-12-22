@@ -94,6 +94,19 @@ def test_feet_out_of_view():
     assert not r.valid and r.reason == gp.FEET_OUT_OF_VIEW
 
 
+def test_side_cut_box_is_invalid_only_when_enabled():
+    pose = camera_pose()
+    box = (551, 100, 640, 420)  # 오른쪽이 화면 끝에 닿음 (C 12-22 위치 튐 사례)
+    assert gp.estimate(box, CAM, pose, CFG).reason != gp.SIDE_OUT_OF_VIEW
+    cfg = gp.PositionConfig(**{**vars(CFG), 'side_margin_px': 2.0})
+    r = gp.estimate(box, CAM, pose, cfg)
+    assert not r.valid and r.reason == gp.SIDE_OUT_OF_VIEW
+    r = gp.estimate((0, 100, 80, 420), CAM, pose, cfg)
+    assert r.reason == gp.SIDE_OUT_OF_VIEW
+    inside = gp.estimate((300, 100, 340, 420), CAM, pose, cfg)
+    assert inside.reason != gp.SIDE_OUT_OF_VIEW
+
+
 def test_above_horizon():
     pose = camera_pose()
     # 위로 20°라 지평선은 화면 가운데보다 아래(v≈442). 그 위의 발밑은 바닥과 안 만남

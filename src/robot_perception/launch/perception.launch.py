@@ -71,6 +71,9 @@ def _nodes(context):
             inline[name] = lc(name)
     if get('zones_file'):
         inline['zones.file'] = lc('zones_file')  # 위험구역 파일 (VIS-08)
+    for name in ('map_version', 'calibration_id'):   # C-1 #15, 문자열로 고정
+        if get(name):
+            inline[name] = ParameterValue(lc(name), value_type=str)
     return [Node(
         package='robot_perception',
         executable='perception_node',
@@ -97,5 +100,7 @@ def generate_launch_description():
         DeclareLaunchArgument('file_loop', default_value='false'),
         DeclareLaunchArgument('recognition', default_value='true'),
         DeclareLaunchArgument('zones_file', default_value=''),
+        DeclareLaunchArgument('map_version', default_value=''),
+        DeclareLaunchArgument('calibration_id', default_value=''),
         OpaqueFunction(function=_nodes),
     ])

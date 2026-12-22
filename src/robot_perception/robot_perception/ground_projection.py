@@ -15,6 +15,7 @@
 - no_tf: 촬영 시각의 map → 카메라 변환을 구하지 못함
 - not_tracked: TRACKED가 아닌 트랙 (끊긴 트랙의 마지막 위치를 반복하지 않음)
 - feet_out_of_view: 박스 아래쪽이 화면 아래 끝에 닿아 발밑이 화면 밖일 수 있음
+- side_out_of_view: 박스 왼쪽·오른쪽이 화면 옆 끝에 닿아 박스가 잘림 (side_margin_px > 0일 때만, 12-23)
 - no_ground_hit: 발밑 광선이 바닥과 만나지 않음 (지평선 위)
 - out_of_range: 거리가 max_distance_m 초과
 - uncertain: 예상 오차가 그 거리의 허용 오차 초과
@@ -36,6 +37,7 @@ NO_CALIBRATION = 'no_calibration'
 NO_TF = 'no_tf'
 NOT_TRACKED = 'not_tracked'
 FEET_OUT_OF_VIEW = 'feet_out_of_view'
+SIDE_OUT_OF_VIEW = 'side_out_of_view'
 NO_GROUND_HIT = 'no_ground_hit'
 OUT_OF_RANGE = 'out_of_range'
 UNCERTAIN = 'uncertain'
@@ -49,6 +51,8 @@ class PositionConfig:
     ground_z: float = 0.0              # map 좌표계 바닥 높이 (m)
     bottom_margin_px: float = 2.0      # 박스 아래쪽이 화면 아래 끝에서 이 안이면 발밑 잘림
     pixel_error_px: float = 2.0        # 예상 오차 계산에 쓰는 발밑 픽셀 오차
+    # 박스 왼쪽·오른쪽이 화면 옆 끝에서 이 안이면 박스가 잘려 아래 끝이 발이 아닐 수 있어 무효 (0이면 끔)
+    side_margin_px: float = 0.0
     # 거리별 허용 오차: distance ≤ limit_distances_m[i] 이면 limit_errors_m[i]
     limit_distances_m: list = field(default_factory=lambda: [3.0, 5.0])
     limit_errors_m: list = field(default_factory=lambda: [0.5, 1.0])
@@ -185,6 +189,10 @@ def estimate(box, camera: Optional[CameraModel], t_map_cam,
         return PositionResult(False, NO_TF)
     if box is None:
         return PositionResult(False, NOT_TRACKED)
+    if cfg.side_margin_px > 0 and (
+            box[0] <= cfg.side_margin_px
+            or box[2] >= camera.width - cfg.side_margin_px):
+        return PositionResult(False, SIDE_OUT_OF_VIEW)
     u = (box[0] + box[2]) / 2.0
     v = float(box[3])
     o = t_map_cam[:3, 3]
