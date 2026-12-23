@@ -74,6 +74,7 @@ cctv_perception_node:
       ground_z: 0.0                        # map 바닥 높이 (m)
       bottom_margin_px: 2.0                # 박스 아래쪽이 화면 아래 끝에서 2 px 안이면 발밑 잘림 → 무효
       pixel_error_px: 2.0                  # 발밑 2 px 오차일 때 위치 변화를 예상 오차로 계산
+      side_margin_px: 2.0                  # 박스 왼쪽·오른쪽이 화면 옆 끝에서 2 px 안이면 잘림 → 무효 (12-23 Gazebo 비교). 0이면 끔
       # CCTV는 높이 2.5 m라 방 안 먼 곳(모서리에서 약 11 m)까지 낸다. 좌표는 구역 선택용(C-5 #1).
       # 예상 오차는 2 px 흔들림만 본다. 책상이 발을 가린 오차는 여기 안 잡힌다 (12-21 시험 최대 3.25 m)
       limit_distances_m: [12.0]

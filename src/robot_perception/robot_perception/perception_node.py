@@ -37,7 +37,6 @@ from project_robot_interfaces.msg import (
     PpeState, TargetObservation, TargetObservationArray)
 from rcl_interfaces.msg import SetParametersResult
 import rclpy
-from rclpy._rclpy_pybind11 import RCLError
 from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -373,7 +372,7 @@ class PerceptionNode(Node):
             return
         try:
             self.pub.publish(msg)
-        except RCLError:
+        except RuntimeError:  # rclpy의 RCLError는 RuntimeError를 상속
             if rclpy.ok(context=self.context):
                 raise  # 종료 때문이 아닌 발행 실패는 숨기지 않음
 

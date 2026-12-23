@@ -25,8 +25,9 @@ WORN / NOT_WORN / UNKNOWN 중 하나로 정한다 (상세설계서 6.1·6.2절).
   ambiguous_association  모호한 머리의 후보였거나, 머리가 둘 이상 붙음
   low_resolution         붙은 머리가 min_head_px보다 작음, 또는 머리 없이
                          사람 박스 높이가 min_person_px보다 작음
-  out_of_view            사람 박스나 붙은 머리 박스의 위쪽이 화면 위 경계에 닿음
-                         (머리가 있어도 잘렸을 수 있어 WORN으로 확정하지 않음)
+  out_of_view            사람 박스나 붙은 머리 박스의 위쪽이 화면 위 경계에 닿고
+                         머리가 없거나 helmet임 (잘린 머리를 WORN으로 확정하지 않음.
+                         head면 NOT_WORN 그대로)
   occluded               머리 없음 (그 밖)
   WORN / NOT_WORN        머리 하나: helmet이면 WORN, head면 NOT_WORN.
                          신뢰도는 머리 검출 점수
@@ -218,8 +219,10 @@ def _judge(r, ambiguous, cfg):
         # 머리나 사람 박스 위가 화면 위 끝에 닿으면 머리가 잘렸을 수 있다.
         # 모델이 잘린 머리를 helmet으로 불러도 착용으로 확정하지 않는다
         # (미착용자를 착용으로 보면 출동을 놓친다, 12-22 A·C 요청).
-        if (r.head.box[1] <= cfg.top_edge_px
-                or r.person.box[1] <= cfg.top_edge_px):
+        # head는 그대로 NOT_WORN: 머리가 다 보이는데 박스만 끝에 닿는 거리가 있다 (12-23).
+        if (HEAD_CLASSES[r.head.label] == WORN
+                and (r.head.box[1] <= cfg.top_edge_px
+                     or r.person.box[1] <= cfg.top_edge_px)):
             return PpeResult(UNKNOWN, 0.0, OUT_OF_VIEW)
         if cfg.min_head_px > 0 and min(r.head.width,
                                        r.head.height) < cfg.min_head_px:

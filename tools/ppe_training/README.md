@@ -72,3 +72,20 @@ Hardhat 원본의 `person` 박스는 616개뿐이고 대부분 사진에서 사�
     $V tools/ppe_training/run_pipeline.py --video clip.mp4 --every 5 --out ~/ppe_runs/pipeline_clip
 
 결과 폴더에는 판정을 그린 이미지(`images/`), 사람별 CSV(`people.csv`), 요약(`summary.txt`)이 남습니다. 그림에서 초록은 WORN, 빨강은 NOT_WORN, 노랑은 UNKNOWN(사유 표시)입니다. 사람에 붙은 머리는 사람 박스 위쪽 가운데와 선으로 잇고, 모호해서 못 붙인 머리는 자홍색, 어느 사람에도 안 붙은 머리는 회색입니다. 공개 자료에는 사람 정답이 없으므로, 누구의 머리인지가 맞는지는 그림을 보고 확인합니다.
+
+## 7. YOLO11n 비교 학습 (Pi 5 부하 비교용)
+
+RF-DETR과 섞이지 않게 별도 가상환경을 씁니다. `head`·`helmet`만 학습합니다. Ultralytics YOLO11은 AGPL-3.0이라, 실제로 채택하려면 팀에 다시 알려야 합니다.
+
+    python3 -m venv ~/venvs/yolo
+    ~/venvs/yolo/bin/pip install torch==2.11.0 torchvision --index-url https://download.pytorch.org/whl/cu128
+    ~/venvs/yolo/bin/pip install ultralytics
+    ~/venvs/yolo/bin/yolo settings sync=False
+    python3 tools/ppe_training/prepare_yolo.py --src ~/datasets/ppe_b_v1 --dst ~/datasets/ppe_b_v1_yolo
+    mkdir -p ~/ppe_runs/yolo_weights && cd ~/ppe_runs/yolo_weights   # yolo11n.pt를 여기에 둠
+
+학습과 test 평가 (저장소 루트에서, 결과는 `~/ppe_runs/yolo11n_v1/`):
+
+    tools/ppe_training/train_yolo.sh
+
+여기서 나오는 AP는 Ultralytics 계산값이라 `evaluate.py` 값과 그대로 비교하지 않습니다.

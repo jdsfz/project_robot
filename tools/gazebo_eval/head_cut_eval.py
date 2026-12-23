@@ -13,6 +13,11 @@
         [-p recognition.association.top_edge_px:=-1.0]
     python3 tools/gazebo_eval/head_cut_eval.py run --out FILE
     python3 tools/gazebo_eval/head_cut_eval.py report FILE...
+
+C가 본 자세(12-21 시연 배치, 인계점 (0.2, 2.9)·작업자 (2.4, 2.9))는 작업자를 고정하고 로봇을 옮긴다.
+
+    python3 tools/gazebo_eval/head_cut_eval.py run --out FILE --who worker4_no_helmet \
+        --worker-at 2.4 2.9 --distances 2.8 2.5 2.2 2.0 1.8 --frames DIR
 """
 
 import argparse
@@ -44,6 +49,7 @@ def run(args):
     node = rclpy.create_node('head_cut_eval', parameter_overrides=[
         rclpy.parameter.Parameter('use_sim_time', value=True)])
     records = []
+    last_image = []
 
     def on_obs(m):
         records.append({
@@ -58,7 +64,24 @@ def run(args):
 
     node.create_subscription(TargetObservationArray,
                              '/perception/observations', on_obs, 50)
+    if args.frames:
+        from rclpy.qos import qos_profile_sensor_data
+        from sensor_msgs.msg import Image
+        Path(args.frames).mkdir(parents=True, exist_ok=True)
+        node.create_subscription(Image, '/camera/image_raw',
+                                 lambda m: last_image.__setitem__(
+                                     slice(None), [m]),
+                                 qos_profile_sensor_data)
     gz = GzNode()
+
+    def save_frame(name):
+        import cv2
+        import numpy as np
+        m = last_image[-1]
+        img = np.frombuffer(m.data, np.uint8).reshape(m.height, m.width, 3)
+        if m.encoding == 'rgb8':
+            img = img[:, :, ::-1]
+        cv2.imwrite(str(Path(args.frames) / f'{name}.png'), img)
 
     def move(name, x, y, yaw=0.0):
         req = Pose()
@@ -84,14 +107,23 @@ def run(args):
         for w in world.WORKERS:
             move(w['name'], *OUTSIDE)
         wait(8.0)
-        for who in (W2, W1):
-            for d in DISTANCES:
-                move(who, ROBOT_AT[0] + d, ROBOT_AT[1], math.pi)  # 로봇을 봄
-                wait(0.5)
+        yaws = {w['name']: w['yaw'] for w in world.WORKERS}
+        for who in args.who or (W2, W1):
+            for d in args.distances:
+                if args.worker_at:
+                    # 작업자는 제자리(월드의 방향 그대로), 로봇만 d 뒤에 둔다
+                    wx, wy = args.worker_at
+                    pe.set_pose('raspbot', wx - d, wy, 0.0, z=0.01)
+                    move(who, wx, wy, yaws[who])
+                else:
+                    move(who, ROBOT_AT[0] + d, ROBOT_AT[1], math.pi)  # 로봇을 봄
+                wait(args.settle)
                 start = now()
                 wait(HOLD)
                 segments.append({'who': who, 'd': d, 'start': start,
                                  'end': now()})
+                if args.frames:
+                    save_frame(f'{who}_{d:.2f}')
                 print(who, d, flush=True)
             move(who, *OUTSIDE)
             wait(3.0)
@@ -125,15 +157,23 @@ def report(args):
                     STATE[o['confirmed']], 0) + 1
             top = [o['box'][1] for o in rows]
             tops = f'{min(top):.0f}~{max(top):.0f}' if top else '-'
-            who = 'W2 미착용' if seg['who'] == W2 else 'W1 착용  '
-            print(f"{who} {seg['d']:.1f} m 프레임 {len(rows):2d} 사람 박스 위 y "
+            print(f"{seg['who']:<18} {seg['d']:.2f} m 프레임 {len(rows):2d} 사람 박스 위 y "
                   f'{tops:>8} 판정 {kinds} 확정 {conf}')
 
 
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
-    sub.add_parser('run').add_argument('--out', required=True)
+    runner = sub.add_parser('run')
+    runner.add_argument('--out', required=True)
+    runner.add_argument('--who', nargs='+',
+                        choices=[w['name'] for w in world.WORKERS])
+    runner.add_argument('--distances', nargs='+', type=float,
+                        default=DISTANCES)
+    runner.add_argument('--worker-at', nargs=2, type=float, metavar=('X', 'Y'))
+    runner.add_argument('--settle', type=float, default=0.5,
+                        help='옮긴 뒤 기록 전 대기 (초)')
+    runner.add_argument('--frames', help='거리마다 카메라 영상 1장 저장 폴더')
     sub.add_parser('report').add_argument('files', nargs='+')
     args = ap.parse_args()
     {'run': run, 'report': report}[args.cmd](args)
