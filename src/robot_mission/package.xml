@@ -27,7 +27,8 @@
   <!-- telemetry_server·telemetry_image(JPEG 인코딩만, 그리기 없음) (C 임의, 다른 파트 미합의) -->
   <exec_depend>python3-opencv</exec_depend>
   <exec_depend>python3-numpy</exec_depend>
-  <!-- robot_console은 일부러 의존에 넣지 않음: telemetry_console(D 어댑터)을 쓸 때만 필요 (TELEMETRY.md) -->
+  <!-- robot_console은 일부러 의존에 넣지 않음: telemetry_console(D 어댑터)과
+       pi_monitor.launch.py(D console_node·console.yaml 사용)를 쓸 때만 필요 (TELEMETRY.md) -->
 
   <test_depend>ament_copyright</test_depend>
   <test_depend>ament_flake8</test_depend>

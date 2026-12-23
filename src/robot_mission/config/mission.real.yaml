@@ -6,20 +6,26 @@
 #       정식 합의(OPEN-07) 전 / [C 내부] = 다른 파트와 무관한 C 내부 값 / [합의됨](근거) = 합의 완료.
 #       12-18 현재 [합의됨] 항목은 없다.
 # ======================================================================================
-# C 임무 노드 설정 — 실물(real) Raspbot V2 환경. **실측 전, 아직 쓸 수 없다.**
+# C 임무 노드 설정 — 실물(real) Raspbot V2 환경. **실물 운용 지점·시간 등 미확정, 아직 쓸 수 없다.**
 # mission.launch.py env:=real 이 기본으로 읽는다.
 #
 # 실물 값 요청: 협업요청 C-A4 (지도·좌표·위치 출처·Pi 환경), C-A5 (namespace·도메인).
 # 의도적으로 point_handover·point_base 와 sim_* 필수 키(sim_handover_point·sim_map_version·
 # sim_config_version·sim_loaded·sim_min_battery·sim_frame_timeout_ns·sim_response_timeout_ns·
 # sim_stop_timeout_ns)를 넣지 않았다. 이 상태에서 노드는 시작을 거부한다 (모의·Gazebo 값이 실물로 새지 않게 하려는 것).
-# 실물 지도와 위치가 A 실측으로 정해지면, 아래 주석 줄을 실제 값으로 바꿔 넣는다.
-# Gazebo 좌표(mission.gazebo.yaml)를 복사하지 않는다 (C 상세설계서 3.3: Gazebo 좌표는 실물 입력으로 쓰지 않음).
+# 교실 지도: 크기(8.45 x 7.75 m)와 배치는 실측값이라 평면을 다시 재거나 지도를 새로 만들지 않는다.
+#   벽 높이 2.6 m 는 측정하지 않은 기본값이다. src/raspbot_bringup/maps/classroom.yaml·classroom.pgm 은
+#   그 실측 교실을 옮긴 Gazebo 에서 SLAM 으로 만든 지도다.
+#   따로 확인할 것(미확인): 배포한 지도의 버전, 실물 map 축·원점 정합, 실제 대기점·인계점·도킹점.
+# 위 확인이 끝나면, 아래 주석 줄을 실제 값으로 바꿔 넣는다.
+# Gazebo 좌표(mission.gazebo.yaml)를 확인 없이 복사하지 않는다.
+#   현장에서 확인한 지점이 Gazebo 값과 같을 때만 real_preflight.py --verified-points 로 확인 기록을 대조한다.
+#   [C 제안](다른 파트 미합의) 기록 대조일 뿐 현장 인증이나 구동 허가가 아니다. 노드는 이 기록을 읽지 않는다.
 #
-#   point_base: [x, y, yaw]          # 실물 지도의 대기점 — A 실측 필요
-#   point_handover: [x, y, yaw]      # 실물 지도의 인계점 — A·운영자 확인 필요
+#   point_base: [x, y, yaw]          # 실물 map 에서 확인한 대기점 — A 현장 확인 필요
+#   point_handover: [x, y, yaw]      # 실물 map 에서 확인한 인계점 — A·운영자 현장 확인 필요
 #   sim_handover_point: <인계점 ID>
-#   sim_map_version: <실물 지도 파일과 해시>
+#   sim_map_version: <실물에 배포한 지도의 파일과 해시>
 #   sim_config_version: <이 파일 버전>
 #   sim_loaded: <적재 확인 수단이 정해진 뒤>
 #   sim_min_battery: <팀이 정한 출동 배터리 하한, 0~1>
@@ -46,7 +52,7 @@
     sim_redispatch_ns: 300000000000    # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 같은 대상 키 자동 재출동 제한 300 s
     sim_auto_cooldown_ns: 30000000000  # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 모든 대상 자동 출동 대기 30 s
 
-    # dock_point·dock_radius_m 은 넣지 않는다: 실물 충전 위치가 정해지지 않았다 (C-A6). Gazebo 값을 옮기지 말 것.
+    # dock_point·dock_radius_m 은 넣지 않는다: 실물 충전 위치가 정해지지 않았다 (C-A6). Gazebo 값을 확인 없이 옮기지 말 것.
     #   미설정이면 A 상태가 들어오는 동안 dock_arrival 은 unset 이다 (A 상태가 없거나 오래되면 no_evidence).
     #   실물에서는 A 가 charging=true 를 보내도 dock_charging 은 unconfirmed 다.
 

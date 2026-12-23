@@ -59,7 +59,7 @@
 ```bash
 source /opt/ros/jazzy/setup.bash
 cd <작업공간>
-colcon build --packages-select project_robot_interfaces robot_perception robot_console robot_mission
+colcon build --packages-select project_robot_interfaces raspbot_bringup robot_perception robot_console robot_mission
 source install/setup.bash
 
 # 1) C 임무 노드 (기존 C 임무 TCP)
@@ -76,6 +76,87 @@ C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_console --ros-args \
 ```
 
 같은 PC에서 다른 사람과 겹치지 않게 `ROS_DOMAIN_ID`와 포트를 따로 정해 쓰세요.
+
+## 실물 Pi 관제 (`pi_monitor.launch.py`)
+
+> C 임의, 다른 파트 미합의. **실물 Pi에서는 아직 확인하지 않았습니다.** 통과해도 구동 허가가 아닙니다.
+
+PC 한 대에서 로봇(Pi 5)과 고정 CCTV(Pi 4)를 봅니다. 이 launch는 PC에 **C 중계와 D 화면 두 개만** 띄웁니다. 가짜 입력, 모터·주행,
+C 임무 노드, B 인식은 띄우지 않습니다. D는 어댑터(`telemetry_console`)가 아니라 D 자체의 `input_link: telemetry`를 씁니다.
+
+| 입력 | 경로 |
+|---|---|
+| 로봇 카메라(`/camera/image_raw/compressed`)·B 관측·odom·상태·정지 사유 | C 중계 → D |
+| CCTV `/cctv/image_raw/compressed`, CCTV 인식 결과 `/perception/cctv/observations` | D가 직접 구독 (`cctv:=false`면 끔) |
+| 지도 `/map` | D가 직접 구독 |
+
+**1. 빌드 (PC).** 옛 설치본이면 launch가 준비 시한(20초)을 넘겨 실패하므로 다시 빌드합니다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select project_robot_interfaces raspbot_bringup robot_perception robot_console robot_mission
+source install/setup.bash
+```
+
+**2. 시작 전 확인**
+
+- Pi 5, Pi 4, PC의 모든 터미널에서 `ROS_DOMAIN_ID`가 같아야 합니다. 값은 A와 정합니다.
+- 시험할 때 쓰던 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`가 남아 있으면 Pi가 보이지 않습니다. 실물에서는 세 장비 모두 `SUBNET`(기본)이어야 합니다.
+- 세 장비가 같은 LAN에 있어야 합니다. WSL2 기본 NAT에서는 Pi에서 WSL로 들어오지 못해 토픽이 안 보일 수 있습니다(12-22에 Pi → WSL ping 실패).
+  네이티브 Ubuntu나 WSL `networkingMode=mirrored`가 후보이며, 어느 쪽도 이 구성으로는 확인하지 않았습니다.
+- Pi의 카메라·로봇 노드는 각 담당(A·B) 문서대로 먼저 띄웁니다.
+- **Pi 5의 `raspbot_bringup real.launch.py`는 카메라가 기본으로 꺼져 있습니다**(`camera` 기본값 `false`). 카메라까지 보려면 A가
+  `camera:=true`를 붙여 띄워야 합니다(Pi에 `usb_cam` 필요). 빼면 `/camera/image_raw/compressed`가 나오지 않습니다.
+- **같은 launch가 모터 드라이버도 켭니다**(`mock` 기본값 `false`). 카메라나 연결만 확인하려고 띄우지 마세요. 띄우는 시점과 바퀴 안전
+  조치는 A와 정합니다.
+
+**3. Pi 입력 점검 (구독만 함)**
+
+```bash
+python3 tools/c_link_eval/pi_link_check.py --seconds 8              # --json, --no-cctv 선택
+python3 tools/c_link_eval/pi_link_check.py --seconds 8 --include-observations   # B를 띄운 뒤
+```
+
+종료 코드 0은 모두 정상, 1은 누락·끊김·잘못된 값, 2는 실행할 수 없음입니다.
+
+**4. B 인식 (다른 터미널, 필요할 때)**
+
+```bash
+ros2 launch robot_perception perception_all.launch.py profile:=real
+```
+
+`profile` 기본값은 `gazebo`이므로 `profile:=real`을 꼭 붙입니다.
+
+**5. 관제**
+
+```bash
+ros2 launch robot_mission pi_monitor.launch.py        # http://127.0.0.1:8080/
+```
+
+| 인자 | 기본 | 뜻 |
+|---|---|---|
+| `http_port` | 8080 | D 화면 |
+| `telemetry_port` | 18766 | C 중계 |
+| `mission_port` | 8765 | 따로 띄운 C 임무 노드의 TCP 포트 |
+| `cctv` | true | CCTV 영상·인식 결과 구독 |
+
+주소는 모두 `127.0.0.1`이고 세 포트는 서로 달라야 합니다. D는 이 launch가 띄운 중계가 준비된 뒤에만 뜹니다. 포트가 이미 쓰이거나
+둘 중 하나가 먼저 끝나면 나머지도 끄고 종료 코드 1로 끝납니다.
+
+끌 때는 launch 터미널에서 **Ctrl+C**를 씁니다. launch만 `kill`(SIGTERM)하면 중계와 화면이 남을 수 있습니다(12-23 PC 시험에서 확인).
+남았으면 다음 실행이 포트 충돌로 실패하니 `ss -ltnp`로 찾아 끕니다.
+
+**임무 연결.** 이 launch만으로는 임무 칸이 「수신 전 · 다시 접속 중」이며 정상입니다. 실물 설정(`mission.real.yaml`)은 값이 비어 있어
+C 임무 노드가 시작을 거부하고, D용 TCP도 `d_tcp_enable: false`로 꺼져 있습니다. `tools/c_link_eval/real_preflight.py`를 통과하고 현장 확인이
+끝나기 전에는 켜지 않습니다. 같은 PC에서 모의·Gazebo 임무 노드가 `mission_port`를 열고 있으면 **그 임무가 실물 화면에 붙으므로** 먼저 끄거나
+포트를 바꿉니다.
+
+**조작 주의.** 보기 전용 화면이 아닙니다.
+
+- 비상 정지 **켬·해제는 C를 거치지 않고 A `/safety/estop`으로 바로 나갑니다.** 해제는 로봇 주변을 확인한 뒤에만 누릅니다.
+- 화면의 비상 정지는 통신이 끊기면 전달되지 않습니다. 물리적인 정지 수단을 대신하지 않습니다.
+- C 임무 노드가 연결되어 있으면 출동 승인·취소·모드 요청이 실제로 전달됩니다.
+- CCTV는 화면 표시용입니다. **CCTV 인식 결과로 자동 출동하지 않습니다.** C 임무는 CCTV를 쓰지 않습니다.
 
 ## CCTV (선택, D-C3 #7)
 
