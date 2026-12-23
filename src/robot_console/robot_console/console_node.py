@@ -45,8 +45,10 @@ from nav_msgs.msg import OccupancyGrid, Odometry
 from project_robot_interfaces.msg import (
     PpeState, RobotStatus, TargetObservation, TargetObservationArray)
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.event_handler import SubscriptionEventCallbacks
-from rclpy.executors import ExternalShutdownException
+from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
+from rclpy.impl.implementation_singleton import rclpy_implementation
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
@@ -288,9 +290,13 @@ class ConsoleNode(Node):
             QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                        durability=DurabilityPolicy.TRANSIENT_LOCAL,
                        history=HistoryPolicy.KEEP_LAST, depth=1))
-        self.create_timer(0.2, self.tick)
-        self.create_timer(0.1, self.estop_tick)
-        self.create_timer(1.0, self._map_publishers_tick)
+        # 작업 28 R2: 주기 타이머는 단조 시계로 돈다. 기본(시스템 시각) 타이머는 시스템 시각이 뒤로 가면
+        # 그만큼 멈추고, use_sim_time이면 /clock이 멈출 때 같이 멈춘다. 세 콜백 모두 시각을
+        # time.monotonic()으로 재므로 시뮬레이션 시간에 맞출 것이 없다.
+        steady = Clock(clock_type=ClockType.STEADY_TIME)
+        self.create_timer(0.2, self.tick, clock=steady)
+        self.create_timer(0.1, self.estop_tick, clock=steady)
+        self.create_timer(1.0, self._map_publishers_tick, clock=steady)
 
         self.server = ThreadingHTTPServer((self.http_host, self.http_port), make_handler(self))
         self.server.daemon_threads = True
@@ -582,8 +588,9 @@ class ConsoleNode(Node):
         """C 임무 state 한 건을 기록하고 자동 모드가 요청 없이 꺼졌는지 본다."""
         self.shared.received('mission', now, wall, value)
         if isinstance(value, dict):
+            # 앞뒤 비교는 단조 시각으로 한다 (작업 28 R3: 벽시계가 뒤로 가면 요청이 켜짐보다 먼저로 보인다)
             self.auto_watch.observe(value.get('auto_mode'), value.get('auto_off_reasons'),
-                                    wall, self.tracker.auto_off_since)
+                                    wall, self.tracker.auto_off_since_now, now)
 
     # 아래는 웹 서버 스레드에서 불린다.
 
@@ -610,7 +617,7 @@ class ConsoleNode(Node):
             # 작업 12 R7: 비상 정지 기록과 A 확인. 새 키 하나만 더한다.
             state['estop'] = self.estop.view(
                 {rid: r['inputs']['stop_reason'] for rid, r in state['robots'].items()},
-                time.time())
+                time.time(), now)
             state['estop']['robots'] = list(self.estop_pubs)
         # 작업 15 R6: 서버가 아는 카메라 수신 Hz. 입력 view에 키만 더한다(받은 적 없으면 None)
         # 작업 17 M2: 지도는 래치라 시간이 지나도 단절이 아니다. 발행자 수만 덧붙인다
@@ -758,21 +765,49 @@ class ConsoleNode(Node):
             self.get_logger().info(f'{who} 압축 영상 다시 전달 (format이 jpeg면 내용 검사 없이 받은 바이트 그대로)')
 
 
+# rclpy가 공개 이름으로 내보내지 않아 구현 모듈에서 꺼낸다 (Jazzy에서 확인)
+RCLError = rclpy_implementation.RCLError
+
+
+def spin_until_shutdown(node, executor=None, spin=rclpy.spin, ok=rclpy.ok):
+    """
+    종료 신호가 올 때까지 돈다. 종료 신호로 끝난 것이면 조용히 돌아오고, 그 밖의 오류는 그대로 올린다.
+
+    SIGINT·SIGTERM은 rclpy가 다른 스레드에서 context를 닫는다. spin이 그 순간 대기 묶음을 만들고 있으면
+    ExternalShutdownException 대신 RCLError(context is not valid)가 난다 (작업 27 J5, 작업 28 R4).
+    그래서 RCLError는 context가 이미 닫혔을 때만 종료로 본다. 닫히지 않았는데 난 RCLError는 삼키지 않는다.
+    """
+    try:
+        spin(node, executor)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    except RCLError:
+        if ok():
+            raise
+
+
 def main():
     rclpy.init()
-    node = ConsoleNode()
+    # 실행기를 노드보다 먼저 만든다. rclpy.spin이 처음 불릴 때 만들게 두면, 시작 로그 직후에 온 종료 신호가
+    # 만드는 도중의 실행기를 깨뜨려 rclpy가 「Exception ignored in … __del__」 traceback을 찍는다 (작업 28 R4)
+    executor = SingleThreadedExecutor()
+    node = None
     try:
-        rclpy.spin(node)
-    except (KeyboardInterrupt, ExternalShutdownException):
+        node = ConsoleNode()
+        spin_until_shutdown(node, executor)
+    except KeyboardInterrupt:
+        # 띄우는 도중(노드를 만드는 중이거나 spin에 들어가기 직전)에 온 Ctrl+C. 돌고 있을 때의 종료는
+        # spin_until_shutdown이 받는다. 노드를 다 만들지 못했으면 아래에서 닫을 것이 없다(스레드는 모두 daemon)
         pass
     finally:
         # launch가 SIGINT를 한 번 더 보내도 정리 도중 끊기지 않게 한다.
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        if node.relay is not None and not node.relay.close(2.0):
-            node.get_logger().warning('중계 수신 스레드가 2 s 안에 끝나지 않음')
-        if not node.link.close(2.0):
-            node.get_logger().warning('C 임무 연결 스레드가 2 s 안에 끝나지 않음')
-        node.server.shutdown()
-        node.server.server_close()
-        node.destroy_node()
+        if node is not None:
+            if node.relay is not None and not node.relay.close(2.0):
+                node.get_logger().warning('중계 수신 스레드가 2 s 안에 끝나지 않음')
+            if not node.link.close(2.0):
+                node.get_logger().warning('C 임무 연결 스레드가 2 s 안에 끝나지 않음')
+            node.server.shutdown()
+            node.server.server_close()
+            node.destroy_node()
         rclpy.try_shutdown()
