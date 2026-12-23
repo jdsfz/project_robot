@@ -18,6 +18,7 @@ C(임무) 생존 신호가 끊기면 Nav2 목표를 모두 취소한다 (T-C-15,
   살아 있는 controller_server·behavior_server 의 목표를 직접 취소한다. 속도 차단은 C-A9 뒤.
 shortcut: 공용 메시지 합의 전이라 std_msgs/String 으로 받음. 합의되면 새 메시지로 바꿈.
 """
+import signal
 import time
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
@@ -221,6 +222,9 @@ class MissionWatchdog(Node):
 
 def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    # 백그라운드(&)로 뜨면 SIGINT 가 '무시'로 물려와 Ctrl+C 를 못 받음. SIGTERM(launch 강제 종료)도 finally 를 거치게 함
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     node = MissionWatchdog()
     try:
         rclpy.spin(node)

@@ -8,6 +8,7 @@
          A-SAF-05 센서 끊기면 자율 정지, A-SAF-07 속도 제한, A-OBS-01 전방 장애물 정지
 """
 import math
+import signal
 
 from action_msgs.srv import CancelGoal
 from geometry_msgs.msg import Twist
@@ -166,6 +167,9 @@ class SafetyMonitor(Node):
 
 def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl+C 를 직접 받아 정리한 뒤 끝냄
+    # 백그라운드(&)로 뜨면 SIGINT 가 '무시'로 물려와 Ctrl+C 를 못 받음. SIGTERM(launch 강제 종료)도 finally 를 거치게 함
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     node = SafetyMonitor()
     try:
         rclpy.spin(node)

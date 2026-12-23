@@ -6,6 +6,7 @@
 출력  /battery_state (sensor_msgs/BatteryState, 1 Hz, percentage 0~1)
 """
 import math
+import signal
 import time
 
 from geometry_msgs.msg import Twist
@@ -71,6 +72,9 @@ class BatterySim(Node):
 
 def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl+C 를 직접 받아 정리한 뒤 끝냄
+    # 백그라운드(&)로 뜨면 SIGINT 가 '무시'로 물려와 Ctrl+C 를 못 받음. SIGTERM(launch 강제 종료)도 finally 를 거치게 함
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     node = BatterySim()
     try:
         rclpy.spin(node)

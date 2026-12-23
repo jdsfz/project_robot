@@ -14,6 +14,7 @@
 """
 import math
 import os
+import signal
 import threading
 import time
 
@@ -97,6 +98,9 @@ class SimTruthLocalizer(Node):
 
 def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+    # 백그라운드(&)로 뜨면 SIGINT 가 '무시'로 물려와 Ctrl+C 를 못 받음. SIGTERM(launch 강제 종료)도 finally 를 거치게 함
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
     node = SimTruthLocalizer()
     try:
         rclpy.spin(node)
