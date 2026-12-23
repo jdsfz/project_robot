@@ -1,4 +1,5 @@
 """C telemetry_wire·telemetry_server 단위 시험 (ROS 노드 spin 없음, 그리기 없음, 가짜 JPEG 인코더)."""
+import contextlib
 import socket
 import struct
 import threading
@@ -450,3 +451,199 @@ def test_server_has_no_overlay_dependency():
     assert 'from robot_mission.telemetry_image import JpegEncoder' in src
     assert 'JpegEncoder(jpeg_quality=JPEG_QUALITY)' in src and ts.JPEG_QUALITY == 80
     assert ts.TARGET_FPS == 15.0
+
+
+# ---- camera_transport=compressed (실물 Pi 용. C 임의, 다른 파트 미합의) ----
+# 아래 JPEG 는 시작·끝 표시만 맞춘 시험용 바이트다. 실제 카메라 영상이 아니다.
+
+JPEG_A = b'\xff\xd8\xff\xe0frame-a\xff\xd9'
+JPEG_B = b'\xff\xd8\xff\xe0frame-b\xff\xd9'
+ROS_JPEG_FORMAT = 'rgb8; jpeg compressed bgr8'     # image_transport 가 붙이는 꼴
+
+
+@pytest.mark.parametrize('fmt,data,ok', [
+    ('jpeg', JPEG_A, True), (ROS_JPEG_FORMAT, JPEG_A, True), ('JPEG', JPEG_A, True),
+    ('jpeg', JPEG_A + b'\x00\x00', True),                 # 뒤에 붙은 0 채움
+    ('jpeg', b'', False), ('jpeg', b'\xff\xd8', False), ('jpeg', JPEG_A[:-2], False),
+    ('jpeg', b'\x89PNG' + JPEG_A[4:], False), ('jpeg', b'not a jpeg', False),
+    ('png', JPEG_A, False), ('', JPEG_A, False), ('16UC1; compressedDepth png', JPEG_A, False),
+])
+def test_jpeg_problem(fmt, data, ok):
+    assert (ts.jpeg_problem(SimpleNamespace(format=fmt, data=data)) is None) is ok
+
+
+class RecordingHub:
+    port = 0
+    too_large = 0
+
+    def __init__(self):
+        self.items = []
+        self.published = {k: 0 for k in wire.KINDS}
+
+    def publish(self, kind, payload):
+        self.items.append((kind, payload))
+        return True
+
+    def client_count(self):
+        return 0
+
+    def images(self):
+        from rclpy.serialization import deserialize_message
+        from sensor_msgs.msg import CompressedImage
+        return [deserialize_message(p, CompressedImage)
+                for k, p in self.items if k == wire.KIND_IMAGE]
+
+
+@contextlib.contextmanager
+def _ros_node(transport=None, encoder=None):
+    import rclpy
+    rclpy.init(args=None if transport is None else
+               ['--ros-args', '-p', f'camera_transport:={transport}'])
+    hub, node = RecordingHub(), None
+    try:
+        node = ts.make_node(hub, encoder)
+        yield hub, node
+    finally:
+        if node is not None:
+            node.destroy_node()
+        rclpy.try_shutdown()
+
+
+def _frame(sec, data, fmt='jpeg'):
+    from sensor_msgs.msg import CompressedImage
+    msg = CompressedImage()
+    msg.header.frame_id = 'camera_optical_frame'
+    msg.header.stamp.sec = sec
+    msg.format = fmt
+    msg.data = data
+    return msg
+
+
+def _no_encoder():
+    raise AssertionError('compressed 모드는 JPEG 인코더(cv2·numpy)를 만들지 않아야 한다')
+
+
+def test_compressed_mode_passes_jpeg_through_and_recovers(monkeypatch):
+    from rclpy.qos import HistoryPolicy, ReliabilityPolicy
+    monkeypatch.setattr(ts, 'default_encoder', _no_encoder)
+    with _ros_node('compressed') as (hub, node):
+        subs = {s.topic_name: s for s in node.subscriptions}
+        # 압축 토픽만 구독한다 (비압축 /camera/image_raw 는 없다)
+        assert set(subs) == {'/perception/observations', '/camera/image_raw/compressed',
+                             '/odom', '/robot/status', '/safety/stop_reason'}
+        cam = subs['/camera/image_raw/compressed'].qos_profile
+        assert (cam.reliability, cam.history, cam.depth) == (
+            ReliabilityPolicy.BEST_EFFORT, HistoryPolicy.KEEP_LAST, 1)
+        receive = subs['/camera/image_raw/compressed'].callback
+
+        first = _frame(7, JPEG_A, ROS_JPEG_FORMAT)
+        receive(first)
+        assert _wait(lambda: len(hub.images()) == 1)
+        out = hub.images()[0]
+        assert bytes(out.data) == JPEG_A            # 다시 압축하지 않은 같은 바이트
+        assert out.header == first.header and out.format == 'jpeg'
+
+        receive(_frame(7, JPEG_A, ROS_JPEG_FORMAT))  # 같은 영상은 다시 보내지 않는다
+        assert node.worker.duplicates == 1
+
+        for broken in (_frame(8, b''), _frame(9, JPEG_B, 'png'), _frame(10, JPEG_B[:-2]),
+                       _frame(11, b'not a jpeg')):
+            receive(broken)
+        assert node.rejected == 4 and node.worker.received == 2 and node.worker.failed == 0
+
+        receive(_frame(12, JPEG_B))                  # 깨진 영상 뒤의 다음 영상은 나간다
+        assert _wait(lambda: len(hub.images()) == 2)
+        assert bytes(hub.images()[1].data) == JPEG_B
+        assert len(hub.images()) == 2 and node.worker.encoded == 2
+
+
+def test_compressed_mode_receives_from_best_effort_publisher(monkeypatch):
+    import rclpy
+    from rclpy.executors import SingleThreadedExecutor
+    from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
+    from sensor_msgs.msg import CompressedImage
+    monkeypatch.setattr(ts, 'default_encoder', _no_encoder)
+    with _ros_node('compressed') as (hub, node):
+        camera = rclpy.create_node('test_pi_camera')
+        executor = SingleThreadedExecutor()
+        try:
+            publisher = camera.create_publisher(
+                CompressedImage, '/camera/image_raw/compressed',
+                QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT,
+                           history=HistoryPolicy.KEEP_LAST, depth=1))
+            executor.add_node(node)
+            executor.add_node(camera)
+
+            def publish_until(msg, done, timeout=10.0):
+                end = time.monotonic() + timeout
+                while not done() and time.monotonic() < end:
+                    publisher.publish(msg)
+                    executor.spin_once(timeout_sec=0.05)
+                return done()
+
+            assert publish_until(_frame(1, JPEG_A), lambda: len(hub.images()) == 1)
+            # 같은 영상을 더 받아도 한 번만 나간다
+            assert publish_until(_frame(1, JPEG_A), lambda: node.worker.duplicates >= 3)
+            assert publish_until(_frame(2, JPEG_B[:-2]), lambda: node.rejected >= 1)
+            assert publish_until(_frame(3, JPEG_B), lambda: len(hub.images()) == 2)
+            assert [bytes(m.data) for m in hub.images()] == [JPEG_A, JPEG_B]
+            assert [m.header.stamp.sec for m in hub.images()] == [1, 3]
+        finally:
+            executor.shutdown()
+            camera.destroy_node()
+
+
+def test_raw_default_builds_the_encoder_once(monkeypatch):
+    built = []
+    monkeypatch.setattr(ts, 'default_encoder',
+                        lambda: built.append(1) or FakeEncoderImage())
+    with _ros_node() as (hub, node):
+        assert node.camera_transport == 'raw' and built == [1]
+        assert '/camera/image_raw' in {s.topic_name for s in node.subscriptions}
+    with _ros_node('raw', FakeEncoderImage()) as (hub, node):
+        assert node.camera_transport == 'raw' and built == [1]   # 넘겨준 인코더를 쓴다
+
+
+@pytest.mark.parametrize('value', ['h264', 'RAW', 'Compressed', "''"])
+def test_unknown_camera_transport_is_refused(value):
+    with pytest.raises(ValueError, match='camera_transport'):
+        with _ros_node(value, FakeEncoderImage()):
+            pass
+
+
+def test_non_text_camera_transport_is_refused():
+    with pytest.raises(Exception) as caught:
+        with _ros_node('1', FakeEncoderImage()):
+            pass
+    assert 'camera_transport' in str(caught.value)
+
+
+def _free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+@pytest.mark.parametrize('transport,ready', [('compressed', True), ('raw', False),
+                                             ('h264', False)])
+def test_main_prints_ready_line_only_for_a_compressed_node(monkeypatch, capsys, transport, ready):
+    """pi_monitor.launch.py 가 기다리는 'PI_TELEMETRY_READY <port>' 줄. raw 에서는 내지 않는다."""
+    import rclpy
+    port = _free_port()
+    monkeypatch.setenv('C_TELEMETRY_PORT', str(port))
+
+    def stop(node):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(rclpy, 'spin', stop)
+    monkeypatch.setattr(ts, 'default_encoder', FakeEncoderImage)
+    args = ['--ros-args', '-p', f'camera_transport:={transport}']
+    if transport in ts.CAMERA_TRANSPORTS:
+        ts.main(args)
+    else:
+        with pytest.raises(ValueError, match='camera_transport'):
+            ts.main(args)
+    lines = capsys.readouterr().out.splitlines()
+    assert (f'PI_TELEMETRY_READY {port}' in lines) is ready
+    with socket.socket() as s:          # 끝난 뒤에는 포트를 놓는다
+        s.bind(('127.0.0.1', port))
