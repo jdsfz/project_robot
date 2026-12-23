@@ -1,7 +1,8 @@
 """
 실물 라즈봇: 드라이버 + 안전 계층 + 상태 보고 (+ 카메라). Raspberry Pi 에서 실행.
 
-실행: ros2 launch raspbot_bringup real.launch.py
+실행: ros2 launch raspbot_bringup real.launch.py   (카메라 기본 켬, 끄려면 camera:=false)
+지도 좌표(map)까지: 다른 터미널에서 nav.launch.py use_sim_time:=false start_x:=… start_y:=… start_yaw:=…
 PC 에서 모터 없이 시험: ... real.launch.py mock:=true (안 주면 Raspbot_Lib 가 없을 때 전체 종료)
 """
 import math
@@ -12,7 +13,7 @@ from ament_index_python.packages import get_package_prefix, get_package_share_di
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, Shutdown
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration
+from launch.substitutions import LaunchConfiguration, PythonExpression
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
@@ -33,11 +34,13 @@ def static_tf(parent, child, **pose):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument(
-            'camera', default_value='false',
-            description='true 면 usb_cam 으로 /camera/image_raw 발행 (Pi 에 설치 필요)'),
-        DeclareLaunchArgument(
             'mock', default_value='false',
             description='true 면 모터 없이 모의 모드 (PC 시험용). 실물에서는 켜지 말 것'),
+        # 기본: 실물이면 켬(B·C·D 가 압축 영상을 기다림), mock 이면 끔(PC 에 카메라 없음). mock 보다 뒤에 선언해야 함
+        DeclareLaunchArgument(
+            'camera',
+            default_value=PythonExpression(["'", LaunchConfiguration('mock'), "' != 'true'"]),
+            description='true 면 usb_cam 으로 /camera/image_raw 발행 (Pi 에 설치 필요)'),
         # 드라이버가 끝나면(모터 연결 실패 포함) 나머지도 끝냄 → 모터 없이 정상처럼 보이지 않게
         Node(package='raspbot_bringup', executable='raspbot_driver',
              parameters=[str(PKG / 'config' / 'raspbot.yaml'),
