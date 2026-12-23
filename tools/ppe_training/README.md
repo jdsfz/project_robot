@@ -89,3 +89,43 @@ RF-DETR과 섞이지 않게 별도 가상환경을 씁니다. `head`·`helmet`�
     tools/ppe_training/train_yolo.sh
 
 여기서 나오는 AP는 Ultralytics 계산값이라 `evaluate.py` 값과 그대로 비교하지 않습니다.
+
+## 8. Pi 5 추론 시간·부하 측정
+
+`pi_bench.py`는 장당 추론 시간만 재고, `bench_load.py`는 정해진 시간 동안 계속 돌리며 CPU·메모리·온도·클럭·과열 제한까지 잽니다. 두 스크립트, 가중치, `images/`(jpg)를 Pi의 한 폴더(`~/pi_bench`)에 넣고 그 폴더에서 실행합니다. Pi의 ROS 파이썬과 섞이지 않게 별도 가상환경을 씁니다. Pi에 `python3-venv`와 pip이 없어 pip을 따로 받습니다.
+
+    python3 -m venv --without-pip ~/venvs/pibench
+    curl -fsSL https://bootstrap.pypa.io/get-pip.py | ~/venvs/pibench/bin/python -
+    ~/venvs/pibench/bin/pip install torch==2.11.0 torchvision==0.26.0 --index-url https://download.pytorch.org/whl/cpu
+    ~/venvs/pibench/bin/pip install rfdetr==1.13.2 ultralytics==8.4.254 ncnn==1.0.20261020 psutil
+    ~/venvs/pibench/bin/yolo settings sync=False
+
+    cd ~/pi_bench && V=~/venvs/pibench/bin/python
+    $V pi_bench.py --kind yolo --weights yolo11n_ncnn_model --images images
+    $V bench_load.py --kind yolo --weights yolo11n_ncnn_model --seconds 120
+    $V bench_load.py --kind yolo --weights yolo11n_ncnn_model --seconds 90 --fps 5   # 처리 속도 제한
+    $V bench_load.py --kind rfdetr --weights rfdetr_s_v1.pth --seconds 90
+
+모델은 하나씩 돌리고, 온도가 내려간 뒤(12-23에는 약 63~66 ℃) 다음 측정을 시작합니다. `throttled`가 `0`이 아니면 부팅 뒤 과열·전압 제한이 걸린 적이 있다는 뜻이고, 부팅 뒤 누적이라 이전 측정의 흔적도 남습니다. 12-23 결과는 [B 진행기록](../../docs/parts/B_영상인식_대상관리/작업계획_및_진행기록.md) 4장에 있습니다.
+
+## 9. Pi 5에서 안전모·사람 모델 2개를 함께 측정
+
+`bench_pair.py`는 프레임마다 두 NCNN 모델을 차례로 돌려 합친 시간과 fps·CPU·온도를 잽니다. 8절 가상환경에 `pnnx`를 더 설치하고, `~/pi_bench`에서 입력 크기별로 변환합니다. 학습한 모델과 COCO 사전학습 모델의 파일 이름이 둘 다 `yolo11n.pt`라서 `helmet.pt`(학습한 것)와 `person.pt`(COCO)로 바꿔 둡니다. 변환 폴더 이름은 `<이름>_<크기>_ncnn_model`이어야 합니다.
+
+    cd ~/pi_bench && V=~/venvs/pibench/bin && $V/pip install pnnx==20261020
+    cp yolo11n.pt helmet.pt
+    curl -fL -o person.pt https://github.com/ultralytics/assets/releases/download/v8.4.0/yolo11n.pt
+    $V/python - <<'PY'
+    import shutil
+    from ultralytics import YOLO
+    for name in ('helmet', 'person'):
+        for tag, size in (('416', 416), ('320', 320), ('416x320', (320, 416))):   # 튜플은 (세로, 가로)
+            out = YOLO(f'{name}.pt').export(format='ncnn', imgsz=size, device='cpu')
+            shutil.move(out, f'{name}_{tag}_ncnn_model')
+    PY
+
+    $V/python bench_pair.py --size 416x320 --fps 5 --seconds 100   # 5 fps로 제한
+    $V/python bench_pair.py --size 416x320 --seconds 12            # 제한 없음
+    $V/python bench_pair.py --size 416x320 --boxes                 # 원본 사진에서 찾은 박스 수만
+
+`--size`는 정사각형 숫자(`640`·`416`·`320`)와 `416x320`만 받습니다. ROS 카메라와 함께 잴 때는 다른 터미널에서 `ros2 launch raspbot_bringup real.launch.py mock:=true camera:=true`를 먼저 켭니다(모의 모드라 모터·서보는 움직이지 않음). 12-24 결과는 [B 진행기록](../../docs/parts/B_영상인식_대상관리/작업계획_및_진행기록.md) 4장에 있습니다.
