@@ -560,3 +560,22 @@ def test_map_version_change_starts_new_session(ros, tmp_path):
         assert h.force_new_session
     finally:
         node.destroy_node()
+
+
+def test_publish_failure_is_ignored_only_during_shutdown(ros, monkeypatch):
+    node = PerceptionNode(parameter_overrides=[
+        Parameter('recognition.enabled', value=False)])
+
+    def fail(msg):
+        raise RuntimeError('Failed to publish')
+
+    monkeypatch.setattr(node.pub, 'publish', fail)
+    try:
+        with pytest.raises(RuntimeError):
+            node._publish(Obs())            # 실행 중 실패는 그대로 올림
+        states = iter([True, False])        # 발행 직전에는 정상, 실패 뒤에는 종료됨
+        monkeypatch.setattr(rclpy, 'ok', lambda context=None: next(states))
+        node._publish(Obs())
+    finally:
+        monkeypatch.undo()
+        node.destroy_node()

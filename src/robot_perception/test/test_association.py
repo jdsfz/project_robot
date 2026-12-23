@@ -80,18 +80,22 @@ def test_no_head_at_top_edge_is_out_of_view():
     assert r.people[0].helmet.reason == OUT_OF_VIEW
 
 
-def test_cut_head_at_top_edge_is_not_worn():
-    # 머리 윗부분이 화면 밖으로 잘림: 모델이 helmet이라 불러도 확정하지 않는다
-    for label in ('helmet', 'head'):
-        r = associate([person(100, 0, 200, 400)],
-                      [head(150, 10, label=label)], CFG)
-        p = r.people[0]
-        assert p.helmet.state == UNKNOWN
-        assert p.helmet.reason == OUT_OF_VIEW
-        assert p.head is not None
+def test_cut_helmet_at_top_edge_is_unknown():
+    # 머리 윗부분이 화면 밖으로 잘림: 모델이 helmet이라 불러도 착용으로 확정하지 않는다
+    r = associate([person(100, 0, 200, 400)], [head(150, 10)], CFG)
+    p = r.people[0]
+    assert p.helmet.state == UNKNOWN
+    assert p.helmet.reason == OUT_OF_VIEW
+    assert p.head is not None
     # 머리 박스만 위 끝에 닿아도 마찬가지
     r = associate([person(100, 3, 200, 400)], [head(150, 12, size=30)], CFG)
     assert r.people[0].helmet.reason == OUT_OF_VIEW
+
+
+def test_bare_head_at_top_edge_stays_not_worn():
+    r = associate([person(100, 0, 200, 400)],
+                  [head(150, 10, label='head')], CFG)
+    assert r.people[0].helmet.state == NOT_WORN
 
 
 def test_head_below_top_edge_is_judged():
