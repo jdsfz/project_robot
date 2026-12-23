@@ -459,6 +459,12 @@ class RequestTracker:
                    and r.stage not in (STAGE_NOT_SENT, STAGE_C_REJECTED)
                    for r in self._requests.values())
 
+    def auto_off_since_now(self, now):
+        """auto_off_since와 같되 monotonic 시각으로 견준다 (벽시계가 뒤로 가도 앞뒤가 바뀌지 않는다)."""
+        return any(r.kind == 'auto_off' and r.sent_now >= now
+                   and r.stage not in (STAGE_NOT_SENT, STAGE_C_REJECTED)
+                   for r in self._requests.values())
+
     def tick(self, now):
         """응답 기한을 넘긴 요청을 '확인 안 됨'으로 바꾼다."""
         for rid, req in self._requests.items():
@@ -704,20 +710,22 @@ class AutoOffWatch:
     """
 
     def __init__(self):
-        self.on_since = None   # 이번에 켜진 것을 처음 본 벽시계 시각
+        self.on_since = None   # 이번에 켜진 것을 처음 본 시각 (requested_since와 같은 시계)
         self.event = None      # {'wall', 'reasons'} 또는 None
 
-    def observe(self, auto_mode, reasons, wall, requested_since):
+    def observe(self, auto_mode, reasons, wall, requested_since, now=None):
         """
         C 상태 한 건을 반영한다.
 
-        requested_since(벽시계 시각)는 그 시각 이후 D가 보낸 auto_off 요청이 있으면 참인 함수다.
+        requested_since(시각)는 그 시각 이후 D가 보낸 auto_off 요청이 있으면 참인 함수다.
+        now(monotonic)를 주면 앞뒤를 그 시각으로 견주고 requested_since도 monotonic 시각을 받는
+        함수여야 한다 (노드는 늘 준다, 작업 28 R3). 안 주면 벽시계로 견준다. wall은 알림에 적는 시각이다.
         """
         if not isinstance(auto_mode, bool):
             return
         if auto_mode:
             if self.on_since is None:
-                self.on_since = wall
+                self.on_since = wall if now is None else now
             self.event = None
             return
         if self.on_since is not None and not requested_since(self.on_since):

@@ -33,7 +33,8 @@ class EstopController:
     def __init__(self, repeat_sec=REPEAT_SEC):
         self.repeat_sec = float(repeat_sec)
         self.on = False
-        self.on_since_wall = None     # 이번 켬을 처음 보낸 벽시계 시각
+        self.on_since_wall = None     # 이번 켬을 처음 보낸 벽시계 시각 (화면 표시용)
+        self.on_since = None          # 같은 순간의 monotonic 시각 (A 확인 기한 계산용, 작업 28 R3)
         self.last_on_wall = None      # 마지막으로 True를 낸 시각
         self.last_off_wall = None     # 해제(False)를 낸 시각
         self.last_latency_ms = None   # 마지막 켬·해제의 HTTP 수신 → publish 지연
@@ -44,6 +45,7 @@ class EstopController:
         """켬 한 번을 눌렀다. 지금 내야 할 값 목록(True 하나)을 돌려준다."""
         if not self.on:
             self.on_since_wall = wall
+            self.on_since = now
         self.on = True
         self.last_on_wall = wall
         self.next_due = now + self.repeat_sec
@@ -54,6 +56,7 @@ class EstopController:
         """해제를 눌렀다. False를 한 번만 내고 반복을 멈춘다 (이미 꺼져 있어도 한 번 낸다)."""
         self.on = False
         self.on_since_wall = None
+        self.on_since = None
         self.next_due = None
         self.last_off_wall = wall
         self._record(KIND_OFF, operator, wall, latency_ms)
@@ -73,13 +76,17 @@ class EstopController:
                          'wall': wall, 'latency_ms': latency_ms})
         del self.log[:-LOG_KEEP]
 
-    def view(self, stop_inputs, wall):
+    def view(self, stop_inputs, wall, now=None):
         """
         /api/state의 estop 값.
 
         stop_inputs는 {robot_id: 그 로봇의 stop_reason 입력 view}. D가 보낸 것(sending·시각)과
         A 확인(confirmation)을 나눠 준다. 보냈다는 것만으로 정지라고 하지 않는다.
+
+        now(monotonic)를 주면 A 확인 기한을 켠 뒤 지난 monotonic 시간으로 잰다 (노드는 늘 준다.
+        벽시계가 뒤로 가도 기한이 늘어나지 않게, 작업 28 R3). 안 주면 벽시계 차이로 잰다.
         """
+        since, at = (self.on_since_wall, wall) if now is None else (self.on_since, now)
         return {
             'sending': self.on,
             'on_since': self.on_since_wall,
@@ -88,7 +95,7 @@ class EstopController:
             'repeat_sec': self.repeat_sec,
             'last_latency_ms': self.last_latency_ms,
             'log': list(reversed(self.log)),
-            'confirmation': confirmation(self.on, self.on_since_wall, stop_inputs, wall),
+            'confirmation': confirmation(self.on, since, stop_inputs, at),
         }
 
 
@@ -99,10 +106,11 @@ def is_estop(inp, code_estop):
             and value.get('code') == code_estop)
 
 
-def confirmation(d_sending, on_since_wall, stop_inputs, wall, code_estop=2):
+def confirmation(d_sending, on_since, stop_inputs, now, code_estop=2):
     """
     D 켬 상태와 A 정지 사유로 A 확인 단계를 정한다.
 
+    on_since(켠 시각)와 now(지금)는 같은 시계의 값이어야 한다 (노드는 monotonic).
     기한은 stop_reason 입력의 timeout_s(가장 긴 것). code_estop은 A safety_monitor.REASON_ESTOP.
     """
     inputs = list(stop_inputs.values())
@@ -112,7 +120,7 @@ def confirmation(d_sending, on_since_wall, stop_inputs, wall, code_estop=2):
         if all_estop:
             return CONF_CONFIRMED
         limit = max([i.get('timeout_s') or 0 for i in inputs] or [0])
-        if on_since_wall is not None and wall - on_since_wall <= limit:
+        if on_since is not None and now - on_since <= limit:
             return CONF_WAITING
         return CONF_UNCONFIRMED
     return CONF_OTHER if any_estop else CONF_NONE
