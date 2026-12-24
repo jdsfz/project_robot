@@ -3,6 +3,8 @@
 
 클래스별 COCO AP와, 지정한 신뢰도 기준에서의 클래스별 정밀도·재현율
 (IoU 0.5, 같은 클래스끼리 높은 점수부터 짝짓기)을 출력합니다.
+`--predictions`에 COCO 결과 json을 주면 추론하지 않고 그 예측을 같은 방법으로
+채점합니다(YOLO 비교: predict_yolo.py).
 공개 자료 점수는 참고용이며 T-B-02·09 지표는 직접 촬영 평가 세트로만 냅니다.
 
     ~/venvs/ppe-train/bin/python tools/ppe_training/evaluate.py \\
@@ -57,26 +59,9 @@ def match_counts(gts, preds, thr):
     return tp, fp, fn
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument('--weights', type=Path, required=True)
-    ap.add_argument('--data', type=Path, required=True)
-    ap.add_argument('--split', default='test')
-    ap.add_argument('--model', default='RFDETRSmall')
-    ap.add_argument('--thresholds', default='0.3,0.5,0.7')
-    ap.add_argument('--batch', type=int, default=8)
-    ap.add_argument('--out', type=Path, help='예측 결과 COCO json 저장 경로')
-    args = ap.parse_args()
-
+def predict_rfdetr(args, gt, cats, split):
     import rfdetr
     from PIL import Image
-    from pycocotools.coco import COCO
-    from pycocotools.cocoeval import COCOeval
-
-    split = args.data.expanduser() / args.split
-    with contextlib.redirect_stdout(io.StringIO()):
-        gt = COCO(str(split / ANN))
-    cats = {c['id']: c['name'] for c in gt.loadCats(gt.getCatIds())}
 
     model = getattr(rfdetr, args.model)(
         pretrain_weights=str(args.weights.expanduser()))
@@ -103,6 +88,35 @@ def main():
                              'bbox': [float(x1), float(y1),
                                       float(x2 - x1), float(y2 - y1)],
                              'score': float(s)})
+    return dets
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument('--weights', type=Path)
+    src.add_argument('--predictions', type=Path, help='채점할 COCO 결과 json')
+    ap.add_argument('--data', type=Path, required=True)
+    ap.add_argument('--split', default='test')
+    ap.add_argument('--model', default='RFDETRSmall')
+    ap.add_argument('--thresholds', default='0.3,0.5,0.7')
+    ap.add_argument('--batch', type=int, default=8)
+    ap.add_argument('--out', type=Path, help='예측 결과 COCO json 저장 경로')
+    args = ap.parse_args()
+
+    from pycocotools.coco import COCO
+    from pycocotools.cocoeval import COCOeval
+
+    split = args.data.expanduser() / args.split
+    with contextlib.redirect_stdout(io.StringIO()):
+        gt = COCO(str(split / ANN))
+    cats = {c['id']: c['name'] for c in gt.loadCats(gt.getCatIds())}
+    img_ids = gt.getImgIds()
+
+    if args.predictions:
+        dets = json.loads(args.predictions.expanduser().read_text())
+    else:
+        dets = predict_rfdetr(args, gt, cats, split)
     if args.out:
         args.out.expanduser().write_text(json.dumps(dets))
 

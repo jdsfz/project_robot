@@ -129,3 +129,17 @@ RF-DETR과 섞이지 않게 별도 가상환경을 씁니다. `head`·`helmet`�
     $V/python bench_pair.py --size 416x320 --boxes                 # 원본 사진에서 찾은 박스 수만
 
 `--size`는 정사각형 숫자(`640`·`416`·`320`)와 `416x320`만 받습니다. ROS 카메라와 함께 잴 때는 다른 터미널에서 `ros2 launch raspbot_bringup real.launch.py mock:=true camera:=true`를 먼저 켭니다(모의 모드라 모터·서보는 움직이지 않음). 12-24 결과는 [B 진행기록](../../docs/parts/B_영상인식_대상관리/작업계획_및_진행기록.md) 4장에 있습니다.
+
+## 10. 입력 크기별 정확도 비교 (RF-DETR·YOLO 같은 계산)
+
+`predict_yolo.py`가 YOLO 예측을 COCO 결과 json으로 저장하고, `evaluate.py --predictions`가 RF-DETR과 같은 방법으로 채점합니다. RF-DETR은 5절에서 `--out`으로 저장한 예측을 그대로 씁니다. 저장소 밖 작업 폴더에서 학습한 `best.pt`를 `yolo11n.pt`로 복사한 뒤(`$REPO`는 저장소 경로):
+
+    Y=~/venvs/yolo/bin/python
+    $Y -c "from ultralytics import YOLO; YOLO('yolo11n.pt').export(format='ncnn', imgsz=[320, 416], device='cpu')"   # (세로, 가로)
+    mv yolo11n_ncnn_model yolo11n_416x320_ncnn_model
+    $Y $REPO/tools/ppe_training/predict_yolo.py --weights yolo11n_416x320_ncnn_model \
+        --size 416x320 --data ~/datasets/ppe_b_v1 --out yolo11n_416x320.json
+    ~/venvs/ppe-train/bin/python $REPO/tools/ppe_training/evaluate.py \
+        --predictions yolo11n_416x320.json --data ~/datasets/ppe_b_v1
+
+12-24 결과는 [B 진행기록](../../docs/parts/B_영상인식_대상관리/작업계획_및_진행기록.md) 4장에 있습니다.
