@@ -9,12 +9,12 @@ C·D 파트에 로봇 상태를 알린다 (A-NAV-05).
 /battery_state 를 max_battery_age 초 넘게 못 받으면 배터리 NaN·charging false (C-A6 #4).
 """
 import math
-import signal
 import time
 import uuid
 
 from action_msgs.msg import GoalStatus, GoalStatusArray
 from project_robot_interfaces.msg import RobotStatus
+from raspbot_bringup import stop_signals
 import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
@@ -110,9 +110,7 @@ class RobotStatusNode(Node):
 
 def main():
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)  # Ctrl+C 를 직접 받아 정리한 뒤 끝냄
-    # 백그라운드(&)로 뜨면 SIGINT 가 '무시'로 물려와 Ctrl+C 를 못 받음. SIGTERM(launch 강제 종료)도 finally 를 거치게 함
-    signal.signal(signal.SIGINT, signal.default_int_handler)
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    stop_signals.install()
     node = RobotStatusNode()
     try:
         rclpy.spin(node)
