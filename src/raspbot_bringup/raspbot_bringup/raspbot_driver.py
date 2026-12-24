@@ -178,6 +178,8 @@ def main():
         # 예외를 던지면 안 됨: Raspbot_Lib 의 맨 except 가 KeyboardInterrupt 까지 삼켜 신호를 잃음
         nonlocal stopping
         stopping = True
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # 정리(stop) 도중 두 번째 신호로 죽지 않게
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
 
     # SIGINT 도 직접 등록: 백그라운드(&)로 띄우면 무시 상태로 물려받아 Python 이 처리하지 않음
     signal.signal(signal.SIGINT, on_signal)
