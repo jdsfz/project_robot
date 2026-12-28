@@ -90,10 +90,10 @@ ros2 run raspbot_bringup sim_helmet unload        # 작업자에게 건넨 동�
 | 2차 (-0.40, 2.9), 격리 사본 설정 | **완료.** 승인부터 복귀까지 192.8 s. 추적 ID가 1에서 10으로 바뀌어 운영자가 재확인하고, `swap.py` 뒤 수령해 `completed` |
 | 3차 (-0.40, 2.9), 저장소의 `LOCKER=1` 그대로 | **완료.** 승인부터 복귀까지 234.3 s. 보관함으로 가던 중 Nav2 내부 응답 시간 초과로 이동이 `ABORTED`됨 → 운영자 `resume` → 적재 확인 → 추적 ID 1 → 7 재확인 → 수령 → `completed` |
 
-3회 중 2회 완료했고, (-0.40, 2.9)에서는 2회 모두 완료했습니다. 횟수가 적어 반복성은 모릅니다. 120 s 초과 복귀와 자동 출동은 Gazebo에서 확인하지 않았습니다.
+3회 중 2회 완료했고, (-0.40, 2.9)에서는 2회 모두 완료했습니다. 횟수가 적어 반복성은 모릅니다. 120 s 초과 복귀와 자동 출동은 12-24에 Gazebo에서 확인했습니다([기록](../../docs/parts/C_임무_운영_통합/작업계획_및_진행기록.md#1224-최신-main-재시험과-c-수정-gazebo-모의)).
 
 - **이동이 중단되면(`phase=operator_wait`, `reason=goal_aborted`):** 로봇이 멈춘 것을 확인하고 `ros2 service call /mission_demo/resume std_srvs/srv/Trigger`를 부릅니다. 적재 확인 전이면 보관함으로 다시 갑니다. 같은 지점의 중단 뒤 재개는 1번만 받습니다.
-- **재개한 뒤에도 `status`에 이전 `reason=goal_aborted`가 남을 수 있습니다.** 새로 중단됐다는 뜻이 아니니 `phase`로 판단합니다.
+- **재개하면 `status`의 `reason`은 비워집니다(12-24 수정).** 멈췄던 이유는 임무 DB `dispatch_log`의 `waited_for`에 남습니다.
 
 ## 그 밖
 

@@ -309,6 +309,17 @@ def test_yaml_auto_limits_are_node_parameters():
     assert set(AUTO_LIMITS) <= names
 
 
+@pytest.mark.parametrize('name', ['mock', 'gazebo', 'gazebo_demo'])
+def test_receipt_grace_is_one_second_in_the_simulation_files(name):
+    data = yaml.safe_load((CONFIG / f'mission.{name}.yaml').read_text(encoding='utf-8'))
+    assert data['/**']['ros__parameters']['sim_receipt_grace_ns'] == 1_000_000_000
+
+
+def test_receipt_grace_is_off_for_real():
+    from robot_mission.mission_bridge import SimConfig
+    assert 'sim_receipt_grace_ns' not in params('real') and SimConfig().receipt_grace_ns == 0
+
+
 def test_no_env_switches_auto_mode_on():
     # Only an operator request may: no config key or launch value does it.
     for env in ML.ENVS:
