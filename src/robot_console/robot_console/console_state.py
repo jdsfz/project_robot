@@ -4,7 +4,7 @@
 InputMonitor   입력별 마지막 수신 시각과 단절 판정 (변경사항.md 4장)
 RequestTracker 운영자 요청의 3단계: 요청 → C 처리 → A 확인 (변경사항.md 3장,
                C 상세설계서 7장). A 확인 없이 완료로 표시하지 않는다.
-parse_robots   로봇 목록 파라미터 판정 (UI 설계 §8 M8)
+parse_robots   로봇 목록 파라미터 판정 (UI 설계 §8 M8), check_string_list는 그 앞의 형 검사
 build_attention 확인 필요 목록 (UI 설계 §9). 상태 ID만으로 만들고 화면 문구로 분기하지 않는다.
 build_state    /api/state 응답 형태 {"shared", "robots", "requests", "attention", ...}
 
@@ -527,6 +527,25 @@ class Robot:
     def topic(self, name):
         """접두어를 붙인 토픽 이름을 돌려준다 (name은 '/odom'처럼 /로 시작)."""
         return self.prefix + name
+
+
+# 로봇 목록 파라미터의 올바른 형식 예 (거부 사유에 함께 보인다)
+ROBOT_LIST_EXAMPLES = {'robots': '[r1,r2]', 'robot_names': '[R1,R2]',
+                       'robot_prefixes': '[/r1,/r2]'}
+
+
+def check_string_list(name, value):
+    """
+    로봇 목록 파라미터 하나가 문자열 목록인지 본다. 아니면 어느 값이 틀렸는지와 형식 예를 담아 ValueError.
+
+    목록이 아닌 값(r1)이나 문자열이 아닌 항목([1,2])을 목록·문자열로 바꿔 받아 주지 않는다.
+    """
+    if isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
+        return list(value)
+    shown = value if isinstance(value, (str, int, float, bool)) else list(value)
+    example = ROBOT_LIST_EXAMPLES.get(name, '[a,b]')
+    raise ValueError(f'{name}={shown!r}: 대괄호로 묶은 문자열 목록이어야 합니다 '
+                     f'(예: {name}:={example}, 한 대여도 대괄호를 씁니다)')
 
 
 def parse_robots(ids, names, prefixes):
