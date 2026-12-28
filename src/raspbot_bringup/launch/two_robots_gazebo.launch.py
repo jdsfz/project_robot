@@ -33,8 +33,8 @@ from nav2_common.launch import RewrittenYaml  # noqa: E402
 from raspbot_bringup.fleet_world import fleet_bridge, fleet_world  # noqa: E402
 import yaml  # noqa: E402
 
-# 시작 위치 (map). r1 은 원래 위치(make_classroom.py ROBOT, 사용자 결정 12-28), r2 는 그 옆 0.7 m
-STARTS = {'r1': (0.0, -3.2, 1.5708), 'r2': (0.7, -3.2, 1.5708)}
+# 시작 위치 = 대기 구역 (map). 사용자가 Gazebo 에서 뒷벽 쪽으로 옮긴 자리(12-28), r2 는 r1 옆 0.7 m
+STARTS = {'r1': (0.0, -3.54, 1.5708), 'r2': (0.7, -3.54, 1.5708)}
 
 
 def include(path, args):
