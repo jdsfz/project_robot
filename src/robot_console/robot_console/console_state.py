@@ -474,9 +474,26 @@ class RequestTracker:
                   and now - self._c_now[rid] > self.a_reply_timeout):
                 req.stage = STAGE_NO_A_REPLY
 
-    def view(self):
-        """최신 요청이 앞에 오는 화면용 목록."""
-        return [req.view() for req in reversed(self._requests.values())]
+    def view(self, now=None):
+        """
+        최신 요청이 앞에 오는 화면용 목록을 만든다.
+
+        now(단조 시각)를 주면 경과 두 값을 덧붙인다 (작업 32 R4). 화면의 「응답 대기 N초」는 이 값을 쓴다.
+        벽시계(sent_wall·c_wall)끼리 뺀 값은 벽시계가 뒤로 가면 줄어들기 때문이다.
+          sent_elapsed_s  요청을 보낸 뒤 지난 시간
+          c_elapsed_s     임무 서버 수락을 받아 로봇 확인을 기다리기 시작한 뒤 지난 시간.
+                          그 단계에 들어간 적 없으면(수락 전, 거부, 로봇 단계 없는 요청) None
+        기한 판정(tick)과 같은 시각(sent_now·_c_now)에서 잰다. 판정 자체는 바꾸지 않는다 (R6).
+        """
+        out = []
+        for rid, req in reversed(self._requests.items()):
+            item = req.view()
+            if now is not None:
+                c_now = self._c_now.get(rid)
+                item['sent_elapsed_s'] = round(now - req.sent_now, 2)
+                item['c_elapsed_s'] = None if c_now is None else round(now - c_now, 2)
+            out.append(item)
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -629,9 +646,12 @@ def _stale_item(robot_id, inputs_view):
     if not stale:
         return None
     times = [inputs_view[n]['last_received'] for n in stale]
+    # 경과는 단조 시계로 잰 age_s 가운데 가장 오래된 것 (작업 32 R4). since(벽시계)는 「몇 시」 표시용
+    ages = [inputs_view[n].get('age_s') for n in stale]
+    ages = [a for a in ages if a is not None]
     return {
         'kind': ATT_INPUT_STALE, 'robot_id': robot_id, 'since': min(times),
-        'request_id': None, 'inputs': stale,
+        'request_id': None, 'inputs': stale, 'elapsed_s': max(ages) if ages else None,
     }
 
 
@@ -651,7 +671,7 @@ def _recovering_item(mission):
     return {'kind': ATT_RECOVERING, 'robot_id': robot if isinstance(robot, str) else None,
             'since': None, 'request_id': None, 'mission_id': value.get('mission_id'),
             'phase': value.get('phase'), 'reason': value.get('reason'),
-            'stale': mission.get('status') != LINK_OK}
+            'stale': mission.get('status') != LINK_OK, 'elapsed_s': None}
 
 
 def build_attention(requests, shared_inputs, robot_inputs, holds):
@@ -663,6 +683,9 @@ def build_attention(requests, shared_inputs, robot_inputs, holds):
     robot_inputs   {robot_id: 그 로봇 InputMonitor.view(now)}
     holds          mission_link.holds() 결과 (승인 대기 항목, C 제공 값 그대로). None이면 C 제공 안 됨
     항목: kind, robot_id(없으면 None), since(근거 벽시계 시각), request_id(없으면 None)와 근거 값
+    elapsed_s(작업 32 R4): 관제가 직접 찍은 시각에서 단조 시계로 잰 경과. 요청 항목은 requests의
+    sent_elapsed_s·c_elapsed_s, 단절 항목은 입력의 age_s에서 가져온다. 임무 서버가 준 시각(승인 대기의
+    since)이나 시각이 없는 항목(복구 잠금)은 관제가 단조 값으로 바꿀 수 없어 None이다.
     """
     items = []
     item = _recovering_item(shared_inputs.get('mission'))
@@ -670,15 +693,18 @@ def build_attention(requests, shared_inputs, robot_inputs, holds):
         items.append(item)
     for h in holds or ():
         items.append(dict(h, kind=ATT_HOLD, robot_id=h.get('robot_id'),
-                          since=h.get('since'), request_id=h.get('request_id')))
+                          since=h.get('since'), request_id=h.get('request_id'), elapsed_s=None))
     for r in requests:
         if r['stage'] in (STAGE_NO_C_REPLY, STAGE_NO_A_REPLY):
-            since = r['sent_wall'] if r['stage'] == STAGE_NO_C_REPLY else r['c_wall']
-            items.append({'kind': ATT_UNCONFIRMED, 'robot_id': r['robot_id'], 'since': since,
-                          'request_id': r['request_id'], 'stage': r['stage']})
+            no_c = r['stage'] == STAGE_NO_C_REPLY
+            items.append({'kind': ATT_UNCONFIRMED, 'robot_id': r['robot_id'],
+                          'since': r['sent_wall'] if no_c else r['c_wall'],
+                          'request_id': r['request_id'], 'stage': r['stage'],
+                          'elapsed_s': r.get('sent_elapsed_s' if no_c else 'c_elapsed_s')})
         elif r['stage'] == STAGE_C_ACCEPTED:
             items.append({'kind': ATT_WAITING_A, 'robot_id': r['robot_id'], 'since': r['c_wall'],
-                          'request_id': r['request_id'], 'stage': r['stage']})
+                          'request_id': r['request_id'], 'stage': r['stage'],
+                          'elapsed_s': r.get('c_elapsed_s')})
     for rid, view in robot_inputs.items():
         item = _stale_item(rid, view)
         if item:
@@ -703,7 +729,7 @@ def build_state(robots, shared_monitor, robot_monitors, tracker, holds, now, wal
     tracker.tick(now)
     shared = shared_monitor.view(now)
     per_robot = {r.robot_id: robot_monitors[r.robot_id].view(now) for r in robots}
-    requests = tracker.view()
+    requests = tracker.view(now)
     state = {
         'server_time': wall,
         'shared': shared,

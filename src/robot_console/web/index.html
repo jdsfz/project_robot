@@ -193,11 +193,13 @@
   .filters .info { background:#fff; color:var(--sub); }
   /* 단절인 영상원의 수 옆 표시 (작업 26 R4) */
   .info em { font-style:normal; font-weight:700; }
+  /* 수에서 뺀 건수 (작업 32): .filters span 꾸밈을 받지 않게 span이 아닌 요소로 둔다 */
+  .info i.excl { font-style:normal; white-space:nowrap; }
   .layer { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
-  .frame { position:absolute; left:12px; top:52px; font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
+  .frame { position:absolute; left:12px; top:var(--frame-top, 52px); font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
   .frame b { color:var(--ink); }
   .map-infos { display:none; }
-  /* 작은 지도 창에서만: 같은 자리에 겹친 로봇 이름 (지도 글자가 작아 읽을 수 없음, 작업 30 R3) */
+  /* 작은 지도 창에서만: 이름표가 겹쳐 보이는 로봇 이름 (지도 글자가 작아 읽을 수 없음, 작업 30 R3) */
   .map-near { display:none; }
   .stage .pane.mini .map-near { display:flex; flex-direction:column; align-items:flex-end; gap:2px; position:absolute; right:6px; bottom:5px; z-index:4; pointer-events:none; }
   .stage .pane.mini .map-near span { padding:1px 6px; border-radius:6px; background:rgba(255,255,255,.92); border:1px solid var(--line); font-size:11px; font-weight:700; white-space:nowrap; }
@@ -650,8 +652,15 @@ function requestCard(s, r, extra = '') {
 
 // ---- 확인 필요 (F7 결과를 보여 줄 뿐, 분기는 kind ID로만) ----
 const ATT_GROUP = {mission_hold: 'hold', mission_recovering: 'lock', request_unconfirmed: 'unconfirmed', request_waiting_a: 'unconfirmed', input_stale: 'stale'};
+// 확인 필요 항목의 경과 (작업 32 R4): 관제가 직접 찍은 시각에서 재는 것(요청·입력 단절)은 서버가 단조 시계로
+// 계산한 elapsed_s만 쓴다. 벽시계끼리 빼면 벽시계가 뒤로 갈 때 경과가 줄어든다.
+// 임무 서버가 준 보류 시작(since)은 관제가 단조 값으로 바꿀 수 없어 벽시계 차이 그대로 둔다
+function attentionAgo(s, it) {
+  if (it.kind !== 'mission_hold') return it.elapsed_s == null ? '시각 제공 안 됨' : secs(it.elapsed_s);
+  return it.since ? secs(s.server_time - it.since) : '시각 제공 안 됨';
+}
 function attentionCard(s, it) {
-  const ago = it.since ? secs(s.server_time - it.since) : '시각 제공 안 됨';
+  const ago = attentionAgo(s, it);
   if (it.kind === 'mission_hold') {
     const cand = it.candidates && it.candidates.length ? it.candidates.map((c) => badge(s, c)).join(' ') : '<span class="off-t">제공 안 됨</span>';
     const mock = it.source === 'mock' ? '<span class="pill p-mock">모의</span>' : '';
@@ -1444,6 +1453,18 @@ function obsCountHtml(ob, n) {
   if (!ob || ob.status === 'never') return '<b>수신 전</b>';
   return ob.status === 'stale' ? `<b class="old">${n}</b>` : `<b>${n}</b>`;
 }
+// 위치가 무효라 위 수에서 빠진 확정 미착용 대상 수 (작업 32 R1·R2). 세는 규칙은 그대로 두고 빠진 건수만 알린다.
+// 받은 적 없으면 null
+function notWornExcluded(ob) {
+  if (!ob || ob.status === 'never') return null;
+  return ob.value.observations.filter((o) => !o.position_valid && o.helmet_confirmed === 'NOT_WORN').length;
+}
+// 미착용(확정) 수 옆에 붙이는 「위치 무효 N건 제외」. 0건·수신 전이면 붙이지 않는다. 단절이면 마지막 값이라 흐리게 한다
+function notWornExcludedHtml(ob) {
+  const n = notWornExcluded(ob);
+  if (!n) return '';
+  return ` <i class="excl${ob.status === 'stale' ? ' old' : ''}" title="확정 미착용이지만 위치가 무효라 지도에 그리지 않고 수에서 뺀 대상입니다. 인식 결과 목록에는 보입니다.">· 위치 무효 ${n}건 제외</i>`;
+}
 // 단절인 영상원의 수 옆에 붙이는 표시: 수는 마지막으로 받은 값이다
 function obsLostMark(ob) {
   if (!ob || ob.status !== 'stale') return '';
@@ -1489,10 +1510,10 @@ function renderMap(s) {
   const lostRobots = s.robot_order.filter((rid) => robotLost(s, rid)).length;
   const layers = [['all', '전체', null], ['robots', '로봇', robots.length], ['targets', '대상', obs.length]];
   const infoSpans = `<span class="info">⨯ 단절 로봇 <b>${lostRobots}</b></span>` +
-    `<span class="info">▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}${obsLostMark(ob)}</span>` +
+    `<span class="info">▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}${notWornExcludedHtml(ob)}${obsLostMark(ob)}</span>` +
     // CCTV 쪽 미착용 수는 탑재 카메라 쪽 수와 더하지 않고 따로 보인다: 두 영상원이 같은 사람을 볼 수 있다 (작업 26 R3)
     (ccOn ? `<span class="info" title="◆ 모양은 CCTV 인식 대상입니다. 탑재 카메라 쪽 대상은 ▲ ●로 그립니다. 두 영상원의 번호는 서로 다른 번호입니다. 미착용(확정) 수는 탑재 카메라 쪽 수와 따로 셉니다.">◆ CCTV 인식 대상 ${obsCountHtml(cc, ccObs.length)}` +
-      (ccRecv ? ` · 미착용(확정) ${obsCountHtml(cc, notWornCount(cc))}${obsLostMark(cc)}` : '') + '</span>' : '');
+      (ccRecv ? ` · 미착용(확정) ${obsCountHtml(cc, notWornCount(cc))}${notWornExcludedHtml(cc)}${obsLostMark(cc)}` : '') + '</span>' : '');
   $('filters').innerHTML = layers.map(([k, l, n]) => `<button data-layer="${k}" class="${ui.mapLayer === k ? 'on' : ''}">${l}${n == null ? '' : ' <b>' + n + '</b>'}</button>`).join('') +
     infoSpans;
   // 좁은 화면의 큰 지도에서는 같은 요약을 지도 아래 오른쪽에 보인다 (CSS가 둘 중 하나만 보이게 함)
@@ -1622,7 +1643,7 @@ function renderMap(s) {
   const robotsShown = ui.mapLayer !== 'targets';
   const lifts = robotTagLifts(robotTags);
   $('map-near').innerHTML = robotsShown ? robotTagGroups(robotTags).map((g) =>
-    `<span>같은 자리 ${g.map((i) => badge(s, robots[i].rid)).join(' ')}</span>`).join('') : '';
+    `<span>겹쳐 보임 ${g.map((i) => badge(s, robots[i].rid)).join(' ')}</span>`).join('') : '';
   if (robotsShown) {
     for (const [i, v] of robots.entries()) {
       const rid = v.rid;
@@ -1677,6 +1698,21 @@ function fitKpis() {
   if (room != null) st.style.setProperty('--kpih', room + 'px');
 }
 window.addEventListener('resize', fitKpis);
+// 지도 위 줄(#filters)이 두 줄로 넘어가면 바로 아래 프레임 줄을 그만큼 내린다 (작업 32 R3: 미착용 수 옆 문구가 붙어
+// 줄이 길어지면 둘째 줄이 프레임 줄과 겹친다). 한 줄이면 null(스타일시트 값 52px 그대로)이다.
+// 위 여백 12px + 줄 높이 + 틈 11px. 한 줄(29px)이면 52px로 기본값과 같다
+const FRAME_BASE = 52, FRAME_PAD = 23;
+function frameTop(filtersHeight) {
+  const need = Math.ceil(filtersHeight) + FRAME_PAD;
+  return need > FRAME_BASE ? need : null;
+}
+function fitFrame() {
+  const top = frameTop($('filters').offsetHeight);
+  if (top == null) $('pane-map').style.removeProperty('--frame-top');
+  else $('pane-map').style.setProperty('--frame-top', top + 'px');
+}
+// 줄 높이는 내용(문구), 창 너비, 큰 화면 맞바꿈(작은 창에서는 줄이 숨어 0)으로 바뀐다. 줄 크기가 바뀔 때마다 다시 맞춘다
+new ResizeObserver(fitFrame).observe($('filters'));
 
 // ---- 임무 단계 줄 ----
 function renderSteps(s) {
@@ -1841,9 +1877,10 @@ function renderDetail(s) {
 const BUTTON_NOTES = {cancel: '비상 정지 아님', pickup: '전달 뒤'};
 function stageNote(s, q) {
   // C 수락 뒤에는 A 기한, 그 전에는 C 기한 기준 (요청 카드와 같은 계산)
+  // 경과는 서버가 단조 시계로 잰 값이다 (작업 32 R4). 벽시계 값(sent_wall·c_wall)은 「몇 시」 표시에만 쓴다
   return q.stage === 'c_accepted'
-    ? `로봇 확인 대기 ${secs(s.server_time - q.c_wall)} / ${secs(s.reply_timeouts.a)}`
-    : `임무 서버 응답 대기 ${secs(s.server_time - q.sent_wall)} / ${secs(s.reply_timeouts.c)}`;
+    ? `로봇 확인 대기 ${secs(q.c_elapsed_s)} / ${secs(s.reply_timeouts.a)}`
+    : `임무 서버 응답 대기 ${secs(q.sent_elapsed_s)} / ${secs(s.reply_timeouts.c)}`;
 }
 // 큰 승인 버튼과 맨 위 줄이 같은 승인 대기를 보도록 한 곳에서 고른다 (J6, 06 r2)
 function currentHold(s) {
