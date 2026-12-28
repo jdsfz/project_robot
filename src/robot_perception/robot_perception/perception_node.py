@@ -29,6 +29,7 @@ recognition.enabled가 false이면 인식 없이 입력 상태만 발행한다 (
 
 import os
 import secrets
+import threading
 
 from builtin_interfaces.msg import Time
 import cv2
@@ -134,6 +135,16 @@ class PerceptionNode(Node):
         if self.pipeline is None and p('recognition.enabled', False).value:
             self.pipeline = self._load_pipeline()
         self.last_processed_seq = None
+        self.period = 1.0 / rate
+        # 추론은 별도 스레드: 추론하는 동안에도 영상을 받아야 다음에 최신 프레임을
+        # 처리한다 (12-28 Pi 5: 약 0.2초 추론이 수신을 막아 2.5 Hz)
+        self.job = None               # 추론 중인 (msg, frame, 세션 번호)
+        self.done = None              # 끝난 (결과, 예외)
+        self.last_submit = None
+        self.wake = threading.Event()
+        self.closing = False
+        self.result_ready = None
+        self.worker = None
         self.obs_seq = 0
         self.prev_tracks = {}         # track_id → (track_state, confirmed)
 
@@ -143,6 +154,7 @@ class PerceptionNode(Node):
             for k, v in vars(gp.PositionConfig()).items()})
         self.camera_model = None
         self.pending = None           # 촬영 시각 TF를 기다리는 (msg, frame, outputs)
+        self.pending_since = 0.0
         self.prev_positions = {}      # track_id → (valid, reason)
 
         # 위험구역 경계 이벤트 (12-22, VIS-08): zones.file이 비어 있으면 끔
@@ -185,7 +197,12 @@ class PerceptionNode(Node):
         )
         self.pub = self.create_publisher(
             TargetObservationArray, output_topic, 10)
-        self.create_timer(1.0 / rate, self._on_timer, clock=self.steady)
+        self.create_timer(self.period, self._on_timer, clock=self.steady)
+        if self.pipeline is not None:
+            self.result_ready = self.create_guard_condition(self._on_result)
+            self.worker = threading.Thread(
+                target=self._work, name='recognition', daemon=True)
+            self.worker.start()
         self.get_logger().info(
             f'camera_id={self.camera_id} input={self.source.describe()} '
             f'-> {output_topic} @ {rate}Hz '
@@ -337,29 +354,107 @@ class PerceptionNode(Node):
                 self.zone_tracker.reset()
             self.pending = None
         # TF를 기다리던 프레임을 먼저 내보낸다 (입력이 정상이 아니게 됐으면 버림)
-        held, self.pending = self.pending, None
-        if held and ok:
-            self._publish_frame(*held)
+        if not ok:
+            self.pending = None
+        elif (self.pending
+              and self._steady() - self.pending_since >= 0.5 * self.period):
+            self._flush_pending()
         # CAMERA_OK가 아니면 observations는 빈 목록 (C-1 메시지 규칙)
         if ok and self.pipeline is not None:
-            f = self.last_frame
-            if f is None or f.seq == self.last_processed_seq:
-                # 새 프레임 없음: 같은 관측을 반복하지 않도록 이번 주기는 건너뜀
-                return
-            self.last_processed_seq = f.seq
-            outputs = self._recognize(f)
-            if outputs is None:
-                return
-            msg.header.stamp = _to_time(f.stamp)
-            _, _, wait = self.camera_pose(f)
-            if wait and self.camera_model is not None and any(
-                    o.track_state == TRACKED for o in outputs):
-                self.pending = (msg, f, outputs)
-            else:
-                self._publish_frame(msg, f, outputs)
+            # 추론 중이거나 새 프레임이 없으면 이번 주기는 건너뜀
+            self._submit(msg)
             return
 
         self._publish(msg)
+
+    def _flush_pending(self):
+        held, self.pending = self.pending, None
+        if held:
+            self._publish_frame(*held)
+
+    def _submit(self, msg):
+        """추론 스레드가 쉬고 있고 새 프레임이 있으면 넘긴다."""
+        f = self.last_frame
+        if (self.job is not None or f is None
+                or f.seq == self.last_processed_seq):
+            return
+        self.last_processed_seq = f.seq
+        self.last_submit = self._steady()
+        self.job = (msg, f, self.health.session_index)
+        self.wake.set()
+
+    def _work(self):
+        """추론 스레드: 영상 변환과 검출만 한다 (ROS 상태는 건드리지 않음)."""
+        while True:
+            self.wake.wait()
+            self.wake.clear()
+            if self.closing:
+                return
+            f = self.job[1]
+            try:
+                self.done = (self._infer(f), None)
+            except Exception as e:  # noqa: B902  ROS 스레드에서 다시 올림
+                self.done = (None, e)
+            try:
+                self.result_ready.trigger()
+            except Exception:  # noqa: B902  종료 중에는 버림
+                if not self.closing and rclpy.ok(context=self.context):
+                    raise
+
+    def _infer(self, f):
+        bgr = f.to_bgr()
+        if bgr is None:
+            return None
+        return self.pipeline.process(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+
+    def _on_result(self):
+        """추론이 끝나면 추적·위치를 붙여 발행하고 다음 프레임을 넘긴다."""
+        if self.done is None:
+            return
+        (inferred, error), self.done = self.done, None
+        (msg, f, session), self.job = self.job, None
+        if error is not None:
+            raise error
+        # 추론하는 동안 끊겼거나 세션이 바뀐 결과는 버림
+        ok = (self.health.status == SOURCE_CAMERA_OK
+              and self.health.session_index == session)
+        if ok and inferred is not None:
+            self._flush_pending()
+            self._handle(msg, f, *inferred)
+        # 추론이 주기보다 길면 다음 타이머를 기다리지 않는다 (발행은 주기 이하)
+        if (self.health.status == SOURCE_CAMERA_OK
+                and self._steady() - self.last_submit >= 0.95 * self.period):
+            self._submit(self._next_message())
+
+    def _next_message(self):
+        msg = TargetObservationArray()
+        msg.header.frame_id = self.output_frame_id
+        msg.camera_id = self.camera_id
+        msg.session_id = self.session_id(self.health.session_index)
+        msg.source_status = SOURCE_CAMERA_OK
+        return msg
+
+    def _handle(self, msg, f, result, elapsed):
+        """검출 결과 하나를 추적에 반영하고 발행(또는 TF 대기)한다."""
+        outputs = self.tracker.update(f.stamp, result.people)
+        if outputs is None:       # 촬영 시각이 거꾸로
+            return
+        self._log_tracks(outputs, f, elapsed)
+        msg.header.stamp = _to_time(f.stamp)
+        _, _, wait = self.camera_pose(f)
+        if wait and self.camera_model is not None and any(
+                o.track_state == TRACKED for o in outputs):
+            self.pending = (msg, f, outputs)
+            self.pending_since = self._steady()
+        else:
+            self._publish_frame(msg, f, outputs)
+
+    def destroy_node(self):
+        self.closing = True
+        if self.worker is not None:
+            self.wake.set()
+            self.worker.join(timeout=5.0)
+        return super().destroy_node()
 
     def _publish(self, msg):
         """
@@ -398,19 +493,6 @@ class PerceptionNode(Node):
             self.zone_tracker.forget({o.track_id for o in outputs})
         self._log_positions(positions, f)
         self._publish(msg)
-
-    def _recognize(self, f):
-        """프레임 하나 인식·추적. 촬영 시각이 거꾸로면 None."""
-        bgr = f.to_bgr()
-        if bgr is None:
-            return None
-        result, elapsed = self.pipeline.process(
-            cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
-        outputs = self.tracker.update(f.stamp, result.people)
-        if outputs is None:
-            return None
-        self._log_tracks(outputs, f, elapsed)
-        return outputs
 
     def _log_tracks(self, outputs, f, elapsed):
         """트랙 상태나 확정 상태가 바뀐 것만 남긴다 (시간별 상태 로그)."""
