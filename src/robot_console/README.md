@@ -61,12 +61,29 @@ Gazebo 영상과 위치까지 보려면 다른 터미널에서 `raspbot_bringup`
 
 ### 로봇 목록
 
-`config/console.yaml`의 `robots`·`robot_names`·`robot_prefixes`는 같은 길이의 목록입니다. 기본은 1대(`r1`, 접두어 없음 = 지금 토픽)입니다. 2대 예:
+`robots`·`robot_names`·`robot_prefixes`는 같은 길이·같은 순서의 목록입니다. 기본은 1대(`r1`, 표시 이름 `R1`, 접두어 없음 = 지금 토픽)입니다.
 
-    ros2 run robot_console console_node --ros-args --params-file install/robot_console/share/robot_console/config/console.yaml \
-      -p "robots:=[r1,r2]" -p "robot_names:=[R1,R2]" -p 'robot_prefixes:=["",/r2]'
+| 인자 | 기본값 | 설명 |
+|---|---|---|
+| `robots` | `[r1]` | 로봇 ID 목록 |
+| `robot_names` | `[R1]` | 화면에 보일 이름 목록 |
+| `robot_prefixes` | `['']` | 로봇별 토픽 접두어 목록. 빈 값이면 접두어 없는 토픽(`/odom` 등) |
 
-ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 어기면 노드가 시작하지 않습니다. 로봇 namespace 규칙은 팀 합의 전 잠정값입니다.
+ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 길이가 다르거나 이 규칙을 어기면 launch가 고쳐 주지 않고 노드가 사유를 로그에 남기고 시작하지 않습니다. 로봇 namespace 규칙은 팀 합의 전 잠정값입니다.
+
+`ros2 launch`로 띄우면 이 세 인자의 값(안 주면 위 기본값)이 `config/console.yaml`의 같은 이름 값보다 뒤에 적용됩니다. 그래서 `console.yaml`의 로봇 목록만 고쳐서는 launch 실행에 반영되지 않습니다. 인자로 주거나, `ros2 run`에 `--params-file`로 직접 띄울 때만 yaml 값이 쓰입니다.
+
+### 로봇 2대 실행 (작업 29)
+
+    ros2 launch robot_console console.launch.py fake_observations:=false \
+      robots:=[r1,r2] robot_names:=[R1,R2] robot_prefixes:=[/r1,/r2]
+
+**확인 수준: PC 모의로 확인(12-28), 실물 미확인.** 다른 터미널에서 같은 `ROS_DOMAIN_ID`로 주행 쪽 모의 로봇 두 대(`ros2 launch raspbot_bringup real.launch.py mock:=true namespace:=r1 battery:=80.0`, `namespace:=r2`도 같게)를 띄워 확인했습니다. 두 로봇의 위치·상태·배터리·정지 사유가 따로 들어왔고, 카메라는 모의 로봇이 내지 않아 「수신 전」이었습니다.
+
+- 로봇마다 `{접두어}/camera/image_raw`·`{접두어}/odom`·`{접두어}/robot/status`·`{접두어}/safety/stop_reason`을 구독합니다. 인식 결과(`/perception/observations`)·지도(`/map`)는 접두어 없는 공통 입력 하나입니다.
+- **`fake_observations:=false`를 붙입니다.** 가짜 관측 노드는 접두어 없는 `/perception/observations` 하나에만 내고 로봇 수와 관계없이 같은 가짜 대상을 냅니다. 로봇 2대 실행에서 빼지 않으면(기본 `true`) 공통 「인식 결과」에 가짜 대상이 그대로 보입니다(12-28 확인).
+- **비상 정지 버튼은 설정된 모든 로봇의 `{접두어}/safety/estop`에 같은 값을 냅니다(로봇을 골라 정지하지 않음).** 위 예에서는 `/r1/safety/estop`과 `/r2/safety/estop` 둘 다입니다. 로봇별 정지·해제는 없습니다(사용자 결정 12-28).
+- 노드를 직접 띄울 때는 `ros2 run robot_console console_node --ros-args --params-file install/robot_console/share/robot_console/config/console.yaml -p "robots:=[r1,r2]" -p "robot_names:=[R1,R2]" -p "robot_prefixes:=[/r1,/r2]"`처럼 같은 값을 파라미터로 줍니다.
 
 설정값(포트, 단절 기한, 응답 기한)은 `config/console.yaml`에 있습니다. 기한 값은 모두 팀 합의 전 잠정값입니다.
 
