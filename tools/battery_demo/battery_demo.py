@@ -4,8 +4,8 @@
 
 실행: python3 tools/battery_demo/battery_demo.py [상황 번호 ...] [--gui]
 로봇 고르기·충전 규칙은 C 에 요청한 것을 보여 주는 시연용이고 C 의 robot_mission 을 대신하지 않는다.
-상황 1~5 의 CCTV 알림은 모의(작업자 좌표를 그대로 씀). 상황 6 은 Gazebo 로봇 1대이고 B 의 CCTV 인식
-(/perception/cctv/observations)이 확정한 미착용자에게 간다. 화면: 1~5 는 --gui 면 RViz, 6 은 Gazebo.
+상황 1~5 의 CCTV 알림은 모의(작업자 좌표를 그대로 씀). 상황 6(1대)·9(2대)는 Gazebo 이고 B 의 CCTV 인식
+(/perception/cctv/observations)이 확정한 미착용자에게 간다. 화면: 1~5 는 --gui 면 RViz, 6·9 는 Gazebo.
 적재·수령 확인은 2 초 기다리는 것으로 대신한다.
 """
 import argparse
@@ -43,6 +43,9 @@ SCENES = {
     4: ('둘 다 부족, 충전 자리 1개', True, {'r1': 30, 'r2': 14}, [W2]),
     5: ('알림 2건, 한 대만 충분', True, {'r1': 60, 'r2': 14}, [W2, W4]),
     6: ('Gazebo 1대: CCTV 인식 → 충전 → 전달', True, {'r1': 30}, None),    # None = CCTV 인식으로 받음
+    # shortcut: Nav2 가 상대 로봇을 못 봄 → 길이 안 겹치게 충전소 쪽 r1 을 부족하게 둠. 서로 피하게 되면 바꿔도 됨
+    9: ('Gazebo 2대: CCTV 인식 → 로봇 고르기 → 전달, 다른 로봇은 충전', True,
+        {'r1': 30, 'r2': 80}, None),        # 7·8 은 작업자 이동 시연용으로 비워 둠
 }
 
 
@@ -63,6 +66,11 @@ def next_to_charge(battery, idle):
     return min(low, key=lambda r: battery[r], default=None)
 
 
+def can_take(plan):
+    """새 일을 받을 수 있는 로봇: 쉬는 중이거나 집으로 가는 일만 남음 (충전 뒤 집에 들르지 않고 바로 출동)."""
+    return [r for r, steps in plan.items() if all(name == '집' for name, _ in steps)]
+
+
 def stop_pose(x, y):
     """사람 옆 통로에서 사람을 보고 서는 자리."""
     ax = min(AISLE_X, key=lambda a: abs(a - x))
@@ -77,6 +85,13 @@ def commands(number, gui, start, out, record=False):
                   f'rviz:={str(gui).lower()}', f'battery_speed:={SPEED}',
                   *(f'{r}_battery:={float(b)}' for r, b in start.items())], {})]
     site = VENV / 'lib' / 'python3.12' / 'site-packages'
+    cctv = (['ros2', 'launch', 'robot_perception', 'cctv_perception.launch.py'],
+            {'PYTHONPATH': f"{os.environ.get('PYTHONPATH', '')}:{site}"})
+    if len(start) > 1:
+        return [(['ros2', 'launch', 'raspbot_bringup', 'two_robots_gazebo.launch.py',
+                  f'gui:={str(gui).lower()}', 'rviz:=false',
+                  f'battery_speed:={GAZEBO_SPEED}',
+                  *(f'{r}_battery:={float(b)}' for r, b in start.items())], {}), cctv]
     from record import make_world       # 장면 카메라와 씌워 줄 안전모를 넣은 월드 사본
     extra = [(['ros2', 'run', 'ros_gz_image', 'image_bridge', '/rec/main'], {}),
              (['python3', str(RECORD), '--live', str(out)], {})] if record else []
@@ -85,8 +100,7 @@ def commands(number, gui, start, out, record=False):
               f"gz_flags:={'-r' if gui else '-r -s'}", f"battery:={float(start['r1'])}",
               f'battery_speed:={GAZEBO_SPEED / 2 if record else GAZEBO_SPEED}'], {}),
             (['ros2', 'launch', 'raspbot_bringup', 'nav.launch.py'], {}),
-            (['ros2', 'launch', 'robot_perception', 'cctv_perception.launch.py'],
-             {'PYTHONPATH': f"{os.environ.get('PYTHONPATH', '')}:{site}"}), *extra]
+            cctv, *extra]
 
 
 def run_scene(number, args):
@@ -97,9 +111,13 @@ def run_scene(number, args):
     import rclpy
     from rclpy.action import ActionClient
     from std_msgs.msg import Bool
+    from std_srvs.srv import Trigger
     from visualization_msgs.msg import Marker, MarkerArray
 
     title, use_rule, start, alerts = SCENES[number]
+    if alerts is None and len(start) > 1:       # 이 노드와 CCTV 인식도 launch 와 같은 통신 설정으로
+        os.environ['FASTRTPS_DEFAULT_PROFILES_FILE'] = str(
+            REPO / 'src' / 'raspbot_bringup' / 'config' / 'fastdds_udp.xml')
     log = open(args.out / f'scene{number}_launch.log', 'w')
     launches = [subprocess.Popen(
         command, env={**os.environ, **env}, stdout=log, stderr=subprocess.STDOUT,
@@ -110,7 +128,7 @@ def run_scene(number, args):
     node = rclpy.create_node('battery_demo')
     result = {'scene': number, 'title': title, 'rule': use_rule, 'start': start, 'events': []}
     t0 = time.monotonic()
-    status, clients, stops = {}, {}, {}
+    status, clients, stops, nav_active = {}, {}, {}, {}
     # 1대 월드(상황 6)는 대기 구역이 원래 자리 그대로
     homes = {r: HOMES[r] if len(start) > 1 else room.STANDBY_POSE for r in start}
     for r in homes:
@@ -118,6 +136,8 @@ def run_scene(number, args):
         node.create_subscription(RobotStatus, f'{ns}/robot/status',
                                  lambda m, r=r: status.__setitem__(r, m), 10)
         clients[r] = ActionClient(node, NavigateToPose, f'{ns}/navigate_to_pose')
+        nav_active[r] = node.create_client(Trigger,
+                                           f'{ns}/lifecycle_manager_navigation/is_active')
         stops[r] = node.create_publisher(Bool, f'{ns}/safety/estop', 10)
     markers = node.create_publisher(MarkerArray, '/fleet/markers', 10)
 
@@ -137,6 +157,9 @@ def run_scene(number, args):
             spin(0.1)
         if p.returncode:
             raise RuntimeError(f'안전모 {what[0]} 실패 (scene{number}_launch.log 확인)')
+
+    def model(r):
+        return r if len(homes) > 1 else 'raspbot'       # Gazebo 모델 이름
 
     def battery():
         return {r: m.battery_percent for r, m in status.items()}
@@ -236,13 +259,20 @@ def run_scene(number, args):
         return res.result().status == GoalStatus.STATUS_SUCCEEDED if res.done() else None
 
     try:
-        while not all(c.server_is_ready() for c in clients.values()) or len(status) < len(homes) \
+        active, asked = set(), {}       # Nav2 가 다 켜지기 전의 목표는 거절되므로(12-28) 켜졌는지 물어봄
+        while active != set(homes) or not all(c.server_is_ready() for c in clients.values()) \
+                or len(status) < len(homes) \
                 or not all(m.pose_valid and m.battery_percent == m.battery_percent
                            for m in status.values()):
-            spin(0.5)
+            for r in set(homes) - active:
+                if r in asked and asked[r].done() and asked[r].result().success:
+                    active.add(r)
+                elif nav_active[r].service_is_ready():
+                    asked[r] = nav_active[r].call_async(Trigger.Request())
+            spin(1.0)
             if time.monotonic() - t0 > 150:
-                raise RuntimeError('150 초 안에 Nav2·상태가 준비되지 않음')
-        spin(8.0)                       # Nav2 가 막 뜬 직후 첫 목표는 거절될 수 있음 (A 기록 12-21)
+                raise RuntimeError('150 초 안에 준비되지 않음, 다시 실행하세요. '
+                                   f'Nav2 안 켜진 로봇: {sorted(set(homes) - active) or "없음"}')
         t0 = time.monotonic()
         say('준비됨. 뒤쪽 원래 자리에서 시작')
         if alerts is None:
@@ -268,13 +298,15 @@ def run_scene(number, args):
             idle = [r for r in homes if not plan[r] and r not in dead]
             if waiting:
                 distance = {r: math.dist(position(r), room.HELMET_POSE[:2]) for r in homes}
-                r = pick(level, idle, distance, len(shelf), use_rule)
+                free = [r for r in can_take(plan) if r not in dead]
+                r = pick(level, free, distance, len(shelf), use_rule)
                 if r:
                     who, held = waiting.pop(0), False
                     job[r] = who
                     plan[r] = [('선반', room.HELMET_POSE), ('미착용자', stop_pose(*people[who])),
                                ('집', homes[r])]
-                    idle.remove(r)
+                    goal[r] = None      # 집으로 가던 중이면 새 목표가 앞 목표를 대신함
+                    idle = [i for i in idle if i != r]
                     say(f'{r} 출동 → {who} (필요 {required(len(shelf)):.0f}%)' if use_rule
                         else f'{r} 출동 → {who} (배터리 안 봄)')
                 elif not held and use_rule:
@@ -323,12 +355,12 @@ def run_scene(number, args):
                     say(f'{r} {name} 도착')
                     if name == '선반':
                         if alerts is None:
-                            move_helmet('load')
+                            move_helmet('load', model(r))
                             say(f'{r} 안전모 실음')
                         shelf.remove(r)
                     if name == '미착용자':
                         if alerts is None:
-                            move_helmet('give', worker[job[r]])
+                            move_helmet('give', model(r), worker[job[r]])
                         done.append(job[r])
                         say(f'{r} 안전모 전달 ({job[r]})')
                 ready_at[r] = time.monotonic() + 2.0    # 적재·수령 확인 자리
@@ -361,10 +393,8 @@ def run_scene(number, args):
                 p.wait(max(0.1, end - time.monotonic()))
             except subprocess.TimeoutExpired:
                 pass
-            try:                        # 남은 노드가 다음 상황에 섞이지 않게 (이 launch 의 묶음만)
-                os.killpg(p.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            # 남은 노드가 다음 상황에 섞이지 않게. Gazebo 창은 묶음(pgid)을 따로 만들어 이 launch 의 세션으로 찾음
+            subprocess.run(['pkill', '-KILL', '-s', str(p.pid)])
         log.close()
     return result
 
@@ -372,7 +402,7 @@ def run_scene(number, args):
 def main():
     parser = argparse.ArgumentParser(description='배터리 상황 시연')
     parser.add_argument('scenes', nargs='*', type=int, default=[1, 2, 3, 4, 5])
-    parser.add_argument('--gui', action='store_true', help='화면 (1~5 RViz, 6 Gazebo)')
+    parser.add_argument('--gui', action='store_true', help='화면 (1~5 RViz, 6·9 Gazebo)')
     parser.add_argument('--record', action='store_true',
                         help='상황 6 을 장면 카메라로 녹화 (부탁받았을 때만)')
     parser.add_argument('--limit', type=float, default=600.0, help='상황 하나의 시한 (초)')

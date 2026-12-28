@@ -58,10 +58,19 @@ def look(eye, target):
     return -math.atan2(dz, math.hypot(dx, dy)), math.atan2(dy, dx)
 
 
+def given_model():
+    """사람에게 씌워 줄 안전모 모델 글 (처음에는 방 밖)."""
+    from raspbot_bringup.sim_helmet import MESH
+    return f"""<model name="{GIVEN}"><static>true</static><pose>20 21 0 0 0 0</pose>
+      <link name="link"><visual name="v">
+        <geometry><mesh><uri>file://{MESH}</uri></mesh></geometry>
+        <material><ambient>1 0.75 0 1</ambient><diffuse>1 0.75 0 1</diffuse>
+          <specular>0.4 0.4 0.4 1</specular></material></visual></link></model>"""
+
+
 def make_world(dest):
     """움직이는 카메라와 씌워 줄 안전모를 넣은 월드 사본."""
     from camera_world import _resolve_uris
-    from raspbot_bringup.sim_helmet import MESH
     text, _ = _resolve_uris((CLASSROOM / 'classroom.sdf').read_text(), CLASSROOM)
     topic, w, h = VIEWS['main']
     eye, target = SHOTS['back']
@@ -75,29 +84,27 @@ def make_world(dest):
           <image><width>{w}</width><height>{h}</height><format>R8G8B8</format></image>
           <clip><near>0.05</near><far>20</far></clip></camera>
       </sensor></link></model>
-    <model name="{GIVEN}"><static>true</static><pose>20 21 0 0 0 0</pose>
-      <link name="link"><visual name="v">
-        <geometry><mesh><uri>file://{MESH}</uri></mesh></geometry>
-        <material><ambient>1 0.75 0 1</ambient><diffuse>1 0.75 0 1</diffuse>
-          <specular>0.4 0.4 0.4 1</specular></material></visual></link></model>
+    {given_model()}
   </world>"""
     head, tail = text.rsplit('</world>', 1)
     dest.write_text(head + extra + tail)
     return dest
 
 
-def helmet(action, worker=None):
-    """안전모를 받침판에 싣거나(load), 받침판에서 떼어 worker 의 머리에 씌운다(give)."""
+def helmet(action, robot, worker=None):
+    """안전모를 robot 받침판에 싣거나(load), 받침판에서 떼어 worker 의 머리에 씌운다(give)."""
     import make_classroom as room
     from raspbot_bringup import sim_helmet
     gz = sim_helmet.Gz()
     if action == 'load':
-        sim_helmet.load(gz)
+        sim_helmet.load(gz, robot)
         return
     w = next(w for w in room.WORKERS if w['name'] == worker)
     hx, hy, hz = room.PERSON_MODELS[w['model']]
     c, s = math.cos(w['yaw']), math.sin(w['yaw'])
-    sim_helmet.unload(gz)
+    if gz.pose(GIVEN) is None:          # 2대 월드에는 미리 넣어 두지 않음
+        gz.create(f'<sdf version="1.9">{given_model()}</sdf>', 20, 21, 0, 0)
+    sim_helmet.unload(gz, robot)
     gz.set_pose(GIVEN, w['x'] + c * hx - s * hy, w['y'] + s * hx + c * hy, hz,
                 w['yaw'] - math.pi / 2)
 

@@ -6,7 +6,8 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from battery_demo import next_to_charge, PEOPLE, pick, required, stop_pose  # noqa: E402,I100
+from battery_demo import (can_take, next_to_charge, PEOPLE, pick,  # noqa: E402,I100
+                          required, stop_pose)
 
 NEAR = {'r1': 1.8, 'r2': 1.1}
 
@@ -33,6 +34,12 @@ def test_lowest_charges_first():
     assert next_to_charge({'r1': 30, 'r2': 14}, ['r1', 'r2']) == 'r2'
     assert next_to_charge({'r1': 30, 'r2': 14}, ['r1']) == 'r1'
     assert next_to_charge({'r1': 80, 'r2': 80}, ['r1', 'r2']) is None
+
+
+def test_robot_heading_home_can_take_a_job():
+    home, charge, shelf = ('집', 0), ('충전', 0), ('선반', 0)
+    assert can_take({'r1': [], 'r2': [home]}) == ['r1', 'r2']
+    assert can_take({'r1': [charge, home], 'r2': [shelf, home]}) == []      # 충전·전달 중에는 안 받음
 
 
 def test_stop_pose_faces_person_from_the_aisle():
