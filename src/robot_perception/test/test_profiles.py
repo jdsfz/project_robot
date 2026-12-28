@@ -93,3 +93,9 @@ def test_all_launch_declares_shared_arguments():
     assert kinds == ['PushLaunchConfigurations', 'IncludeLaunchDescription',
                      'PopLaunchConfigurations', 'PushLaunchConfigurations',
                      'IncludeLaunchDescription', 'PopLaunchConfigurations']
+
+
+def test_pi_profile_only_overrides_known_keys():
+    base = _flatten(_params('perception.yaml', 'perception_node'))
+    pi = _flatten(_params('perception_pi.yaml', 'perception_node'))
+    assert set(pi) <= set(base)

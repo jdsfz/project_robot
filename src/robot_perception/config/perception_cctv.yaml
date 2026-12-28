@@ -38,12 +38,18 @@ cctv_perception_node:
     recognition:
       enabled: true                        # false면 인식 없이 입력 상태만 발행. true인데 rfdetr를 못 불러오면 노드 시작 실패
       person_detector:
+        backend: rfdetr
         model: RFDETRSmall
+        input_width: 0
+        input_height: 0
         weights: ''                        # 빈 값이면 COCO 사전학습 가중치
         threshold: 0.5
         person_class_id: 1                 # rfdetr는 COCO 원래 번호 (person = 1)
       ppe_detector:
+        backend: rfdetr
         model: RFDETRSmall
+        input_width: 0
+        input_height: 0
         weights: ~/ppe_runs/rfdetr_s_v1/checkpoint_best_ema.pth   # head·helmet (12-13 학습, git 밖)
         threshold: 0.5                     # 12-13 test: head P 0.942 R 0.950, helmet P 0.965 R 0.964
       association:

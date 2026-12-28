@@ -579,3 +579,80 @@ def test_publish_failure_is_ignored_only_during_shutdown(ros, monkeypatch):
     finally:
         monkeypatch.undo()
         node.destroy_node()
+
+
+class SlowPipeline(FakePipeline):
+    """추론이 발행 주기보다 오래 걸리는 인식기."""
+
+    def __init__(self, seconds, error=None):
+        super().__init__()
+        self.seconds, self.error = seconds, error
+
+    def process(self, rgb):
+        time.sleep(self.seconds)
+        if self.error:
+            raise self.error
+        return super().process(rgb)
+
+
+def _slow_run(pipeline, seconds, send_for):
+    """send_for초 동안 30 Hz로 보내며 seconds초 돌린 뒤 받은 메시지."""
+    node = PerceptionNode(pipeline=pipeline, parameter_overrides=[
+        Parameter('camera_id', value='test_cam'),
+        Parameter('image_topic', value=TOPIC + '_slow'),
+        Parameter('output_topic', value=OUT + '_slow'),
+        Parameter('publish_rate_hz', value=5.0),
+        Parameter('health.max_latency_sec', value=0.2),
+        Parameter('health.disconnect_after_sec', value=0.5),
+        Parameter('health.min_rate_hz', value=10.0),
+    ])
+    helper = rclpy.create_node('test_helper_slow')
+    pub = helper.create_publisher(Image, TOPIC + '_slow', 10)
+    got = []
+    helper.create_subscription(Obs, OUT + '_slow', got.append, 10)
+    ex = SingleThreadedExecutor()
+    ex.add_node(node)
+    ex.add_node(helper)
+    start = time.monotonic()
+    next_send = 0.0
+    try:
+        while time.monotonic() < start + seconds:
+            now = time.monotonic()
+            if now < start + send_for and now >= next_send:
+                msg = Image()
+                msg.header.stamp = node.get_clock().now().to_msg()
+                msg.header.frame_id = 'cam_optical'
+                msg.width, msg.height, msg.encoding = 8, 6, 'rgb8'
+                msg.step = 24
+                msg.data = bytes(24 * 6)
+                pub.publish(msg)
+                next_send = now + 1 / 30
+            ex.spin_once(timeout_sec=0.005)
+    finally:
+        ex.shutdown()
+        node.destroy_node()
+        helper.destroy_node()
+    return got
+
+
+def test_slow_inference_keeps_receiving(ros):
+    """0.3초 추론에도 수신이 막히지 않아 STALE 없이 추론 속도만큼 나온다."""
+    got = _slow_run(SlowPipeline(0.3), 3.5, 3.5)
+    ok = [m for m in got if m.source_status == Obs.SOURCE_CAMERA_OK]
+    first = got.index(ok[0])
+    assert all(m.source_status == Obs.SOURCE_CAMERA_OK for m in got[first:])
+    assert len(ok) >= 9        # 주기마다 건너뛰면(2.5 Hz) 8개 이하
+
+
+def test_result_is_dropped_after_disconnect(ros):
+    """추론 중에 영상이 끊기면 그 결과는 내지 않는다."""
+    pipeline = SlowPipeline(1.5)
+    got = _slow_run(pipeline, 3.0, 0.8)
+    assert pipeline.calls >= 1
+    assert got[-1].source_status == Obs.SOURCE_DISCONNECTED
+    assert all(m.observations == [] for m in got)
+
+
+def test_inference_error_reaches_node_thread(ros):
+    with pytest.raises(ValueError, match='broken'):
+        _slow_run(SlowPipeline(0.0, ValueError('broken')), 2.0, 2.0)
