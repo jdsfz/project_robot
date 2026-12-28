@@ -44,6 +44,8 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument('battery', default_value='100.0',
                               description='mock 일 때 시뮬 배터리 시작 % (배터리 판단 시험용)'),
+        DeclareLaunchArgument('battery_speed', default_value='1.0',
+                              description='mock 일 때 배터리가 닳고 차는 배속'),
         DeclareLaunchArgument('namespace', default_value='',
                               description='로봇 이름 (D-A2: 1대면 빈 값, 2대면 r1·r2)'),
         DeclareLaunchArgument(
@@ -71,7 +73,9 @@ def generate_launch_description():
             Node(package='raspbot_bringup', executable='battery_sim', output='screen',
                  parameters=[params_of('battery'),
                              {'initial_percent': ParameterValue(
-                                 LaunchConfiguration('battery'), value_type=float)}],
+                                 LaunchConfiguration('battery'), value_type=float),
+                              'speed': ParameterValue(
+                                 LaunchConfiguration('battery_speed'), value_type=float)}],
                  condition=IfCondition(LaunchConfiguration('mock'))),
             # 센서 위치·각도는 시뮬과 같은 값 (make_raspbot.py). 실측하면 그 파일을 고침
             static_tf('base_link', 'raspbot/base_link/ultrasonic', x=raspbot.US_X, z=raspbot.US_Z),

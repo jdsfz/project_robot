@@ -35,6 +35,7 @@ class BatterySim(Node):
             'idle_drain_per_min': 0.5, 'move_drain_per_min': 3.0, 'charge_per_min': 20.0,
             'dock_x': -2.0, 'dock_y': -3.455, 'dock_radius': 0.15}.items()}
         self.percent = d('initial_percent', 100.0).value
+        self.speed = d('speed', 1.0).value      # 배속. 배터리 상황 시연을 짧게 하려고 닳기·충전을 같이 빠르게
         self.moving = False
         self.tf = Buffer()
         self.tf_listener = TransformListener(self.tf, self)
@@ -57,7 +58,7 @@ class BatterySim(Node):
 
     def tick(self):
         now = time.monotonic()
-        dt_min, self.last = (now - self.last) / 60.0, now
+        dt_min, self.last = (now - self.last) / 60.0 * self.speed, now
         self.percent, charging = step(self.percent, dt_min, self.moving, self.at_dock(), self.p)
         m = BatteryState(percentage=self.percent / 100.0, present=True)
         m.header.stamp = self.get_clock().now().to_msg()

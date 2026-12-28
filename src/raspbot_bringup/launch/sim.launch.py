@@ -13,6 +13,7 @@ from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 
 PKG = Path(get_package_share_directory('raspbot_bringup'))
 # install/raspbot_bringup 의 두 단계 위 = 워크스페이스(저장소) 루트
@@ -71,12 +72,19 @@ def generate_launch_description():
     # 상태 보고(C·D 연동)와 시뮬 모의 배터리. /clock 을 받지 않게 시뮬 시간은 쓰지 않음
     status = Node(package='raspbot_bringup', executable='robot_status', output='screen')
     battery = Node(package='raspbot_bringup', executable='battery_sim', output='screen',
-                   parameters=[str(PKG / 'config' / 'battery.yaml')])
+                   parameters=[str(PKG / 'config' / 'battery.yaml'),
+                               {'initial_percent': ParameterValue(
+                                   LaunchConfiguration('battery'), value_type=float),
+                                'speed': ParameterValue(
+                                   LaunchConfiguration('battery_speed'), value_type=float)}])
 
     return LaunchDescription([
         DeclareLaunchArgument('world', default_value=str(WORLD)),
         DeclareLaunchArgument('gz_flags', default_value='-r',
                               description='gz sim 옵션. -r 바로 재생, 화면 없이는 "-r -s"'),
+        DeclareLaunchArgument('battery', default_value='100.0', description='시작 배터리 %'),
+        DeclareLaunchArgument('battery_speed', default_value='1.0',
+                              description='배터리가 닳고 차는 배속'),
         gz_sim,
         bridge,
         *sensor_tfs,

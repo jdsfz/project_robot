@@ -1,0 +1,70 @@
+"""배터리 상황 시연의 판단 규칙 시험 (ROS 없이)."""
+import math
+from pathlib import Path
+import sys
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).parent))
+from battery_demo import next_to_charge, PEOPLE, pick, required, stop_pose  # noqa: E402,I100
+
+NEAR = {'r1': 1.8, 'r2': 1.1}
+
+
+def test_required_adds_waiting():
+    assert required(0) == 37.0
+    assert required(1) > required(0)
+
+
+@pytest.mark.parametrize('level, idle, rule, want', [
+    ({'r1': 80, 'r2': 80}, ['r1', 'r2'], True, 'r2'),       # 가까운 로봇
+    ({'r1': 80, 'r2': 14}, ['r1', 'r2'], True, 'r1'),       # 가까워도 모자라면 다른 로봇
+    ({'r1': 80, 'r2': 14}, ['r1', 'r2'], False, 'r2'),      # 규칙이 없으면 그냥 감
+    ({'r1': 37, 'r2': 36.9}, ['r1', 'r2'], True, 'r1'),     # 경계값
+    ({'r1': 30, 'r2': 14}, ['r1', 'r2'], True, None),
+    ({'r1': 80, 'r2': 80}, [], True, None),
+    ({'r1': math.nan, 'r2': 14}, ['r1', 'r2'], True, None),  # 배터리를 모르면 안 보냄
+])
+def test_pick(level, idle, rule, want):
+    assert pick(level, idle, NEAR, 0, rule) == want
+
+
+def test_lowest_charges_first():
+    assert next_to_charge({'r1': 30, 'r2': 14}, ['r1', 'r2']) == 'r2'
+    assert next_to_charge({'r1': 30, 'r2': 14}, ['r1']) == 'r1'
+    assert next_to_charge({'r1': 80, 'r2': 80}, ['r1', 'r2']) is None
+
+
+def test_stop_pose_faces_person_from_the_aisle():
+    for x, y in PEOPLE.values():
+        sx, sy, yaw = stop_pose(x, y)
+        assert abs(sy - y) < 0.05 and 0.4 < abs(x - sx) < 1.0
+        assert math.cos(yaw) * (x - sx) > 0
+
+
+def test_video_captions():
+    from record import battery_at, caption
+    assert caption('CCTV 인식: 안전모 미착용 track1 (1.7, 0.86), 실제 w') == 'CCTV: 안전모 미착용자 발견'
+    assert caption('r1 출동 → track1 (필요 37%)') == '로봇 출동 → 미착용자 (필요 37%)'
+    assert caption('r1 안전모 전달 (track1)') == '로봇 안전모 전달'
+    assert caption('CCTV 확인: track1 안전모 착용') == 'CCTV: 안전모 착용 확인'
+    events = [{'wall': 10.0, 'battery': {'r1': 20.0}}, {'wall': 20.0, 'battery': {'r1': 80.0}}]
+    assert [battery_at(events, w) for w in (5.0, 15.0, 25.0)] == [20.0, 50.0, 80.0]
+
+
+def test_camera_follows_robot_without_flicker():
+    from record import shot_for
+    route = [((0.0, -3.2), 'back'), ((-1.9, -3.4), 'dock'), ((1.8, -3.25), 'shelf'),
+             ((1.4, -2.6), 'leave'), ((1.225, -1.0), 'aisle'), ((1.225, 0.96), 'person')]
+    now = 'back'
+    for (x, y), want in route:
+        now = shot_for(x, y, now)
+        assert now == want
+    assert shot_for(1.225, 0.70, 'aisle') == 'person'
+    assert shot_for(1.225, 0.60, 'person') == 'person'      # 경계에서 바로 되돌아가지 않음
+
+
+def test_simultaneous_events_are_all_shown():
+    from record import spread
+    assert spread([(5, 'a'), (80, 'CCTV'), (80, '보관'), (200, 'b')]) == {
+        5: 'a', 80: 'CCTV', 120: '보관', 200: 'b'}
