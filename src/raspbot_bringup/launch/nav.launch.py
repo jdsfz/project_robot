@@ -53,6 +53,8 @@ def generate_launch_description():
         DeclareLaunchArgument('mission_watchdog', default_value='false'),
         # 시뮬 전용: Gazebo 정답 위치로 map→odom 보정. 기본은 use_sim_time 과 같게 (실물에서는 꺼짐)
         DeclareLaunchArgument('sim_truth_loc', default_value=LaunchConfiguration('use_sim_time')),
+        DeclareLaunchArgument('sim_model', default_value='raspbot',
+                              description='보정에 쓸 Gazebo 모델 이름 (2대면 r1·r2)'),
 
         GroupAction([
             PushRosNamespace(LaunchConfiguration('namespace')),
@@ -61,7 +63,8 @@ def generate_launch_description():
             # 시뮬 odom(Gazebo MecanumDrive)은 미끄러짐으로 이동 거리를 ~15 % 크게 셈(12-21 실측) → 보정
             Node(package='raspbot_bringup', executable='sim_truth_localizer', output='screen',
                  parameters=[{k: ParameterValue(LaunchConfiguration(k), value_type=float)
-                              for k in ('start_x', 'start_y', 'start_yaw')}, sim],
+                              for k in ('start_x', 'start_y', 'start_yaw')},
+                             {'model': LaunchConfiguration('sim_model')}, sim],
                  condition=IfCondition(LaunchConfiguration('sim_truth_loc'))),
             # shortcut: 보정을 끄면 map→odom 을 시작 위치로 고정. 오차가 쌓임 → 실물은 위치 보정 방법 필요 (실습 09)
             Node(package='tf2_ros', executable='static_transform_publisher',

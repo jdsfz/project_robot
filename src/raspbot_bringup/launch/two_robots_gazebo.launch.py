@@ -1,0 +1,132 @@
+"""
+로봇 2대 Gazebo 시연: 교실 월드에 라즈봇 r1·r2 를 실제 모델로 넣음 (서로 부딪힘, 사용자 결정 12-28).
+
+실행: ros2 launch raspbot_bringup two_robots_gazebo.launch.py
+화면 없이: gz_flags:="-r -s" rviz:=false
+교실 월드 파일은 그대로 두고, 켤 때마다 두 대짜리 월드와 브리지 설정을 임시 폴더에 만든다.
+"""
+import math
+from pathlib import Path
+import sys
+import tempfile
+
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import ComposableNodeContainer, Node, PushRosNamespace, SetRemap
+from launch_ros.descriptions import ComposableNode
+
+PKG = Path(get_package_share_directory('raspbot_bringup'))
+REPO = Path(get_package_prefix('raspbot_bringup')).parents[1]
+CLASSROOM = REPO / 'simulation' / 'examples' / 'classroom'
+MODELS = REPO / 'simulation' / 'models'
+
+sys.path.insert(0, str(MODELS / 'raspbot'))
+sys.path.insert(0, str(CLASSROOM))
+import make_classroom as classroom  # noqa: E402
+import make_raspbot as raspbot  # noqa: E402
+from nav2_common.launch import RewrittenYaml  # noqa: E402
+from raspbot_bringup.fleet_world import fleet_bridge, fleet_world  # noqa: E402
+import yaml  # noqa: E402
+
+# 시작 위치 (map). r1 은 원래 위치(make_classroom.py ROBOT, 사용자 결정 12-28), r2 는 그 옆 0.7 m
+STARTS = {'r1': (0.0, -3.2, 1.5708), 'r2': (0.7, -3.2, 1.5708)}
+
+
+def include(path, args):
+    return IncludeLaunchDescription(PythonLaunchDescriptionSource(str(path)),
+                                    launch_arguments=args.items())
+
+
+def static_tf(parent, child, robot='', x=0.0, y=0.0, z=0.0, roll=0.0, pitch=0.0, yaw=0.0):
+    cr, sr = math.cos(roll / 2), math.sin(roll / 2)
+    cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+    cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
+    return ComposableNode(
+        package='tf2_ros', plugin='tf2_ros::StaticTransformBroadcasterNode',
+        name='tf_' + child.replace('/', '_'), namespace=robot,
+        remappings=[('/tf_static', 'tf_static')],
+        parameters=[{'frame_id': parent, 'child_frame_id': child, 'translation.x': float(x),
+                     'translation.y': float(y), 'translation.z': float(z),
+                     'rotation.x': sr * cp * cy - cr * sp * sy,
+                     'rotation.y': cr * sp * cy + sr * cp * sy,
+                     'rotation.z': cr * cp * sy - sr * sp * cy,
+                     'rotation.w': cr * cp * cy + sr * sp * sy}])
+
+
+def static_tfs():
+    """
+    센서·CCTV 고정 위치를 프로세스 하나로 모두 냄.
+
+    ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST 에서는 33번째부터 켜진 프로세스끼리 서로 못 찾음(12-28 실측).
+    하나씩 띄우면(8개) 2대 + RViz 만으로 33개라 대시보드·임무 노드가 로봇을 못 찾는다.
+    """
+    cctv = classroom.CCTV
+    tfs = [static_tf('map', 'cctv_link', x=cctv['x'], y=cctv['y'], z=cctv['z'],
+                     yaw=cctv['yaw'], pitch=cctv['pitch']),
+           static_tf('cctv_link', classroom.CCTV_FRAME, x=0.07,
+                     roll=-math.pi / 2, yaw=-math.pi / 2)]
+    for name in STARTS:
+        tfs += [static_tf('base_link', 'camera_link', name,
+                          x=raspbot.CAM_X, z=raspbot.CAM_Z, pitch=raspbot.CAM_PITCH),
+                static_tf('camera_link', raspbot.CAM_FRAME, name,
+                          roll=-math.pi / 2, yaw=-math.pi / 2),
+                static_tf('base_link', f'{name}/base_link/ultrasonic', name,
+                          x=raspbot.US_X, z=raspbot.US_Z)]
+    return ComposableNodeContainer(package='rclcpp_components', executable='component_container',
+                                   name='static_tfs', namespace='', output='screen',
+                                   composable_node_descriptions=tfs)
+
+
+def robot(name):
+    x, y, yaw = STARTS[name]
+
+    def node(exe, config=None, **extra):
+        # 설정 파일 키가 이름 붙은 노드(/r1/…)에도 맞게 씀 (real.launch.py 와 같음)
+        params = [RewrittenYaml(source_file=str(PKG / 'config' / f'{config}.yaml'),
+                                root_key=name, param_rewrites={}, convert_types=True)
+                  ] if config else []
+        return Node(package='raspbot_bringup', executable=exe, output='screen',
+                    parameters=params + ([extra] if extra else []))
+
+    return GroupAction([
+        GroupAction([
+            PushRosNamespace(name),
+            SetRemap('/tf', 'tf'), SetRemap('/tf_static', 'tf_static'),
+            node('safety_monitor', 'safety'),
+            node('robot_status'),
+            node('battery_sim', 'battery'),
+        ]),
+        include(PKG / 'launch' / 'nav.launch.py',
+                {'use_sim_time': 'true', 'namespace': name, 'sim_model': name,
+                 'start_x': str(x), 'start_y': str(y), 'start_yaw': str(yaw)}),
+    ])
+
+
+def generate_launch_description():
+    tmp = Path(tempfile.mkdtemp(prefix='two_robots_'))
+    world, bridge = tmp / 'classroom_fleet.sdf', tmp / 'bridge.yaml'
+    world.write_text(fleet_world((CLASSROOM / 'classroom.sdf').read_text(), STARTS, MODELS))
+    bridge.write_text(yaml.safe_dump(
+        fleet_bridge(yaml.safe_load((PKG / 'config' / 'bridge.yaml').read_text()), STARTS)))
+    return LaunchDescription([
+        DeclareLaunchArgument('gz_flags', default_value='-r',
+                              description='gz sim 옵션. 화면 없이는 "-r -s"'),
+        DeclareLaunchArgument('rviz', default_value='true'),
+        include(Path(get_package_share_directory('ros_gz_sim')) / 'launch' / 'gz_sim.launch.py',
+                {'gz_args': [LaunchConfiguration('gz_flags'), f' {world}'],
+                 'on_exit_shutdown': 'true'}),
+        Node(package='ros_gz_bridge', executable='parameter_bridge', output='screen',
+             parameters=[{'config_file': str(bridge), 'use_sim_time': True}]),
+        static_tfs(),
+        *(robot(name) for name in STARTS),
+        Node(package='raspbot_bringup', executable='fleet_view', output='screen',
+             parameters=[{'robots': list(STARTS)}]),
+        Node(package='rviz2', executable='rviz2', output='log',
+             arguments=['-d', str(PKG / 'rviz' / 'two_robots.rviz')],
+             remappings=[('/tf', '/r1/tf'), ('/tf_static', '/r1/tf_static')],
+             condition=IfCondition(LaunchConfiguration('rviz'))),
+    ])
