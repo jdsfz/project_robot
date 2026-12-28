@@ -53,6 +53,12 @@
     sim_redispatch_ns: 300000000000    # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 같은 대상 키 자동 재출동 제한 300 s
     sim_auto_cooldown_ns: 30000000000  # [C 임의, 다른 파트 미합의(OPEN-08), 측정 근거 없음] 모든 대상 자동 출동 대기 30 s
 
+    # 온보드 판단 (12-28, 실물 전용, [C 임의] 다른 파트 미합의, 실물 미확인). 설정 키가 없다: 값은
+    #   robot_mission/onboard_control.py 의 상수다 (CCTV 토픽 /cctv/image_raw/compressed, 새 프레임 2 s,
+    #   시작 확인 10 s, 회복 확인 10 s, API 대기 15 s, 대기점 반경 0.5 m). 모두 실측값이 아니다.
+    #   인터넷이나 CCTV 영상이 끊기면 모든 출동을 막고 자동 모드를 끄고 대기점으로 돌아간다.
+    #   CCTV 영상이 오지 않는 구성에서는 출동하지 않는다.
+
     # dock_point·dock_radius_m 은 넣지 않는다: 실물 충전 위치가 정해지지 않았다 (C-A6). Gazebo 값을 확인 없이 옮기지 말 것.
     #   미설정이면 A 상태가 들어오는 동안 dock_arrival 은 unset 이다 (A 상태가 없거나 오래되면 no_evidence).
     #   실물에서는 A 가 charging=true 를 보내도 dock_charging 은 unconfirmed 다.
@@ -61,6 +67,10 @@
     #   [C 제안](D 미합의, C-D1.6) 키 이름·기본값·전문 모두 D와 합의 전이다.
     #   주의: 인증·암호화가 없다. 기본은 로컬 전용(127.0.0.1). 다른 PC 의 D 화면에 열 때만
     #   시험망 주소로 바꾸고, 공용망에는 열지 않는다.
+    #   실물 제어 금지 (12-28, [C 임의] 다른 파트 미합의): d_tcp_host 를 loopback 밖으로 열어도 그 경로로는
+    #   cancel·auto_off 만 실행한다. 출동·승인·재개·자동 모드 켜기·수령·미수령 복귀·복구는 remote_blocked 로
+    #   거부한다 (상태 표시는 그대로 나간다). ROS 서비스도 ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST 가
+    #   아니면 같은 요청을 거부한다. 로봇 안에서만 닿는 경로(loopback d_tcp, LOCALHOST 범위 ROS)만 실행한다.
     d_tcp_enable: false                  # [C 제안](D 미합의, C-D1.6) 실물 망 구성(PC·Pi·D 화면 위치) 미정이라 꺼 둠
     d_tcp_host: 127.0.0.1               # [C 제안](D 미합의, C-D1.6) 로컬 전용 바인드
     d_tcp_port: 8765                    # [C 제안](D 미합의, C-D1.6) 임의로 고른 포트

@@ -357,15 +357,39 @@ def test_snapshot_has_no_new_field(make):
     assert 'abort' not in ' '.join(r.bridge.mission_state(r.now, r.mono))
 
 
+class NoOnboard:
+    """Stands in for the onboard judge and the decision feed: no thread, no network."""
+
+    closed = False
+
+    def update(self, context):
+        return {}
+
+    def submit(self, event):
+        return False
+
+    def close(self):
+        self.closed = True
+
+
 @pytest.mark.parametrize('env, limit', [('mock', True), ('gazebo', True), ('real', False)])
-def test_node_sets_the_flag_from_env(ros, env, limit):  # noqa: F811
-    make, _ = ros
+def test_node_sets_the_flag_from_env(ros, monkeypatch, env, limit):  # noqa: F811
+    make, mission_node = ros
+    made = []
+    # A real node would start the internet check and the feed sender: never in a test.
+    monkeypatch.setattr(mission_node, 'onboard_parts',
+                        lambda: made.append((NoOnboard(), NoOnboard())) or made[-1])
     params = [] if env == 'mock' else [p for p in GAZEBO if p[0] != 'env'] + [('env', env)]
     if env == 'real':
         params = [p for p in params if p[0] != 'use_sim_time']
     node = make(params)
-    assert node.env == env
-    assert node.bridge.controller.limit_abort_retry is limit
+    try:
+        assert node.env == env
+        assert node.bridge.controller.limit_abort_retry is limit
+        assert len(made) == (env == 'real') and (node.onboard is not None) == (env == 'real')
+    finally:
+        node.close_onboard()
+    assert all(part.closed for parts in made for part in parts)
 
 
 def test_clock_and_time_do_not_restore_the_retry(make):

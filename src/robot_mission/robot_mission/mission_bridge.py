@@ -68,6 +68,10 @@ DOCK_RECORD_NS = 1_000_000_000
 # mission ID: each call gets a fresh request ID and this placeholder operator.
 # C provisional, not agreed with D (C-D1).
 CONSOLE_OPERATOR = 'console_no_identity'
+# Onboard return (real only, see onboard_return). C provisional (C 임의, 다른 파트 미합의):
+# the name recorded as the operator, and how often a refused return is tried again.
+ONBOARD_OPERATOR = 'onboard'
+ONBOARD_RETRY_NS = 5_000_000_000
 # What close_on_site records as the operator's on-site evidence, by the SetBool value.
 # C provisional (C-D1).
 CLOSE_EVIDENCE = ('operator confirmed on site through /mission_demo/close_on_site '
@@ -183,7 +187,7 @@ class MissionBridge:
     def __init__(self, db_path, *, publish, log, command_ready, config=SimConfig(),
                  demo_approve_once=False, robot_inputs=None, on_close=None,
                  robot_moving=None, auto_allowed=None, dock=None, limit_abort_retry=False,
-                 env='mock', run_id=None, d_auto_blocked=None):
+                 env='mock', run_id=None, d_auto_blocked=None, onboard=None):
         """
         Take publish(command_dict) and log(level, text) callables.
 
@@ -203,6 +207,10 @@ class MissionBridge:
         d_auto_blocked(mono), if given, returns True while D has been gone too long for
         auto mode (user decision 12-22: 10 s, timed by the node); auto mode is then
         switched off, cannot be switched on, and opens no mission.
+        onboard(mono), if given (real only), returns (hold, block, lost) reasons, '' for
+        none: hold keeps auto mode from opening a mission, block refuses every dispatch,
+        lost (internet or CCTV) also ends an approach and sends the robot back to base
+        (onboard_return).
         """
         self.config = config
         self.publish, self.command_ready = publish, command_ready
@@ -213,6 +221,8 @@ class MissionBridge:
         self.robot_moving = robot_moving
         self.auto_allowed = auto_allowed or (lambda: True)
         self.d_auto_blocked = d_auto_blocked or (lambda mono: False)
+        self.onboard = onboard or (lambda mono: ('', '', ''))
+        self._onboard_tried = None   # (mono, number) of the newest onboard return request
         self.dock = dock or (lambda mono: (dock_evidence.NOTHING, {}))
         self._dock_last = dict(dock_evidence.NOTHING)   # newest recorded judgement
         self._dock_mono = None   # when it was recorded by this process
@@ -299,7 +309,9 @@ class MissionBridge:
                  and 0 <= mono - self.heartbeat_mono < c.heartbeat_freshness_ns)
         robot = self.robot_inputs(mono) if self.robot_inputs else {
             'battery': c.battery, 'sensors_ok': c.sensors_ok, 'robot_xy': None}
+        hold, block, lost = self.onboard(mono)
         return dispatch.Inputs(
+            onboard_hold=hold, onboard_block=block, onboard_return=lost,
             confirmed=self._select(now)[0] if now is not None and f is not None else None,
             source=(f.camera_id, f.session_id) if f is not None else None,
             source_ok=(f is not None and f.source_status == SOURCE_CAMERA_OK
@@ -807,7 +819,54 @@ class MissionBridge:
     def tick(self, now, mono):
         if now > 0:
             self._step(now, mono)
+            self.onboard_return(now, mono)
             self._record_dock(now, mono)
+
+    def onboard_return(self, now, mono):
+        """
+        Send a robot that waits away from base back on a lost internet or CCTV link.
+
+        Real only (onboard is unset elsewhere); decided here, without the server or a
+        model. It is the operator's return_unreceived with every check of that path (A
+        ready under the mission's session, fresh stop evidence, then the base claim), and
+        stricter before it: only from operator_wait away from base, never out of a
+        recovery lock or an emergency stop wait, only with A's emergency stop reported
+        off since before the last goal (a stop or a silence of A in between leaves the
+        robot to the operator), and only with a valid pose and no safety stop reason. A
+        mission halted for a lost link goes back even if the link returned meanwhile. A
+        return under way is never repeated (point base). Nothing is released by this
+        path. Rules and names are C provisional (C 임의, 다른 파트 미합의).
+        Return (success, message), or None when there was nothing to try.
+        """
+        try:
+            lost = self.onboard(mono)[2]
+            m = self.controller.current()
+            if (not m or m.phase != 'operator_wait' or m.recovering or m.point == 'base'
+                    or m.reason == 'estop'
+                    or not (lost or m.reason in dispatch.ONBOARD_LOST)):
+                return None
+            tried = self._onboard_tried
+            if tried and 0 <= mono - tried[0] < ONBOARD_RETRY_NS:
+                return None
+            estop, since = self.estop_state(mono)
+            inputs = self.inputs(mono, ros_now=now)
+            reasons = [] if estop == 'released' else ['estop_' + estop]
+            if estop == 'released' and since > (m.claim_ns or m.ended_ns or m.since_ns):
+                reasons.append('estop_seen')
+            if inputs.robot_xy is None or inputs.sensors_ok is not True:
+                reasons.append('robot_position' if inputs.robot_xy is None else 'sensors')
+            if reasons:
+                self._note(f'onboard return waiting reasons={",".join(reasons)}')
+                return False, 'refused: ' + ','.join(reasons)
+            number = tried[1] + 1 if tried else 1
+            self._onboard_tried = (mono, number)
+            self.log('warn', f'onboard return: {lost or m.reason}, mission_id={m.mid}')
+            return self.return_unreceived(
+                now, mono, request_id=f'onboard-{self.run_id}-{number}',
+                operator=ONBOARD_OPERATOR)
+        except sqlite3.Error as error:
+            self._warn_every(('onboard',), mono, f'storage_failure in onboard return: {error}')
+            return False, f'refused: storage_failure {error}'
 
     def on_status(self, text, now, mono):
         if now <= 0:
@@ -912,6 +971,13 @@ class MissionBridge:
         if len(confirmed) > 1:
             return None, 'ambiguous_target'
         return None, 'confirmed_state' if valid else 'no_valid_candidate'
+
+    def candidate_id(self, now):
+        """'camera/session/track' of the single dispatchable person now, or ''."""
+        if self.frame is None or now <= 0:
+            return ''
+        target = self._select(now)[0]
+        return '/'.join(str(part) for part in target) if target else ''
 
     def _approve(self, now, mono):
         """Return (True, mission_id) or (False, reason)."""

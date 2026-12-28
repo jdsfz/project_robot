@@ -25,6 +25,8 @@ C 임의, 다른 파트 미합의 — 통합 시연용으로 C가 정한 잠정 
     cctv_direct는 직접 구독하는 CCTV 토픽, 없으면 ''.
   - 라벨·박스는 C가 영상에 그리지 않는다. D 화면이 종류 2(B 관측 원문)로 표시한다.
   - D #75(5601a73)의 /map 지도 표시는 C 텔레메트리가 다루지 않는다 (D 직접 구독 그대로, 손대지 않음).
+  - D #137(1980b2e)의 로봇별 비상 정지도 손대지 않는다. 로봇이 r1 하나라 대상 없음(전체)과 'r1'이 같은
+    /safety/estop 하나로 나가고, 다른 대상은 D가 거부한다 (TELEMETRY.md 「비상 정지 경로」).
 
 전송 형식 (telemetry_wire.py, C 공용): 머리 struct '!4sBI' = magic b'CTM1', 종류(1~5), 길이
 (1..4194304), 그 뒤 rclpy 직렬화 CDR. 수신은 telemetry_wire.recv_packet(sock) → (kind, payload),
