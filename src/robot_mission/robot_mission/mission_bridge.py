@@ -95,6 +95,7 @@ class SimConfig:
     stop_timeout_ns: int = SIM_ONLY_STOP_TIMEOUT_NS
     redispatch_ns: int = SIM_ONLY_REDISPATCH_NS
     auto_cooldown_ns: int = SIM_ONLY_AUTO_COOLDOWN_NS
+    receipt_grace_ns: int = 0  # 0: off. Set in the mock and Gazebo files only.
     # Gazebo demo only, see MissionBridge._receipt_ok. None: frame_timeout_ns on both clocks.
     frame_receipt_timeout_ns: int | None = None
     # mock and Gazebo only, see locker_problem. While on, loaded above is ignored: only
@@ -227,7 +228,8 @@ class MissionBridge:
                 stop_timeout_ns=config.stop_timeout_ns,
                 frame_timeout_ns=config.frame_timeout_ns,
                 redispatch_ns=config.redispatch_ns,
-                cooldown_ns=config.auto_cooldown_ns),
+                cooldown_ns=config.auto_cooldown_ns,
+                receipt_grace_ns=config.receipt_grace_ns),
             limit_abort_retry=limit_abort_retry, env=env, run_id=run_id,
             config_version=config.config_version, locker_enabled=config.locker_enabled,
             load_timeout_ns=config.load_timeout_ns)

@@ -30,6 +30,7 @@
 #   sim_loaded: <적재 확인 수단이 정해진 뒤>
 #   sim_min_battery: <팀이 정한 출동 배터리 하한, 0~1>
 #   sim_frame_timeout_ns: <실물 B 관측 주기 측정 후>
+#   sim_receipt_grace_ns: <실물 B 놓침 지속 시간 측정 후. 없으면 0 = 놓치면 바로 운영자 대기>
 #   sim_response_timeout_ns: <실물 취소→결과 시간 실측 후 (C-A1 #4)>
 #   sim_stop_timeout_ns: <실물 결과→정지 시간 실측 후 (C-A1 #4)>
 #   stop_turn_radps: <실물 정지 판정 회전 문턱 (C-A1 #4)>

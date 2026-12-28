@@ -122,6 +122,8 @@ def test_one_resume_sends_one_new_return_goal_and_completes(make):
     row = r.bridge.controller.db.execute(
         "SELECT data FROM dispatch_log WHERE kind='resume_return'").fetchall()
     assert len(row) == 1 and json.loads(row[0][0])['previous_goal'] == old
+    # The wait is over: the state no longer shows its reason, the log keeps it.
+    assert r.state.reason == '' and json.loads(row[0][0])['waited_for']
     r.reply('accepted')
     r.reply('success')
     r.reply('stopped')

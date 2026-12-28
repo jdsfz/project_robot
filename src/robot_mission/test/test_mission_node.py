@@ -776,6 +776,55 @@ def test_no_move_goes_out_while_shutting_down(ros):
     assert 'm9/handover' not in node.link.goals
 
 
+def test_shutdown_sends_the_cancel_before_the_tcp_link_closes(ros, monkeypatch):
+    _, mission_node = ros
+    calls = []
+
+    class Node:
+        bridge = type('B', (), {'close': lambda self: None})()
+
+        def cancel_own_goals(self):
+            calls.append('cancel')
+            raise RuntimeError('cancel failed')      # must not keep the link open
+
+        def close_d_link(self):
+            calls.append('close')
+
+        def log_obs_diag(self, _):
+            pass
+
+        def destroy_node(self):
+            pass
+
+        def get_logger(self):
+            return type('L', (), {'error': lambda *a: None, 'info': lambda *a: None})()
+
+    class Executor:
+        context = type('C', (), {'ok': lambda self: False})()
+
+        def add_node(self, _):
+            pass
+
+        remove_node = add_node
+
+    monkeypatch.setattr(mission_node, 'MissionNode', Node)
+    monkeypatch.setattr(mission_node.rclpy, 'init', lambda **kw: None)
+    monkeypatch.setattr(mission_node.rclpy, 'try_shutdown', lambda: None)
+    monkeypatch.setattr(mission_node.rclpy, 'get_global_executor', Executor)
+    mission_node.main()
+    assert calls == ['cancel', 'close']
+
+
+def test_shutdown_cancel_refuses_tcp_requests_while_the_link_is_still_open(ros):
+    make, _ = ros
+    node = make([('d_tcp_enable', True), ('d_tcp_port', 0)])
+    try:
+        node.cancel_own_goals(wait_sec=0.0)
+        assert node.console.shutting_down and node.d_link_status()['alive'] is True
+    finally:
+        node.close_d_link()
+
+
 def test_cancel_all_requests_expire(ros):
     make, mission_node = ros
     node = make(GAZEBO + [('cancel_all_on_unknown_goal', True)])
@@ -1665,7 +1714,8 @@ def test_hold_is_the_target_an_approval_would_take(make):
     assert r.approve()[0] and holds(r.now, r.mono) == []
 
 
-@pytest.mark.parametrize('name', ['sim_redispatch_ns', 'sim_auto_cooldown_ns'])
+@pytest.mark.parametrize('name', ['sim_redispatch_ns', 'sim_auto_cooldown_ns',
+                                  'sim_receipt_grace_ns'])
 @pytest.mark.parametrize('value', [-1, True, 'x'])
 def test_bad_auto_limits_refuse_to_start(ros, name, value):
     make, mission_node = ros

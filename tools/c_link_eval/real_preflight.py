@@ -322,7 +322,7 @@ def check(params, lines=(), *, gazebo_paths=GAZEBO_YAMLS, known=None, verified=(
         if (isinstance(default, bool) and 'sim_' + name in params
                 and not isinstance(config[name], bool)):
             errors.append(f'sim_{name} must be true or false, got {config[name]!r}')
-    for name in ('redispatch_ns', 'auto_cooldown_ns'):
+    for name in ('redispatch_ns', 'auto_cooldown_ns', 'receipt_grace_ns'):
         v = config[name]
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0:
             errors.append(f'sim_{name} must be a number >= 0, got {v!r}')

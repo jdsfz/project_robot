@@ -41,6 +41,9 @@ class Settings:
     stop_timeout_ns: int | None = None      # 최종 결과 뒤의 정지 근거
     frame_timeout_ns: int | None = None     # 대상 카메라의 새 프레임 무수신
     receipt_timeout_ns: int | None = None   # 수령 대기. 미설정이면 계속 기다린다
+    # 수령 대기 중 대상이 TEMPORARILY_LOST일 때 기다리는 시간. 미설정·0이면 바로 운영자 대기.
+    # 놓침 유예는 B 동의(12-20)·사용자 승인(12-24). 1 s는 측정 근거 없는 값이다.
+    receipt_grace_ns: int | None = None
     follow: FollowConfig | None = None  # 미설정이면 추종 출동 불가
     hazard_zones: list | None = None        # None이면 추종 목표를 모두 거부한다
     drivable_areas: list | None = None      # None이면 주행 가능 검사를 A에 맡긴다
@@ -48,7 +51,7 @@ class Settings:
     def __post_init__(self):
         for value in (self.min_battery, self.redispatch_ns, self.cooldown_ns,
                       self.response_timeout_ns, self.stop_timeout_ns, self.frame_timeout_ns,
-                      self.receipt_timeout_ns):
+                      self.receipt_timeout_ns, self.receipt_grace_ns):
             if value is not None and (not _number(value) or value < 0):
                 raise ValueError('settings must be non-negative numbers or None')
 
