@@ -1,0 +1,59 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: 지도
+      Enabled: true
+      Topic:
+        Value: /map
+        Durability Policy: Transient Local
+      Color Scheme: map
+      Alpha: 0.9
+    - Class: rviz_default_plugins/Path
+      Name: r1 경로
+      Enabled: true
+      Topic:
+        Value: /r1/plan
+      Color: 26; 128; 255
+      Line Width: 0.04
+      Line Style: Billboards
+    - Class: rviz_default_plugins/Path
+      Name: r2 경로
+      Enabled: true
+      Topic:
+        Value: /r2/plan
+      Color: 255; 140; 26
+      Line Width: 0.04
+      Line Style: Billboards
+    - Class: rviz_default_plugins/MarkerArray
+      Name: 로봇 2대
+      Enabled: true
+      Topic:
+        Value: /fleet/markers
+  Global Options:
+    Fixed Frame: map
+    Background Color: 48; 48; 48
+    Frame Rate: 20
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /r1/goal_pose
+    - Class: rviz_default_plugins/SetGoal
+      Topic:
+        Value: /r2/goal_pose
+    - Class: rviz_default_plugins/Measure
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Name: Current View
+      Scale: 70
+      X: 0
+      Y: 0
+      Angle: 0
+Window Geometry:
+  Width: 1100
+  Height: 850

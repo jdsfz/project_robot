@@ -13,6 +13,7 @@
   <depend>std_msgs</depend>
   <depend>action_msgs</depend>
   <depend>tf2_ros</depend>
+  <depend>visualization_msgs</depend>
   <depend>project_robot_interfaces</depend>
   <exec_depend>python3-numpy</exec_depend>
   <exec_depend>ros_gz_sim</exec_depend>
@@ -20,6 +21,7 @@
   <exec_depend>nav2_bringup</exec_depend>
   <exec_depend>nav2_msgs</exec_depend>
   <exec_depend>teleop_twist_keyboard</exec_depend>
+  <exec_depend>rviz2</exec_depend>
   <exec_depend>usb_cam</exec_depend>
 
   <test_depend>ament_copyright</test_depend>

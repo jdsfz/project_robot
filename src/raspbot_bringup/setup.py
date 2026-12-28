@@ -35,6 +35,7 @@ setup(
             'sim_truth_localizer = raspbot_bringup.sim_truth_localizer:main',
             'sim_helmet = raspbot_bringup.sim_helmet:main',
             'stop_test = raspbot_bringup.stop_test:main',
+            'fleet_view = raspbot_bringup.fleet_view:main',
         ],
     },
 )
