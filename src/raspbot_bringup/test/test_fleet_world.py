@@ -3,6 +3,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 from raspbot_bringup.fleet_world import fleet_bridge, fleet_world
+from raspbot_bringup.sim_helmet import names
 import yaml
 
 REPO = Path(__file__).resolve().parents[3]
@@ -21,6 +22,10 @@ def test_world_and_bridge_use_separate_topics():
         gz_topics[name] = {e.text for e in models[name].iter()
                            if e.tag == 'topic' or e.tag.endswith('_topic')}
         assert all(t.startswith(f'/{name}/') for t in gz_topics[name])
+        # 실은 안전모가 다른 로봇에 붙지 않게 이름·토픽이 로봇마다 다르고 sim_helmet 과 같아야 함
+        joint = models[name].find('.//child_model/..')
+        assert names(name) == tuple(
+            joint.find(t).text for t in ('child_model', 'attach_topic', 'detach_topic'))
         # 대기 구역은 로봇마다 하나, 시작 위치와 같은 자리
         area = models[f'standby_area_{name}'].find('pose').text.split()
         assert area[:2] == models[name].find('pose').text.split()[:2]

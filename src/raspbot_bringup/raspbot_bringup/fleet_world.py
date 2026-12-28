@@ -41,6 +41,8 @@ def fleet_world(sdf, starts, models_dir):
         for link in model.findall('link'):
             for sensor in link.findall("sensor[@name='lidar']"):
                 link.remove(sensor)
+        for e in model.iter('child_model'):     # 실은 안전모도 로봇마다 따로 (sim_helmet 과 같은 이름)
+            e.text = f'{e.text.strip()}_{name}'
         for e in model.iter():
             if e.tag == 'topic' or e.tag.endswith('_topic'):
                 e.text = f'/{name}' + e.text.strip().removeprefix(f'/{MODEL}')

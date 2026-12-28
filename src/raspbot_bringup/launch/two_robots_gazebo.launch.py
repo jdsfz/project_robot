@@ -2,7 +2,7 @@
 로봇 2대 Gazebo 시연: 교실 월드에 라즈봇 r1·r2 를 실제 모델로 넣음 (서로 부딪힘, 사용자 결정 12-28).
 
 실행: ros2 launch raspbot_bringup two_robots_gazebo.launch.py
-화면 없이: gz_flags:="-r -s" rviz:=false
+화면 없이: gui:=false rviz:=false
 교실 월드 파일은 그대로 두고, 켤 때마다 두 대짜리 월드와 브리지 설정을 임시 폴더에 만든다.
 """
 import math
@@ -12,13 +12,14 @@ import tempfile
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
-                            SetEnvironmentVariable)
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction,
+                            IncludeLaunchDescription, SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import ComposableNodeContainer, Node, PushRosNamespace, SetRemap
 from launch_ros.descriptions import ComposableNode
+from launch_ros.parameter_descriptions import ParameterValue
 
 PKG = Path(get_package_share_directory('raspbot_bringup'))
 REPO = Path(get_package_prefix('raspbot_bringup')).parents[1]
@@ -99,7 +100,10 @@ def robot(name):
             SetRemap('/tf', 'tf'), SetRemap('/tf_static', 'tf_static'),
             node('safety_monitor', 'safety'),
             node('robot_status'),
-            node('battery_sim', 'battery'),
+            node('battery_sim', 'battery', **{
+                key: ParameterValue(LaunchConfiguration(arg), value_type=float)
+                for key, arg in (('initial_percent', f'{name}_battery'),
+                                 ('speed', 'battery_speed'))}),
         ]),
         include(PKG / 'launch' / 'nav.launch.py',
                 {'use_sim_time': 'true', 'namespace': name, 'sim_model': name,
@@ -114,14 +118,22 @@ def generate_launch_description():
     bridge.write_text(yaml.safe_dump(
         fleet_bridge(yaml.safe_load((PKG / 'config' / 'bridge.yaml').read_text()), STARTS)))
     return LaunchDescription([
-        # 공유 메모리 통신이 꼬이면 쉬는 노드가 CPU 를 50 % 씩 쓰고 r2 가 위치를 못 받음(12-28) → UDP
-        SetEnvironmentVariable('FASTDDS_BUILTIN_TRANSPORTS', 'UDPv4'),
-        DeclareLaunchArgument('gz_flags', default_value='-r',
-                              description='gz sim 옵션. 화면 없이는 "-r -s"'),
+        # 공유 메모리 통신이 꼬이면 쉬는 노드가 CPU 를 50 % 씩 쓰고 r2 가 위치를 못 받음(12-28) → UDP.
+        # 수신 버퍼도 키움: 기본 크기로는 노드끼리 찾는 메시지가 버려져 한 로봇이 안 움직임(12-28)
+        SetEnvironmentVariable('FASTRTPS_DEFAULT_PROFILES_FILE',
+                               str(PKG / 'config' / 'fastdds_udp.xml')),
+        DeclareLaunchArgument('gui', default_value='true', description='Gazebo 창을 띄울지'),
         DeclareLaunchArgument('rviz', default_value='true'),
+        DeclareLaunchArgument('r1_battery', default_value='100.0', description='r1 시작 배터리 %'),
+        DeclareLaunchArgument('r2_battery', default_value='100.0', description='r2 시작 배터리 %'),
+        DeclareLaunchArgument('battery_speed', default_value='1.0',
+                              description='배터리가 닳고 차는 배속'),
         include(Path(get_package_share_directory('ros_gz_sim')) / 'launch' / 'gz_sim.launch.py',
-                {'gz_args': [LaunchConfiguration('gz_flags'), f' {world}'],
-                 'on_exit_shutdown': 'true'}),
+                {'gz_args': f'-r -s --headless-rendering {world}', 'on_exit_shutdown': 'true'}),
+        # 창은 따로 띄움: WSL 화면 프로그램(weston)이 죽어도(12-28) 시뮬은 계속되고 창만 다시 뜸.
+        # 창을 닫아도 다시 뜨므로 끝낼 때는 Ctrl+C
+        ExecuteProcess(cmd=['gz', 'sim', '-g'], respawn=True, respawn_delay=3.0, output='log',
+                       condition=IfCondition(LaunchConfiguration('gui'))),
         Node(package='ros_gz_bridge', executable='parameter_bridge', output='screen',
              parameters=[{'config_file': str(bridge), 'use_sim_time': True}]),
         static_tfs(),

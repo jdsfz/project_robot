@@ -26,15 +26,24 @@ sys.path.insert(0, str(REPO / 'simulation' / 'models' / 'raspbot'))
 import make_raspbot as rb  # noqa: E402
 
 WORLD = 'classroom'
+ROBOT = 'raspbot'                # 1대 월드의 로봇 모델 이름
 SCALE = 0.3
 LIFT = 0.014 * SCALE + 0.001     # 메시 바닥이 원점보다 1.4 cm 아래라 그만큼 올림
 PARK = (20.0, 20.0, 0.0)         # 내린 안전모를 치워 두는 곳 (방 밖)
 MESH = REPO / 'simulation' / 'models' / 'hardhat' / 'hardhat.obj'
 
 
-def helmet_sdf():
+def names(robot):
+    """로봇의 (안전모 모델, 붙이기 토픽, 떼기 토픽). 2대 월드(fleet_world.py)에서는 로봇마다 다름."""
+    if robot == ROBOT:
+        return rb.HELMET_MODEL, rb.HELMET_ATTACH, rb.HELMET_DETACH
+    return (f'{rb.HELMET_MODEL}_{robot}', rb.HELMET_ATTACH.replace(ROBOT, robot),
+            rb.HELMET_DETACH.replace(ROBOT, robot))
+
+
+def helmet_sdf(model):
     # 중력·충돌 없음: 로봇 주행에 영향을 주지 않고, 떼어 놓아도 그 자리에 떠 있음
-    return f"""<sdf version="1.9"><model name="{rb.HELMET_MODEL}"><link name="link">
+    return f"""<sdf version="1.9"><model name="{model}"><link name="link">
   <gravity>false</gravity>
   <inertial><mass>0.01</mass><inertia><ixx>1e-6</ixx><iyy>1e-6</iyy><izz>1e-6</izz></inertia></inertial>
   <visual name="v"><geometry><mesh><uri>file://{MESH}</uri>
@@ -104,32 +113,34 @@ def pose_text(x, y, z, yaw):
             f'orientation: {{z: {math.sin(yaw / 2)}, w: {math.cos(yaw / 2)}}}')
 
 
-def load(gz):
-    robot = gz.pose('raspbot')
-    if robot is None:
-        raise RuntimeError('raspbot 모델이 없음')
-    x, y, z, yaw = tray_pose(robot)
-    if gz.pose(rb.HELMET_MODEL) is None:
-        gz.create(helmet_sdf(), x, y, z, yaw)   # 처음: 만들면 플러그인이 스스로 붙임
+def load(gz, robot=ROBOT):
+    model, attach, _ = names(robot)
+    pose = gz.pose(robot)
+    if pose is None:
+        raise RuntimeError(f'{robot} 모델이 없음')
+    x, y, z, yaw = tray_pose(pose)
+    if gz.pose(model) is None:
+        gz.create(helmet_sdf(model), x, y, z, yaw)   # 처음: 만들면 플러그인이 스스로 붙임
         time.sleep(0.5)
     else:
-        gz.set_pose(rb.HELMET_MODEL, x, y, z, yaw)
+        gz.set_pose(model, x, y, z, yaw)
         time.sleep(0.3)
     for _ in range(3):          # 한 번은 놓칠 수 있음. 이미 붙어 있으면 플러그인이 무시함
-        gz.send(rb.HELMET_ATTACH)
+        gz.send(attach)
         time.sleep(0.3)
 
 
-def unload(gz):
-    if gz.pose(rb.HELMET_MODEL) is None:
+def unload(gz, robot=ROBOT):
+    model, _, detach = names(robot)
+    if gz.pose(model) is None:
         raise RuntimeError('실린 안전모가 없음')
     # gz topic -p 는 한 번만 내서 플러그인이 놓칠 수 있음 (12-21: 1회 보냄 → 안 떨어짐) → 떨어질 때까지 다시
     for _ in range(5):
-        gz.send(rb.HELMET_DETACH)
+        gz.send(detach)
         time.sleep(0.5)
-        gz.set_pose(rb.HELMET_MODEL, *PARK, 0.0)   # 붙어 있으면 옮겨지지 않음
+        gz.set_pose(model, *PARK, 0.0)   # 붙어 있으면 옮겨지지 않음
         time.sleep(0.5)
-        h = gz.pose(rb.HELMET_MODEL)
+        h = gz.pose(model)
         if math.dist(h[:2], PARK[:2]) < 0.5:
             return
     raise RuntimeError('안전모가 떨어지지 않음')
