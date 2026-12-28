@@ -110,8 +110,10 @@ def info_line():
 def test_map_line_shows_cctv_not_worn_separately_and_only_when_enabled():
     """CCTV 쪽 미착용 수는 켜져 있을 때만, 탑재 쪽 수와 더하지 않고 따로 보인다 (R3)."""
     line = info_line()
-    assert '▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}${obsLostMark(ob)}' in line
-    assert '· 미착용(확정) ${obsCountHtml(cc, notWornCount(cc))}${obsLostMark(cc)}' in line
+    assert ('▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}'
+            '${notWornExcludedHtml(ob)}${obsLostMark(ob)}') in line
+    assert ('· 미착용(확정) ${obsCountHtml(cc, notWornCount(cc))}'
+            '${notWornExcludedHtml(cc)}${obsLostMark(cc)}') in line
     assert '◆ CCTV 인식 대상 ${obsCountHtml(cc, ccObs.length)}' in line
     cctv_part = line[line.index('(ccOn ?'):]
     assert '◆ CCTV' in cctv_part and cctv_part.rstrip().endswith(": '');")   # 꺼져 있으면 표시 없음
