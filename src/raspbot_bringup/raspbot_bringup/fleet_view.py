@@ -5,7 +5,7 @@
 출력  /fleet/markers (visualization_msgs/MarkerArray, map 좌표)
 
 로봇마다 TF 가 따로(/r1/tf)이고 프레임 이름이 같아 RViz 하나로는 둘 다 못 그림 → 상태의 위치로 그린다.
-모의 로봇은 서로를 못 보고 통과하므로 두 로봇의 거리와 겹침(OVERLAP)을 화면에 같이 적는다.
+두 로봇의 거리를 같이 적고, 닿을 수 있는 거리면 CLOSE 로 알린다 (모의 로봇은 서로 통과함).
 """
 import itertools
 import math
@@ -90,14 +90,14 @@ class FleetView(Node):
         self.min_distance = min(self.min_distance, d)
         touching = d < TOUCH
         if touching and not self.touching:
-            self.get_logger().warning(f'두 로봇이 겹침: 중심 거리 {d:.2f} m (실제라면 충돌)')
+            self.get_logger().warning(f'두 로봇이 닿을 수 있는 거리: 중심 {d:.2f} m')
         self.touching = touching
         text = self.marker('fleet/distance', Marker.TEXT_VIEW_FACING,
                            (1.0, 0.1, 0.1) if touching else (0.1, 0.8, 0.1))
         text.pose.position.y, text.pose.position.z = 4.3, 0.3   # 앞벽 바깥
         text.scale.z = 0.25
         text.text = (f'distance {d:.2f} m (min {self.min_distance:.2f})'
-                     + (' OVERLAP' if touching else ''))
+                     + (' CLOSE' if touching else ''))
         return [text]
 
 
