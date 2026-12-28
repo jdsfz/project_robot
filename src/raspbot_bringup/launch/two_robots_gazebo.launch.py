@@ -12,7 +12,8 @@ import tempfile
 
 from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, GroupAction, IncludeLaunchDescription
+from launch.actions import (DeclareLaunchArgument, GroupAction, IncludeLaunchDescription,
+                            SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
@@ -113,6 +114,8 @@ def generate_launch_description():
     bridge.write_text(yaml.safe_dump(
         fleet_bridge(yaml.safe_load((PKG / 'config' / 'bridge.yaml').read_text()), STARTS)))
     return LaunchDescription([
+        # 공유 메모리 통신이 꼬이면 쉬는 노드가 CPU 를 50 % 씩 쓰고 r2 가 위치를 못 받음(12-28) → UDP
+        SetEnvironmentVariable('FASTDDS_BUILTIN_TRANSPORTS', 'UDPv4'),
         DeclareLaunchArgument('gz_flags', default_value='-r',
                               description='gz sim 옵션. 화면 없이는 "-r -s"'),
         DeclareLaunchArgument('rviz', default_value='true'),
