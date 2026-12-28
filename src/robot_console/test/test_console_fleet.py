@@ -10,7 +10,8 @@ import pytest
 
 from robot_console.console_state import (
     ATT_HOLD, ATT_INPUT_STALE, ATT_UNCONFIRMED, ATT_WAITING_A, build_attention, build_state,
-    check_request_target, InputMonitor, LINK_OK, LINK_STALE, odom_value, parse_robots,
+    check_request_target, check_string_list, InputMonitor, LINK_OK, LINK_STALE, odom_value,
+    parse_robots,
     RequestTracker, ROBOT_INPUTS, SHARED_INPUTS, STAGE_NO_C_REPLY)
 from robot_console.mission_link import MockMissionLink
 
@@ -57,6 +58,29 @@ def test_bad_robot_list_is_rejected(ids, names, prefixes):
     """잘못된 로봇 목록은 시작할 때 ValueError로 드러난다."""
     with pytest.raises(ValueError):
         parse_robots(ids, names, prefixes)
+
+
+def test_string_list_is_returned_as_list():
+    """문자열 목록(튜플 포함)은 그대로 목록으로 돌려준다. 빈 문자열 하나짜리 목록도 그대로다."""
+    assert check_string_list('robots', ('r1', 'r2')) == ['r1', 'r2']
+    assert check_string_list('robot_prefixes', ['']) == ['']
+
+
+# 기대 문구 출처: _workspace/30_instruction_multi_robot_polish.md R1 (어느 인자가 틀렸는지 + 형식 예)
+@pytest.mark.parametrize('name, value, example', [
+    ('robots', 'r1', 'robots:=[r1,r2]'),
+    ('robot_names', 'R1', 'robot_names:=[R1,R2]'),
+    ('robot_prefixes', '/r1', 'robot_prefixes:=[/r1,/r2]'),
+    ('robot_names', [1, 2], 'robot_names:=[R1,R2]'),
+    ('robots', ['r1', 2], 'robots:=[r1,r2]'),
+    ('robots', 7, 'robots:=[r1,r2]'),
+])
+def test_non_string_list_is_rejected_with_name_and_example(name, value, example):
+    """목록이 아니거나 문자열이 아닌 항목이 있으면 고쳐서 받지 않고, 인자 이름·받은 값·형식 예를 사유에 담는다."""
+    with pytest.raises(ValueError) as info:
+        check_string_list(name, value)
+    text = str(info.value)
+    assert text.startswith(f'{name}={value!r}') and example in text
 
 
 # --- F2 로봇 × 입력 ---

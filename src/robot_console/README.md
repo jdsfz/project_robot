@@ -45,8 +45,9 @@ launch 인자는 다음과 같습니다.
 | `scenario` | `demo` | 가짜 관측 시나리오 (`demo`, `static`) |
 | `mock_mode` | `normal` | 모의 C 응답 방식 (아래 표) |
 | `use_sim_time` | `false` | Gazebo와 함께 쓸 때 `true` |
-| `camera_transport` | `raw` | 탑재 카메라 수신 방식. `raw`(`/camera/image_raw`) 또는 `compressed`(`/camera/image_raw/compressed`, 실물 Pi). 다른 값이면 노드가 시작하지 않음 (작업 27) |
-| `mission_link` | `mock` | 임무 연결. `mock`(모의) 또는 `tcp`(임무 서버, 주소는 `console.yaml`의 `mission_tcp_host`·`mission_tcp_port`) (작업 27) |
+| `camera_transport` | 안 주면 `console.yaml` 값(`raw`) | 탑재 카메라 수신 방식. `raw`(`/camera/image_raw`) 또는 `compressed`(`/camera/image_raw/compressed`, 실물 Pi). 다른 값이면 노드가 시작하지 않음 (작업 27) |
+| `mission_link` | 안 주면 `console.yaml` 값(`mock`) | 임무 연결. `mock`(모의) 또는 `tcp`(임무 서버, 주소는 `console.yaml`의 `mission_tcp_host`·`mission_tcp_port`) (작업 27) |
+`camera_transport`·`mission_link`와 아래 로봇 목록 세 인자는 **준 경우에만** 노드에 넘깁니다(작업 30). 안 주면 `config/console.yaml`의 같은 이름 값이 쓰이므로, yaml만 고쳐도 launch 실행에 반영됩니다. 괄호 안은 저장소 `console.yaml`의 지금 값입니다. 나머지 인자(`fake_observations`·`scenario`·`mock_mode`·`use_sim_time`)는 전과 같이 표의 기본값이 항상 넘어갑니다.
 
 | `mock_mode` | 동작 | 확인할 화면 |
 |---|---|---|
@@ -65,13 +66,18 @@ Gazebo 영상과 위치까지 보려면 다른 터미널에서 `raspbot_bringup`
 
 | 인자 | 기본값 | 설명 |
 |---|---|---|
-| `robots` | `[r1]` | 로봇 ID 목록 |
-| `robot_names` | `[R1]` | 화면에 보일 이름 목록 |
-| `robot_prefixes` | `['']` | 로봇별 토픽 접두어 목록. 빈 값이면 접두어 없는 토픽(`/odom` 등) |
+| `robots` | 안 주면 `console.yaml` 값(`[r1]`) | 로봇 ID 목록 |
+| `robot_names` | 안 주면 `console.yaml` 값(`[R1]`) | 화면에 보일 이름 목록 |
+| `robot_prefixes` | 안 주면 `console.yaml` 값(`['']`) | 로봇별 토픽 접두어 목록. 빈 값이면 접두어 없는 토픽(`/odom` 등) |
 
-ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 길이가 다르거나 이 규칙을 어기면 launch가 고쳐 주지 않고 노드가 사유를 로그에 남기고 시작하지 않습니다. 로봇 namespace 규칙은 팀 합의 전 잠정값입니다.
+ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 길이가 다르거나 이 규칙을 어기면 launch가 고쳐 주지 않고 노드가 사유를 로그에 남기고 시작하지 않습니다(이때 노드 프로세스는 1로 끝나지만 `ros2 launch` 자체는 0으로 끝납니다).
 
-`ros2 launch`로 띄우면 이 세 인자의 값(안 주면 위 기본값)이 `config/console.yaml`의 같은 이름 값보다 뒤에 적용됩니다. 그래서 `console.yaml`의 로봇 목록만 고쳐서는 launch 실행에 반영되지 않습니다. 인자로 주거나, `ros2 run`에 `--params-file`로 직접 띄울 때만 yaml 값이 쓰입니다.
+값은 한 대여도 대괄호로 묶은 문자열 목록으로 씁니다. `robots:=r1`처럼 목록이 아니거나 `robot_names:=[1,2]`처럼 문자열 목록이 아니면 고쳐서 받지 않고, 어느 인자가 틀렸는지와 형식 예를 담은 사유로 끝납니다(작업 30). launch 실행은 노드를 띄우기 전에 launch가 이 사유를 내고 1로 끝나고, `ros2 run … -p robots:=r1`처럼 노드를 직접 띄우면 노드가 같은 사유를 로그에 남기고 1로 끝납니다.
+
+    robots='r1': 대괄호로 묶은 문자열 목록이어야 합니다 (예: robots:=[r1,r2], 한 대여도 대괄호를 씁니다)
+ 로봇 namespace 규칙은 팀 합의 전 잠정값입니다.
+
+`ros2 launch`에 이 세 인자를 주면 그 값이 `config/console.yaml`의 같은 이름 값보다 뒤에 적용됩니다. 안 주면 넘기지 않으므로 `console.yaml`의 로봇 목록이 그대로 쓰입니다(작업 30. 그 전에는 안 줘도 1대 기본값이 넘어가 yaml 값이 가려졌습니다). 세 목록은 길이가 같아야 하므로, 일부만 주면 나머지는 yaml 값과 맞아야 합니다.
 
 ### 로봇 2대 실행 (작업 29)
 
@@ -83,6 +89,7 @@ ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴�
 - 로봇마다 `{접두어}/camera/image_raw`·`{접두어}/odom`·`{접두어}/robot/status`·`{접두어}/safety/stop_reason`을 구독합니다. 인식 결과(`/perception/observations`)·지도(`/map`)는 접두어 없는 공통 입력 하나입니다.
 - **`fake_observations:=false`를 붙입니다.** 가짜 관측 노드는 접두어 없는 `/perception/observations` 하나에만 내고 로봇 수와 관계없이 같은 가짜 대상을 냅니다. 로봇 2대 실행에서 빼지 않으면(기본 `true`) 공통 「인식 결과」에 가짜 대상이 그대로 보입니다(12-28 확인).
 - **비상 정지 버튼은 설정된 모든 로봇의 `{접두어}/safety/estop`에 같은 값을 냅니다(로봇을 골라 정지하지 않음).** 위 예에서는 `/r1/safety/estop`과 `/r2/safety/estop` 둘 다입니다. 로봇별 정지·해제는 없습니다(사용자 결정 12-28).
+- 같은 자리(둘 다 odom 원점 등)에 있는 로봇은 지도 표식이 겹칩니다. 표식 위치는 받은 값 그대로 두고, 크게 본 지도에서는 이름표를 위로 쌓아 둘 다 보이게 하며 작은 지도 창에는 아래쪽에 「같은 자리 R1 R2」를 적습니다(작업 30). 떨어져 있으면 전과 같이 각자 표식에 이름표가 붙습니다.
 - 노드를 직접 띄울 때는 `ros2 run robot_console console_node --ros-args --params-file install/robot_console/share/robot_console/config/console.yaml -p "robots:=[r1,r2]" -p "robot_names:=[R1,R2]" -p "robot_prefixes:=[/r1,/r2]"`처럼 같은 값을 파라미터로 줍니다.
 
 설정값(포트, 단절 기한, 응답 기한)은 `config/console.yaml`에 있습니다. 기한 값은 모두 팀 합의 전 잠정값입니다.
@@ -99,9 +106,9 @@ PC(관제)와 Pi(로봇)의 `ROS_DOMAIN_ID`가 같아야 합니다. PC 모의 �
     source /opt/ros/jazzy/setup.bash && source install/setup.bash
     ros2 launch robot_console console.launch.py fake_observations:=false camera_transport:=compressed
 
-- `camera_transport:=compressed`: 실물 카메라는 압축 영상(`/camera/image_raw/compressed`)만 Wi-Fi로 받을 수 있습니다. 인자를 빼면 비압축 토픽을 구독해 카메라가 「수신 전」으로 남습니다.
+- `camera_transport:=compressed`: 실물 카메라는 압축 영상(`/camera/image_raw/compressed`)만 Wi-Fi로 받을 수 있습니다. 인자를 빼면 `console.yaml`의 값(저장소 기본 `raw`)대로 비압축 토픽을 구독해 카메라가 「수신 전」으로 남습니다. 실물 전용 PC라면 `console.yaml`의 `camera_transport`를 `compressed`로 바꿔 두고 인자를 빼도 됩니다(작업 30).
 - `fake_observations:=false`: 가짜 인식 결과를 띄우지 않습니다(띄우면 실물 화면에 가짜 대상이 섞임).
-- 임무 서버 없이 띄우면 임무 칸은 **모의** 값이고 화면에 「모의」라고 표시됩니다. 모의 임무를 빼려면 `mission_link:=tcp`를 덧붙입니다. 임무 서버가 없으면 임무 서버 줄이 「수신 전 · 다시 접속 중」입니다.
+- 임무 서버 없이 띄우면 임무 칸은 **모의** 값이고 화면에 「모의」라고 표시됩니다. 모의 임무를 빼려면 `mission_link:=tcp`를 덧붙입니다(또는 `console.yaml`의 `mission_link`를 `tcp`로). 임무 서버가 없으면 임무 서버 줄이 「수신 전 · 다시 접속 중」입니다.
 - PC 모의에서 로봇 쪽은 다른 터미널에서 같은 `ROS_DOMAIN_ID`로 `ros2 launch raspbot_bringup real.launch.py mock:=true`(모터 없이)와 시험 발행기를 띄웠습니다.
 
 ### 연결 전 확인 순서
@@ -326,4 +333,4 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
     colcon test --packages-select robot_console
     colcon test-result --verbose --test-result-base build/robot_console
 
-`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를 시험합니다.
+`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를 시험합니다.

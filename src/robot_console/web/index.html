@@ -131,7 +131,8 @@
   .rc.lost { background:repeating-linear-gradient(135deg,#fff 0 8px,#f7f7f8 8px 16px); }
   .rc .nm { font-weight:700; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .rc .bat { font:600 12px Consolas,monospace; }
-  .rc .sub { grid-column:1 / 4; color:var(--sub); font-size:11.5px; white-space:normal; line-height:1.45; }
+  /* 한글이 낱말 중간(「위|치 무효」)에서 끊기지 않게 낱말 사이에서만 줄을 바꾼다. 칸보다 긴 낱말만 중간에서 끊는다 (작업 30 R4) */
+  .rc .sub { grid-column:1 / 4; color:var(--sub); font-size:11.5px; white-space:normal; line-height:1.45; word-break:keep-all; overflow-wrap:break-word; }
   .rc .dots { grid-column:1 / 4; display:flex; gap:9px; white-space:nowrap; overflow:hidden; margin-top:3px; font-size:11px; color:var(--sub); }
   .rc .dots span.ok { color:var(--ok); } .rc .dots span.x { color:var(--bad); } .rc .dots span.n { color:var(--faint); }
   .rc .dots .t { margin-left:auto; font-family:Consolas,monospace; color:var(--sub); }
@@ -182,6 +183,10 @@
   .frame { position:absolute; left:12px; top:52px; font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
   .frame b { color:var(--ink); }
   .map-infos { display:none; }
+  /* 작은 지도 창에서만: 같은 자리에 겹친 로봇 이름 (지도 글자가 작아 읽을 수 없음, 작업 30 R3) */
+  .map-near { display:none; }
+  .stage .pane.mini .map-near { display:flex; flex-direction:column; align-items:flex-end; gap:2px; position:absolute; right:6px; bottom:5px; z-index:4; pointer-events:none; }
+  .stage .pane.mini .map-near span { padding:1px 6px; border-radius:6px; background:rgba(255,255,255,.92); border:1px solid var(--line); font-size:11px; font-weight:700; white-space:nowrap; }
   .kpis { position:absolute; left:12px; right:12px; bottom:12px; display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
   .kpi { background:#fff; border:1px solid var(--line); border-radius:11px; padding:7px 11px; box-shadow:0 4px 14px rgba(0,0,0,.05); min-width:0; }
   .kpi small { color:var(--sub); font-size:11.5px; } .kpi b { display:block; font-size:21px; letter-spacing:-.02em; }
@@ -420,6 +425,7 @@
           </div>
           <div class="frame" id="frame"></div>
           <div class="map-infos" id="map-infos"></div>
+          <div class="map-near" id="map-near"></div>
           <span class="pane-tag">지도</span>
         </div>
         <div class="kpis" id="kpis" style="z-index:5"></div>
@@ -1291,6 +1297,37 @@ function avoidMiniWindow() {
   });
 }
 
+// ---- 로봇 이름표 겹침 (작업 30 R3) ----
+// 꼬리표 폭 어림 (글자 수 기준). tag()가 그리는 폭과 같은 식이다
+function tagWidth(label, text, sub) {
+  return Math.max(24, label.length * 8 + 10) + 10 + (text.length + (sub ? sub.length + 1 : 0)) * 7.6 + 8;
+}
+const TAG_STEP = 30;   // 이름표 높이 26 + 틈 4
+function tagsOverlap(a, b) {
+  return a.x < b.x + b.w && b.x < a.x + a.w && Math.abs(a.y - b.y) < TAG_STEP;
+}
+// 이름표 상자 [{x, y, w}] (왼쪽 위, 폭)를 순서대로 놓으면서, 먼저 놓은 것과 겹치면 겹치지 않을 때까지 한 칸씩 위로 올린다.
+// 돌려주는 값은 상자마다 올린 양이다. 겹치지 않는 상자는 0 (전과 같은 자리)
+function robotTagLifts(boxes) {
+  const placed = [];
+  return boxes.map((b) => {
+    let lift = 0;
+    while (placed.some((p) => tagsOverlap({x: b.x, y: b.y - lift, w: b.w}, p))) lift += TAG_STEP;
+    placed.push({x: b.x, y: b.y - lift, w: b.w});
+    return lift;
+  });
+}
+// 원래 자리에서 이름표가 서로 겹치는 로봇끼리 묶는다 (건너 겹침 포함). 둘 이상인 묶음만 번호 목록으로 돌려준다
+function robotTagGroups(boxes) {
+  const group = boxes.map((_, i) => i);
+  boxes.forEach((a, i) => boxes.forEach((b, j) => {
+    if (j > i && tagsOverlap(a, b)) { const from = group[j], to = group[i]; group.forEach((g, k) => { if (g === from) group[k] = to; }); }
+  }));
+  const out = new Map();
+  group.forEach((g, i) => out.set(g, (out.get(g) || []).concat(i)));
+  return [...out.values()].filter((g) => g.length > 1);
+}
+
 // ---- 실제 지도 (작업 17) ----
 // 지도 기준 로봇: /robot/status의 pose_valid=true인 pose만 그린다. 위치 무효·프레임 다름·상태 없음은
 // 그리지 않고 이유를 noPose에 남긴다. odom 값은 쓰지 않는다 (M4).
@@ -1483,13 +1520,14 @@ function renderMap(s) {
     out.push(`<line x1="${o[0]}" y1="${o[1]}" x2="${ax[0]}" y2="${ax[1]}" stroke="#9ca3af" stroke-width="2"/><text x="${ax[0] + 4}" y="${ax[1] + 4}" font-size="12" fill="#9ca3af">x</text>`);
     out.push(`<line x1="${o[0]}" y1="${o[1]}" x2="${ay[0]}" y2="${ay[1]}" stroke="#9ca3af" stroke-width="2"/><text x="${ay[0] + 4}" y="${ay[1] + 4}" font-size="12" fill="#9ca3af">y</text>`); }
 
-  // 꼬리표: 번호 배지 + 글자. 글자 폭은 글자 수로 어림한다.
-  const tag = (x, y, z, label, color, text, sub, dashed) => {
+  // 꼬리표: 번호 배지 + 글자. 글자 폭은 글자 수로 어림한다 (tagWidth).
+  // lift는 다른 이름표와 겹칠 때 위로 올리는 양이다. 표식 쪽 점선을 그만큼 늘려 어느 표식의 것인지 잇는다 (작업 30 R3)
+  const tag = (x, y, z, label, color, text, sub, dashed, lift = 0) => {
     const [px, py] = P(x, y, z);
     const bw = Math.max(24, label.length * 8 + 10);
-    const w = bw + 10 + (text.length + (sub ? sub.length + 1 : 0)) * 7.6 + 8;
-    return `<g class="tag" transform="translate(${(px - 10).toFixed(1)} ${(py - 62).toFixed(1)})">` +
-      `<line x1="10" y1="26" x2="10" y2="50" stroke="#9ca3af" stroke-dasharray="2 3"/>` +
+    const w = tagWidth(label, text, sub);
+    return `<g class="tag" transform="translate(${(px - 10).toFixed(1)} ${(py - 62 - lift).toFixed(1)})">` +
+      `<line x1="10" y1="26" x2="10" y2="${50 + lift}" stroke="#9ca3af" stroke-dasharray="2 3"/>` +
       `<rect width="${w.toFixed(0)}" height="26" rx="6" fill="#fff" stroke="${dashed ? '#9ca3af' : '#e2e2dd'}" ${dashed ? 'stroke-dasharray="4 3"' : ''}/>` +
       `<rect width="${bw}" height="26" rx="6" fill="${dashed ? '#fff' : color}" ${dashed ? 'stroke="#9ca3af" stroke-dasharray="3 2"' : ''}/>` +
       `<text x="${bw / 2}" y="17.5" text-anchor="middle" fill="${dashed ? '#6b7280' : '#fff'}" font-size="12" font-weight="700" font-family="Consolas,monospace">${esc(label)}</text>` +
@@ -1533,8 +1571,22 @@ function renderMap(s) {
     const [gx, gy] = P(goal.x, goal.y);
     out.push(`<ellipse cx="${gx}" cy="${gy}" rx="16" ry="${iso ? 9 : 16}" fill="none" stroke="#f2581d" stroke-width="2.5"/>` + tag(goal.x, goal.y, -0.2, 'G', '#16181f', '목표', '', false));
   }
-  if (ui.mapLayer !== 'targets') {
-    for (const v of robots) {
+  // 같은 자리(또는 이름표가 겹칠 만큼 가까운 자리)의 로봇: 표식은 받은 위치 그대로 두고 이름표만 위로 쌓는다.
+  // 작은 창에서는 지도 글자가 작아 읽을 수 없으므로 겹친 로봇 이름을 창 아래에 따로 적는다 (작업 30 R3)
+  const robotTags = robots.map((v) => {
+    const name = s.robots[v.rid].name;
+    const text = v.stale ? ['단절', `마지막 ${hms(v.last)} 위치`]
+      : [mm ? `${v.x.toFixed(2)},${v.y.toFixed(2)}` : `${v.speed.toFixed(2)} m/s`,
+        mm ? `${deg(v.yaw)}°` : `${v.x.toFixed(2)},${v.y.toFixed(2)} ${deg(v.yaw)}°`];
+    const [px, py] = P(v.x, v.y, 0.3);
+    return {name, text, x: px - 10, y: py - 62, w: tagWidth(name, text[0], text[1])};
+  });
+  const robotsShown = ui.mapLayer !== 'targets';
+  const lifts = robotTagLifts(robotTags);
+  $('map-near').innerHTML = robotsShown ? robotTagGroups(robotTags).map((g) =>
+    `<span>같은 자리 ${g.map((i) => badge(s, robots[i].rid)).join(' ')}</span>`).join('') : '';
+  if (robotsShown) {
+    for (const [i, v] of robots.entries()) {
       const rid = v.rid;
       const color = robotColor(s, rid);
       const stale = v.stale;
@@ -1547,11 +1599,8 @@ function renderMap(s) {
       out.push(stale
         ? `<polygon points="${pp(body)}" fill="rgba(255,255,255,.7)" stroke="#9ca3af" stroke-width="2" stroke-dasharray="4 3"/>`
         : `<polygon points="${pp(body)}" fill="${color}" stroke="#fff" stroke-width="1.5"/>`);
-      const r = s.robots[rid];
-      out.push(stale
-        ? tag(v.x, v.y, 0.3, r.name, color, '단절', `마지막 ${hms(v.last)} 위치`, true)
-        : tag(v.x, v.y, 0.3, r.name, color, mm ? `${v.x.toFixed(2)},${v.y.toFixed(2)}` : `${v.speed.toFixed(2)} m/s`,
-          mm ? `${deg(v.yaw)}°` : `${v.x.toFixed(2)},${v.y.toFixed(2)} ${deg(v.yaw)}°`, false));
+      const t = robotTags[i];
+      out.push(tag(v.x, v.y, 0.3, t.name, color, t.text[0], t.text[1], stale, lifts[i]));
     }
   }
   if (!mm && !robots.length && !obs.length && !ccObs.length) {

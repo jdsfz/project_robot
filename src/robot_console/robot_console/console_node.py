@@ -44,6 +44,7 @@ import cv2
 from nav_msgs.msg import OccupancyGrid, Odometry
 from project_robot_interfaces.msg import (
     PpeState, RobotStatus, TargetObservation, TargetObservationArray)
+from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.event_handler import SubscriptionEventCallbacks
@@ -59,8 +60,9 @@ from robot_console.camera_image import (
     raw_value)
 from robot_console.console_state import (
     all_reason_labels, apply_link_event, AutoOffWatch, build_state, CCTV_OBSERVATIONS,
-    check_request_target, ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor, KIND_HINTS, KIND_LABELS,
-    NO_A_KINDS, odom_value, parse_robots, RequestTracker, ROBOT_INPUTS, SHARED_INPUTS_ALL)
+    check_request_target, check_string_list, ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor,
+    KIND_HINTS, KIND_LABELS, NO_A_KINDS, odom_value, parse_robots, RequestTracker, ROBOT_INPUTS,
+    SHARED_INPUTS_ALL)
 from robot_console.estop import EstopController, REPEAT_SEC
 from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
 from robot_console.mission_link import MockMissionLink
@@ -187,9 +189,18 @@ class ConsoleNode(Node):
             'fetch_timeout_ms': int(p('ui_fetch_timeout', 2.0).value * 1000),
         }
         # TODO(미확정: UI 설계 §8.6 U7·U10) 로봇 목록·접두어. 기본 1대, 접두어 없음 = 지금 토픽.
-        self.robots = parse_robots(p('robots', ['r1']).value,
-                                   p('robot_names', ['R1']).value,
-                                   p('robot_prefixes', ['']).value)
+        # 형을 고정해 선언하면 목록이 아닌 값(robots:=r1)을 rclpy가 형 오류로만 거부해 무엇이 틀렸는지 알기 어렵다.
+        # 어떤 형이든 받도록 선언하고 직접 검사해 사유를 남긴다. 값을 고쳐서 받아 주지는 않는다 (작업 30 R1)
+        any_type = ParameterDescriptor(dynamic_typing=True)
+        try:
+            self.robots = parse_robots(*(
+                check_string_list(name, p(name, default, any_type).value)
+                for name, default in (('robots', ['r1']), ('robot_names', ['R1']),
+                                      ('robot_prefixes', ['']))))
+        except ValueError as e:
+            self.get_logger().error(f'로봇 목록 설정 오류로 시작하지 않음: {e}')
+            self.destroy_node()              # 만들다 만 노드를 남기지 않는다
+            raise
         self.robot_ids = [r.robot_id for r in self.robots]
         if self.input_link == 'telemetry' and [(r.robot_id, r.prefix) for r in self.robots] != [
                 (TELEMETRY_ROBOT, '')]:
