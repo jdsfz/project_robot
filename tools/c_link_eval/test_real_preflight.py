@@ -310,7 +310,22 @@ def test_warnings_and_strict(tmp_path):
     assert result['verdict'] == 'OFFLINE_OK'
     joined = '\n'.join(result['warnings'])
     assert '인증' in joined and 'C-A1 #9' in joined and 'status_timeout_sec' in joined
+    assert 'cancel·auto_off 만' in joined and 'remote_blocked' in joined   # 실물 d_tcp 제어 금지
     assert rp.report(path, strict=True)['verdict'] == 'FAIL'
+    local = rp.report(write(tmp_path, text.replace('192.168.0.10', '127.0.0.1')))
+    assert 'remote_blocked' not in '\n'.join(local['warnings'])
+
+
+def test_onboard_rules_are_listed_as_unverified_and_add_no_parameter(tmp_path):
+    from robot_mission import onboard_control
+    items = [x['item'] for x in rp.report(write(tmp_path, FILLED))['external_unverified']]
+    assert any(onboard_control.CCTV_TOPIC in item and '[C 임의]' in item for item in items)
+    assert any('ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' in item for item in items)
+    assert not [name for name in rp.node_parameter_names() if 'onboard' in name or 'cctv' in name]
+    # 노드가 모르는 키로 온보드 값을 넣으려 하면 막는다 (설정 키가 없다).
+    bad = rp.report(write(tmp_path, FILLED.replace(
+        'map_frame: map', 'map_frame: map\n    onboard_cctv_timeout_sec: 5.0')))
+    assert bad['verdict'] == 'FAIL' and 'onboard_cctv_timeout_sec' in '\n'.join(bad['errors'])
 
 
 @pytest.mark.parametrize('text', ['- a\n- b\n', 'other:\n  ros__parameters: {}\n', ':\n:'])
@@ -330,13 +345,32 @@ def test_preflight_never_writes(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ['m.yaml']
 
 
-def test_agrees_with_the_node_start_check(tmp_path):
+class NoOnboard:
+    """온보드 판단기와 판단 기록기 자리의 가짜: 스레드도 네트워크도 없다."""
+
+    closed = False
+
+    def update(self, context):
+        return {}
+
+    def submit(self, event):
+        return False
+
+    def close(self):
+        self.closed = True
+
+
+def test_agrees_with_the_node_start_check(tmp_path, monkeypatch):
     """같은 YAML 로 실제 노드가 시작을 거부/허용하는지와 오프라인 판정이 같다 (ROS 있으면)."""
     rclpy = pytest.importorskip('rclpy')
     pytest.importorskip('project_robot_interfaces.msg')
     from rclpy._rclpy_pybind11 import RCLError
     from rclpy.exceptions import InvalidTopicNameException
     from robot_mission import mission_node
+    made = []
+    # 실물 노드가 시작되면 인터넷 점검과 기록 전송 스레드를 만든다: 시험에서는 가짜만 쓴다.
+    monkeypatch.setattr(mission_node, 'onboard_parts',
+                        lambda: made.append((NoOnboard(), NoOnboard())) or made[-1])
     refusals = (mission_node.StartRefused, RCLError, InvalidTopicNameException)
     texts = [(FILLED, False), (FILLED + LOCKER_OFF, False), *((x, False) for x in GOOD_TYPES)]
     texts += [(FILLED + f'    {key}: {value}\n', True) for key, value in SIM_ONLY_OPTIONS]
@@ -349,6 +383,7 @@ def test_agrees_with_the_node_start_check(tmp_path):
         try:
             rclpy.init(args=['--ros-args', '--params-file', str(path)])
             node = mission_node.MissionNode()
+            node.close_onboard()
             node.bridge.close()
             node.destroy_node()
             started = True
@@ -363,3 +398,5 @@ def test_agrees_with_the_node_start_check(tmp_path):
         if (rp.report(path)['verdict'] == 'FAIL') is not refused:
             wrong.append(path.read_text(encoding='utf-8'))
     assert not wrong, f'{len(wrong)}개 설정에서 노드와 판정이 다름: {wrong}'
+    # 시작된 실물 노드는 모두 가짜를 받았고 닫혔다. 실제 판단기·기록기는 한 번도 만들어지지 않았다.
+    assert made and all(part.closed for parts in made for part in parts)

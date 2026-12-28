@@ -1,0 +1,23 @@
+--- a/tools/pi_setup/pi_setup.sh
++++ b/tools/pi_setup/pi_setup.sh
+@@ -11,6 +11,11 @@
+ # 하지 않는 일: 전체 apt upgrade, 호스트명·ROS_DOMAIN_ID 변경, 비밀번호·Wi-Fi 설정 변경
+ set -euo pipefail
+ 
++if (($#)); then
++  echo "멈춤: 인자를 지원하지 않습니다($*). --dry-run 도 없습니다. 설치하려면 인자 없이: bash pi_setup.sh" >&2
++  exit 2
++fi
++
+ REPO_URL=${REPO_URL:-https://github.com/jdsfz/project_robot.git}
+ WS=${WS:-$HOME/project_robot}
+ LIB_COMMIT=6c78061e7fa770ee26602f90fcfde3b19e344ed3   # nbourre/raspbotv2-lib (12-22·12-23 설치와 같음)
+@@ -74,6 +79,8 @@
+ step "5 Wi-Fi 절전 끔 (NetworkManager wifi.powersave=2, B 협업요청 A-2.5 #2)"
+ conf=/etc/NetworkManager/conf.d/99-wifi-powersave-off.conf
+ if [ -f "$conf" ]; then echo "이미 있음"
++elif ! command -v nmcli >/dev/null || [ ! -d "${conf%/*}" ]; then
++  echo "경고: NetworkManager 가 없어 건너뜀 (서버 이미지). Wi-Fi 절전이 켜져 있을 수 있음" >&2
+ else
+   printf '[connection]\nwifi.powersave = 2\n' | sudo tee "$conf" >/dev/null
+   echo "설정 씀. 다음 재부팅부터 확실히 적용 (지금 연결은 끊지 않음)"

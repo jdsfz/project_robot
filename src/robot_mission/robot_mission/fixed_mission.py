@@ -516,6 +516,8 @@ class Controller:
         """Return why the target or B input no longer supports the approach, or ''."""
         if m.point == 'base':
             return ''  # B loss does not affect the return trip.
+        if inputs.onboard_return:
+            return inputs.onboard_return    # real only: internet or CCTV lost (onboard_control)
         limit = self.settings.frame_timeout_ns
         if inputs.source_ok is not True or (
                 limit is not None and now - self._rx_ns.get(m.target[0], now) >= limit):
@@ -646,6 +648,12 @@ class Controller:
 
     def _follow(self, m, inputs, frame, now):
         """Apply target loss, wait limits, new goals: (changed, command)."""
+        if (m.phase == 'pending' and not m.issued and m.point != 'base'
+                and inputs.onboard_return):
+            # Like an emergency stop: a first goal never issued is dropped, so a link that
+            # comes back starts nothing by itself. C provisional (C 임의, 다른 파트 미합의).
+            m.phase, m.reason = 'cancelled', inputs.onboard_return
+            return True, None
         if not (m.phase in ('sent', 'moving', 'await_stop', 'replacing', 'receipt',
                             'loading')
                 or (m.phase == 'pending' and m.issued)):

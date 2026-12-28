@@ -10,7 +10,8 @@
 - `robot_mission.telemetry_console` (D 어댑터, C 소유): D `robot_console.ConsoleNode`를 상속만 해서
   위 5개 입력을 ROS 직접 구독 대신 C 텔레메트리 TCP로 받습니다. D 화면·웹 API는 그대로입니다.
 - 기존 C 임무 TCP(`mission.launch.py`의 `d_tcp_port`, D `mission_link:=tcp`)는 바뀌지 않습니다.
-- 예외: 비상 정지 켬·해제는 지금처럼 D가 A `/safety/estop`(Bool)에 직접 냅니다.
+- 예외: 비상 정지 켬·해제는 지금처럼 D가 A `/safety/estop`(Bool)에 직접 냅니다
+  (로봇별 정지는 아래 「비상 정지 경로」).
 - 예외: D #75(5601a73)의 지도 `/map`(`nav_msgs/OccupancyGrid`)은 C 텔레메트리 대상이 아니고 D가 직접 구독합니다.
   어댑터는 영상·관측·odom·상태·정지 사유 형식만 가로채므로 `/map`은 그대로 지나갑니다
   (D 5601a73으로 어댑터 노드를 만들면 직접 구독은 `/clock`, `/map` 두 개뿐).
@@ -176,11 +177,49 @@ C 임무 노드가 시작을 거부하고, D용 TCP도 `d_tcp_enable: false`로 
 - 임무 이력(D-13)을 쓰려면 C의 `db_path`와 같은 절대 경로를 `-p mission_db_path:=`로 주세요. 어댑터는 이 값을 바꾸지 않고
   D가 그대로 씁니다. DB는 같은 PC의 파일이어야 합니다. `tools/demo_front/run.sh`는 실행마다 새 파일로 자동으로 넘깁니다.
 
+## 비상 정지 경로 (D #137 로봇별 정지)
+
+D #137(1980b2e, main d72d91b)이 비상 정지를 로봇별로 켜고 끌 수 있게 했습니다(`POST /api/estop`의 선택 값
+`robot`, `set_estop(on, operator, t_recv, robot)`). C 어댑터 코드는 바꾸지 않았고, 어느 경로든 비상 정지는
+C를 거치지 않고 D가 A에 직접 냅니다. 경로에 따라 달라지는 것은 아래와 같습니다.
+
+| | C 어댑터 `telemetry_console` | D 직접 구독 `console_node` (`input_link: ros`) |
+|---|---|---|
+| 로봇 구성 | r1 하나, 접두어 없음만. 그 밖(2대, 다른 ID, 접두어)은 시작 거부 | 여러 대, 로봇별 접두어 (예: `/r1`, `/r2`) |
+| A·B 입력 | C 텔레메트리 TCP (종류 1~5) | D가 ROS로 직접 구독 |
+| A 확인에 쓰는 정지 사유 | 종류 5 (C가 TCP로 넘긴 `/safety/stop_reason`) | `{접두어}/safety/stop_reason` 직접 |
+| 비상 정지가 나가는 곳 | `/safety/estop` 하나 | 로봇마다 `{접두어}/safety/estop` |
+| `robot` 없음·`null` (전체) | `/safety/estop` | 모든 로봇 |
+| `robot: "r1"` | 전체와 같은 `/safety/estop` | `/r1/safety/estop`만 |
+| `robot: "r2"` | 400, 아무것도 내지 않음 | `/r2/safety/estop`만 |
+| 그 밖의 `robot` 값 | 400, 아무것도 내지 않음 | 400, 아무것도 내지 않음 |
+| C 임무 | `mission_link: tcp`로 연결 | 없음 (C 임무는 r1 하나만 다룹니다) |
+
+- 어댑터에서는 로봇이 r1 하나라 「전체」와 「r1」이 같은 동작입니다. `/api/state.estop`의 `per_robot`에는 r1만,
+  `robots`는 `['r1']`입니다. 화면도 1대 화면 그대로입니다(로봇별 줄은 2대 이상일 때만 나옵니다, D 몫).
+- 로봇 2대의 로봇별 정지는 D 직접 구독 경로에만 있습니다. C 어댑터로는 2대를 띄울 수 없습니다
+  (시작 거부, 웹 서버·비상 정지 발행자를 만들기 전에 끝남).
+- D 자체의 `input_link: telemetry`(위 「실물 Pi 관제」)도 r1 하나만 받으므로 어댑터와 같은 쪽입니다.
+  이 경로의 비상 정지는 이번에 따로 시험하지 않았습니다.
+
+확인한 범위 (2026-12-28, `test_telemetry_console.py`, 이 PC 안 LOCALHOST 전용 ROS 도메인, 가짜 A):
+
+- 어댑터: 대상 없음과 `r1`이 `/safety/estop` 하나로 나감(True 즉시, 1 s 반복, 해제는 False 한 번).
+  `r2`·빈 값·문자열이 아닌 값은 노드 호출과 웹 API 모두 거부하고 어느 토픽에도 내지 않음.
+  A 확인(`confirmed`·`other`·`none`)이 C 텔레메트리 종류 5로 판정됨. 2대·다른 ID·접두어 구성은 시작 거부.
+- D 직접 구독, 로봇 2대(`/r1`, `/r2`): r2만 정지 → `/r2/safety/estop`에만 True와 반복, r1에는 없음.
+  r2만 해제 → r2에 False 한 번. 전체 정지 → 둘 다 True와 반복. 전체 정지 중 r2만 해제 → r1은 계속 반복.
+  전체 해제 → 둘 다 False 한 번씩이고 반복 멈춤. 모르는 로봇은 400이고 아무것도 내지 않음.
+- 가짜 A는 받은 값대로 `stop_reason`(2 또는 0)을 내는 노드입니다. 실제 A `safety_monitor`·Gazebo·실물
+  로봇으로는 확인하지 않았습니다. 화면(브라우저)의 로봇별 버튼도 보지 않았습니다(D 시험 몫).
+
 ## 호환 범위
 
 - D 어댑터가 지원한다고 적어 둔 D `robot_console` 판은 bfcadb3·ea62ab8·5601a73(#75)입니다
   (`telemetry_console.py`의 지원 목록). 5601a73은 `test_telemetry_console.py`와 아래 Gazebo 측정으로
   확인했습니다. 그 뒤 D가 구독 구성이나 콜백 이름을 바꾸면 어댑터가 시작을 거부하므로 다시 맞춰야 합니다.
+- D #137(1980b2e, main d72d91b)도 어댑터 코드를 바꾸지 않고 `test_telemetry_console.py`가 통과합니다
+  (Gazebo로는 다시 재지 않았습니다). 코드의 지원 목록 문구는 그대로 두었습니다.
 - 화면이 새 프레임을 기다려 받는 `GET /api/camera.jpg?robot=r1&after=N` (200 + `X-Frame-Seq`, 기한 안에
   없으면 204)은 D bfcadb3(원격 main)에만 있습니다. ea62ab8 D에는 `after`가 없어 마지막 영상만 받습니다.
   15 fps 영상 경로를 쓰려면 bfcadb3 이상의 D로 빌드하세요.
@@ -194,6 +233,16 @@ C 임무 노드가 시작을 거부하고, D용 TCP도 `d_tcp_enable: false`로 
 ```bash
 python3 -m pytest -q src/robot_mission/test/test_telemetry_server.py src/robot_mission/test/test_telemetry_console.py
 ```
+
+`test_telemetry_console.py`는 설치된 `robot_console`(D)을 import합니다. D를 고친 뒤에는 `robot_console`을 다시
+빌드하고 돌려야 합니다(옛 설치로는 로봇별 비상 정지 시험이 실패합니다). 이 시험은 비상 정지 값을 실제로
+내므로 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`와 시험 전용 `ROS_DOMAIN_ID`(87·89·91·92 중 하나, C 임의)를
+스스로 정합니다. 저장소 코드에 고정 번호로 적힌 도메인과 겹치지 않는 번호입니다(고정 번호: 시연 48·49·77,
+다른 시험 83~86·88·90·93~100). 번호를 실행 때 고르는 시험·시연(예: `test/C/mission_smoke.py`는 20~101에서
+무작위)과는 겹칠 수 있습니다.
+**같은 PC에서 도메인 87·89·91·92를 쓰는 실행(시뮬·시연·다른 시험)과 동시에 돌리지 마세요.** 그쪽 `/safety/estop`에
+시험 값이 섞이거나 이 시험이 그쪽 값을 받아 실패할 수 있습니다. 이 시험을 여러 개 동시에 돌려도 같은 번호를
+잡을 수 있습니다.
 
 ## 15 fps의 뜻과 시뮬 속도(RTF)
 
