@@ -24,7 +24,8 @@ D는 A에 이동·취소 명령을 직접 보내지 않는다 (변경사항.md 3
   GET  /api/camera.jpg?robot=r1  그 로봇의 마지막 카메라 영상 (없으면 404)
   GET  /api/cctv.jpg[?after=N]  CCTV 마지막 영상 (카메라와 같은 규칙, cctv_topic이 빈 값이면 404)
   GET  /api/history/missions?q=&limit=, /api/history/mission?mid=  임무 이력 (C DB 읽기 전용, 작업 18)
-  POST /api/estop       {"on": bool, "operator"} → A safety/estop에 바로 publish
+  POST /api/estop       {"on": bool, "operator", "robot"} → A safety/estop에 바로 publish
+                        (robot이 없으면 전부, 로봇 ID면 그 로봇만)
   POST /api/request     {"kind", "robot_id", "mission_id", "operator", "hold_id"} → 요청 생성
 
 C 임무 연결(mission_link): mock(모의, 기본) 또는 tcp(C 임무 노드의 TCP 서버에 붙음, C-D1.6).
@@ -63,7 +64,7 @@ from robot_console.console_state import (
     check_request_target, check_string_list, ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor,
     KIND_HINTS, KIND_LABELS, NO_A_KINDS, odom_value, parse_robots, RequestTracker, ROBOT_INPUTS,
     SHARED_INPUTS_ALL)
-from robot_console.estop import EstopController, REPEAT_SEC
+from robot_console.estop import EstopFleet, REPEAT_SEC
 from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
 from robot_console.mission_link import MockMissionLink
 from robot_console.mission_protocol import check_args, check_id_text, NO_MISSION_KINDS
@@ -292,9 +293,10 @@ class ConsoleNode(Node):
                                  else 'reliable')
         # 비상 정지 출력 (작업 12 R1): A safety_monitor 구독과 같은 기본 QoS depth 10. 시작·종료 때
         # 아무것도 내지 않는다 (estop_key와 같음).
-        self.estop = EstopController(REPEAT_SEC)
         self.estop_pubs = {r.robot_id: self.create_publisher(Bool, r.topic('/safety/estop'), 10)
                            for r in self.robots}
+        # 작업 31: 켬 상태를 로봇별로 가진다 (전부 / 한 대)
+        self.estop = EstopFleet(list(self.estop_pubs), REPEAT_SEC)
         # 작업 17 M1: 래치 지도 (RELIABLE·TRANSIENT_LOCAL·깊이 1, 늦게 떠도 받는다)
         self.create_subscription(
             OccupancyGrid, self.map_topic, self.on_map,
@@ -555,45 +557,47 @@ class ConsoleNode(Node):
             else:
                 log.info(text)
 
-    def _publish_estop(self, value):
-        """설정된 모든 로봇의 {접두어}/safety/estop에 같은 값을 낸다."""
-        msg = Bool()
-        msg.data = bool(value)
-        for pub in self.estop_pubs.values():
-            pub.publish(msg)
+    def _publish_estop(self, pairs):
+        """[(로봇 ID, 값)]을 그 로봇의 {접두어}/safety/estop에만 낸다 (작업 31 R2)."""
+        for rid, value in pairs:
+            msg = Bool()
+            msg.data = bool(value)
+            self.estop_pubs[rid].publish(msg)
 
     def estop_tick(self):
-        """비상 정지를 켠 동안 1 s마다 True를 다시 낸다 (브라우저가 끊겨도 계속, 작업 12 R3)."""
+        """비상 정지를 켠 로봇에만 1 s마다 True를 다시 낸다 (브라우저가 끊겨도 계속, 작업 12 R3)."""
         with self.lock:
-            values = self.estop.due(time.monotonic(), time.time())
-            for v in values:
-                self._publish_estop(v)
+            self._publish_estop(self.estop.due(time.monotonic(), time.time()))
 
-    def set_estop(self, on, operator, t_recv=None):
+    def set_estop(self, on, operator, t_recv=None, robot=None):
         """
         비상 정지 켬(on=True)·해제(False). 웹 스레드의 요청 처리 안에서 바로 낸다 (R3).
 
+        robot이 None이면 설정된 모든 로봇, 로봇 ID면 그 로봇에만 낸다 (작업 31 R1). 모르는 ID나
+        문자열이 아닌 값은 ValueError로 거부하고 아무것도 내지 않는다.
         t_recv는 HTTP 수신 시각(monotonic). 수신 → publish 직후 지연(ms)을 기록한다 (R11).
         """
         if not isinstance(on, bool):
             raise ValueError(f'on은 true 또는 false여야 합니다: {on!r}')
         if operator is not None and not isinstance(operator, str):
             raise ValueError(f'operator는 문자열이어야 합니다: {operator!r}')
+        self.estop.check_target(robot)   # 로봇 목록은 시작 뒤 바뀌지 않아 잠금 없이 본다
         operator = operator or self.operator_default
         with self.lock:
             now = time.monotonic()
             wall = time.time()
             # 지연은 기록 전에 잴 수 없어 publish 뒤에 채운다
-            values = (self.estop.turn_on if on else self.estop.turn_off)(now, wall, operator)
-            for v in values:
-                self._publish_estop(v)
+            pairs = (self.estop.turn_on if on else self.estop.turn_off)(now, wall, operator, robot)
+            self._publish_estop(pairs)
             latency = None if t_recv is None else round((time.monotonic() - t_recv) * 1000, 2)
             self.estop.last_latency_ms = latency
             self.estop.log[-1]['latency_ms'] = latency
+        sent = [rid for rid, _ in pairs]
         self.get_logger().info(
             f'비상 정지 {"켬" if on else "해제"} (A 직접, C 거치지 않음) operator={operator!r} '
-            f'로봇={list(self.estop_pubs)} 수신→publish {latency} ms')
-        return {'on': on, 'operator': operator, 'wall': wall, 'latency_ms': latency}
+            f'대상={"전부" if robot is None else robot} 로봇={sent} 수신→publish {latency} ms')
+        return {'on': on, 'operator': operator, 'wall': wall, 'latency_ms': latency,
+                'robot': robot, 'robots': sent}
 
     def _on_mission_state(self, value, now, wall):
         """C 임무 state 한 건을 기록하고 자동 모드가 요청 없이 꺼졌는지 본다."""

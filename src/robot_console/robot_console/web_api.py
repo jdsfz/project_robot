@@ -4,7 +4,7 @@
 요청 본문 판정(parse_request_body)과 핸들러(make_handler)를 노드에서 떼어 두어
 ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰는 node 속성:
   page, state(), camera_jpeg(robot_id)(모르는 로봇이면 KeyError),
-  submit(kind, mission_id, operator, robot_id), set_estop(on, operator, t_recv),
+  submit(kind, mission_id, operator, robot_id), set_estop(on, operator, t_recv, robot),
   map_png(seq)(번호, PNG 또는 None, 지도가 없으면 None),
   camera_wait(robot_id, after)(번호, JPEG 또는 None)·없으면 None·모르는 로봇이면 KeyError,
   cctv_jpeg()·cctv_wait(after)(CCTV판, 꺼져 있으면 KeyError),
@@ -14,7 +14,8 @@ ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰�
 
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
   200 요청 생성
-  POST /api/estop {"on": bool, "operator"}: 200 즉시 A에 냄, on이 bool이 아니면 400 (작업 12)
+  POST /api/estop {"on": bool, "operator", "robot"}: 200 즉시 A에 냄, on이 bool이 아니면 400 (작업 12).
+    robot이 없거나 null이면 전부, 설정된 로봇 ID면 그 로봇만, 그 밖의 값은 400 (작업 31)
   400 본문이 JSON 객체가 아님, 깨진 JSON·UTF-8, 길이 값이 숫자가 아님, 잘못된 요청 종류,
       robot_id 없음·목록 밖 (자동 켜기·끄기는 robot_id를 받지 않음),
       종류별 args 위반 (모르는 인자, 현장 종료의 on_site_confirmed가 true/false가 아님)
@@ -296,7 +297,10 @@ def make_handler(node):
                     # on은 bool만 받는다. 해제 확인은 화면 쪽 확인 창이 맡는다 (R9)
                     if not isinstance(body.get('on'), bool):
                         raise HttpError(400, f'on은 true 또는 false여야 합니다: {body.get("on")!r}')
-                    self._send(200, node.set_estop(body['on'], body.get('operator'), t_recv))
+                    # robot이 없거나 null이면 전부. 모르는 ID·문자열 아닌 값은 노드가 ValueError로
+                    # 거부한다 (아무것도 내지 않음, 작업 31 R1)
+                    self._send(200, node.set_estop(body['on'], body.get('operator'), t_recv,
+                                                   robot=body.get('robot')))
                     return
                 req = node.submit(body.get('kind', ''), body.get('mission_id', ''),
                                   body.get('operator', ''), body.get('robot_id'),

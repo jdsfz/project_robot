@@ -124,3 +124,129 @@ def confirmation(d_sending, on_since, stop_inputs, now, code_estop=2):
             return CONF_WAITING
         return CONF_UNCONFIRMED
     return CONF_OTHER if any_estop else CONF_NONE
+
+
+# 여러 로봇의 판정을 하나로 줄일 때의 순서 (앞이 이긴다). 경고(확인 안 됨·다른 곳에서 켬)가
+# 다른 로봇의 「확인」에 가려지지 않게 경고 쪽을 앞에 둔다 (작업 31 R5).
+CONF_ORDER = (CONF_UNCONFIRMED, CONF_OTHER, CONF_WAITING, CONF_CONFIRMED, CONF_NONE)
+
+
+def overall_confirmation(per_robot):
+    """로봇별 판정들에서 전체 판정 하나를 고른다 (CONF_ORDER에서 가장 앞선 것, 없으면 none)."""
+    found = set(per_robot)
+    for conf in CONF_ORDER:
+        if conf in found:
+            return conf
+    return CONF_NONE
+
+
+def _latest(walls):
+    """None이 아닌 시각 가운데 가장 늦은 것을 돌려준다. 없으면 None."""
+    known = [w for w in walls if w is not None]
+    return max(known) if known else None
+
+
+class EstopFleet:
+    """
+    로봇별 비상 정지 켬 상태 (작업 31).
+
+    로봇마다 EstopController 하나를 두고, 대상이 None이면 전부, 로봇 ID면 그 로봇만 켜고 끈다.
+    turn_on·turn_off·due는 낼 값을 [(로봇 ID, bool)] 목록으로 돌려준다. 실제 발행은 노드가 한다.
+    기록(log)은 요청 한 건에 한 줄이고 대상(robot: None이면 전부)을 함께 남긴다.
+
+    잠금은 부르는 쪽(노드의 lock)이 잡는다. 이 클래스 안에서는 시계를 읽지 않는다.
+    """
+
+    def __init__(self, robot_ids, repeat_sec=REPEAT_SEC):
+        self.repeat_sec = float(repeat_sec)
+        self.units = {rid: EstopController(self.repeat_sec) for rid in robot_ids}
+        self.last_latency_ms = None
+        self.log = []
+
+    def check_target(self, robot):
+        """대상이 None(전부)이거나 설정된 로봇 ID인지 본다. 아니면 ValueError (아무것도 바꾸지 않음)."""
+        if robot is None:
+            return
+        if not isinstance(robot, str):
+            raise ValueError(f'robot은 로봇 ID 문자열이거나 없어야 합니다: {robot!r}')
+        if robot not in self.units:
+            raise ValueError(f'모르는 로봇입니다: {robot!r} (설정된 로봇: {list(self.units)})')
+
+    def _targets(self, robot):
+        self.check_target(robot)
+        return list(self.units) if robot is None else [robot]
+
+    def turn_on(self, now, wall, operator, robot=None, latency_ms=None):
+        """
+        대상을 켠다. 대상마다 True를 바로 한 번 낸다.
+
+        이미 켜진 로봇은 켠 시각을 바꾸지 않고 반복 주기만 지금부터 다시 센다 (EstopController와 같음).
+        """
+        targets = self._targets(robot)
+        out = [(rid, v) for rid in targets
+               for v in self.units[rid].turn_on(now, wall, operator, latency_ms)]
+        self._record(KIND_ON, operator, wall, latency_ms, robot, targets)
+        return out
+
+    def turn_off(self, now, wall, operator, robot=None, latency_ms=None):
+        """대상을 끈다. 꺼져 있던 로봇에도 False를 한 번 낸다 (다른 곳에서 켠 것도 풀 수 있게)."""
+        targets = self._targets(robot)
+        out = [(rid, v) for rid in targets
+               for v in self.units[rid].turn_off(now, wall, operator, latency_ms)]
+        self._record(KIND_OFF, operator, wall, latency_ms, robot, targets)
+        return out
+
+    def due(self, now, wall):
+        """켜 둔 로봇 가운데 반복 주기가 된 것만 [(로봇 ID, True)]로 돌려준다."""
+        return [(rid, v) for rid, unit in self.units.items() for v in unit.due(now, wall)]
+
+    def sending_robots(self):
+        """지금 켬을 보내는 로봇 ID (설정 순서)."""
+        return [rid for rid, unit in self.units.items() if unit.on]
+
+    def _record(self, kind, operator, wall, latency_ms, robot, targets):
+        self.last_latency_ms = latency_ms
+        self.log.append({'kind': kind, 'label': KIND_LABELS[kind], 'operator': operator,
+                         'wall': wall, 'latency_ms': latency_ms,
+                         # 대상: robot이 None이면 전부. robots는 그때 값을 낸 로봇들
+                         'robot': robot, 'robots': list(targets)})
+        del self.log[:-LOG_KEEP]
+
+    def view(self, stop_inputs, wall, now=None):
+        """
+        화면에 줄 상태를 만든다. 기존 키(로봇 전체 기준)는 그대로 두고 로봇별 값을 더한다.
+
+        기존 키의 뜻 (로봇이 1대면 EstopController.view와 같은 값):
+          sending       한 대에라도 켬을 보내는 중
+          on_since      켬을 보내는 로봇들 가운데 가장 먼저 켠 시각
+          last_on·last_off  어느 로봇에든 마지막으로 True(반복 포함)·False를 낸 시각
+          confirmation  로봇별 판정을 CONF_ORDER로 줄인 것 (한 대라도 unconfirmed·other면 그 값)
+        더한 키: per_robot(로봇별 sending·on_since·last_on·last_off·confirmation),
+        sending_robots(켬을 보내는 로봇 ID).
+        """
+        per_robot = {}
+        for rid, unit in self.units.items():
+            since, at = (unit.on_since_wall, wall) if now is None else (unit.on_since, now)
+            # 그 로봇의 입력이 없으면 수신 전으로 본다 (빈 입력을 「확인」으로 치지 않게)
+            inp = stop_inputs.get(rid, {'status': 'never', 'timeout_s': 0, 'value': None})
+            per_robot[rid] = {
+                'sending': unit.on,
+                'on_since': unit.on_since_wall,
+                'last_on': unit.last_on_wall,
+                'last_off': unit.last_off_wall,
+                'confirmation': confirmation(unit.on, since, {rid: inp}, at),
+            }
+        on_walls = [u.on_since_wall for u in self.units.values()
+                    if u.on and u.on_since_wall is not None]
+        return {
+            'sending': any(u.on for u in self.units.values()),
+            'on_since': min(on_walls) if on_walls else None,
+            'last_on': _latest(u.last_on_wall for u in self.units.values()),
+            'last_off': _latest(u.last_off_wall for u in self.units.values()),
+            'repeat_sec': self.repeat_sec,
+            'last_latency_ms': self.last_latency_ms,
+            'log': list(reversed(self.log)),
+            'confirmation': overall_confirmation(p['confirmation'] for p in per_robot.values()),
+            'per_robot': per_robot,
+            'sending_robots': self.sending_robots(),
+        }

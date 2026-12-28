@@ -40,6 +40,20 @@
   #estop .es-txt .es-ok { color:#0b7a3b; font-weight:700; }
   #estop.es-alarm { background:#c0152a; }
   #estop.es-alarm .es-txt, #estop.es-alarm .es-txt b, #estop.es-alarm .es-txt .es-bad, #estop.es-alarm .es-txt .es-ok { color:#fff; }
+  /* 로봇별 비상 정지 줄 (작업 31): 로봇이 2대 이상일 때만 카드 바로 아래에 붙는다. 카드가 버튼이라 안에 넣지 않는다 */
+  /* 카드와 비상 정지 줄이 로봇끼리 같은 행을 나눠 써서 윗변·아랫변이 맞는다 */
+  .rcw { display:grid; grid-row:span 2; grid-template-rows:subgrid; row-gap:4px; min-width:0; }
+  .rcw .rcc { display:grid; min-width:0; }
+  .re { display:flex; align-items:center; gap:6px; padding:4px 8px; border:1px solid #e3b3ba; border-radius:10px; background:#fff5f5; font-size:11.5px; line-height:1.35; color:var(--sub); }
+  .re .re-t { flex:1; min-width:0; word-break:keep-all; overflow-wrap:break-word; }
+  .re .re-t b { color:var(--ink); }
+  .re .es-bad { color:#c0152a; font-weight:800; } .re .es-ok { color:#0b7a3b; font-weight:700; }
+  .re button { flex:none; font:inherit; font-weight:700; border-radius:7px; padding:4px 8px; cursor:pointer; white-space:nowrap; }
+  .re .re-on { background:#c0152a; color:#fff; border:2px solid #8f0f1f; }
+  .re .re-off { background:#fff; color:#c0152a; border:2px solid #c0152a; }
+  .re.re-alarm { background:#c0152a; border-color:#8f0f1f; color:#fff; }
+  .re.re-alarm .re-t b, .re.re-alarm .es-bad, .re.re-alarm .es-ok { color:#fff; }
+  .re.re-alarm .re-on { border-color:#fff; }
   .top .right { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:nowrap; justify-content:flex-end; min-width:0; overflow:hidden; }
   .top h1, .top .meta, .top .live { white-space:nowrap; flex:none; }
   #estop { flex:none; }
@@ -324,6 +338,8 @@
     .stage { --kpih:72px; }
     .body { grid-template-columns:290px minmax(0,1fr) 360px; gap:10px; padding:10px; }
     .fleet { grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); } .rc .dots { gap:6px; }
+    /* 로봇 2대 이상: 「전체」를 버튼 윗줄로 올려 위쪽 줄 폭을 1대일 때와 같게 둔다 (작업 31) */
+    #estop.es-multi button { padding:2px 12px; line-height:1.25; } #estop.es-multi .es-all { display:block; }
     .scan { height:130px; }
     .kpi b { font-size:18px; } .kpi { padding:5px 9px; }
     .facts { grid-template-columns:1fr 1fr 1fr; }
@@ -724,7 +740,7 @@ function renderLeft(s) {
     $('att-seg').innerHTML = '';
     const estopLog = s.estop && s.estop.log.length
       ? '<div class="nd"><div class="who"><b>비상 정지 기록 (로봇에 직접, 임무 서버를 거치지 않음)</b></div>' + s.estop.log.map((l) =>
-        `<div class="why">${esc(l.label)} · ${esc(l.operator)} · ${hms(l.wall)}${l.latency_ms == null ? '' : ` · 수신→publish ${l.latency_ms} ms`}</div>`).join('') + '</div>' : '';
+        `<div class="why">${esc(l.label)}${estopLogTarget(s, l)} · ${esc(l.operator)} · ${hms(l.wall)}${l.latency_ms == null ? '' : ` · 수신→publish ${l.latency_ms} ms`}</div>`).join('') + '</div>' : '';
     $('left-list').innerHTML = estopLog + (s.requests.map((r) => requestCard(s, r)).join('') || '<div class="empty">요청 없음</div>');
     $('left-desc').textContent = '모든 로봇의 요청입니다 (최신순). 요청 → 임무 서버 처리 → 로봇 확인. 비상 정지는 임무 서버 요청이 아니라 따로 적습니다.';
   } else if (ui.leftTab === 'missions') {
@@ -1051,31 +1067,53 @@ function copyText(text, button) {
 function recoveringFor(s, rid) {
   return s.attention.find((it) => it.kind === 'mission_recovering' && (!it.robot_id || it.robot_id === rid));
 }
-function renderFleet(s) {
-  $('fleet').innerHTML = s.robot_order.map((rid) => {
-    const r = s.robots[rid];
-    const I = r.inputs;
-    const lost = robotLost(s, rid);
-    const never = Object.values(I).every((v) => v.status === 'never');
-    const head = lost ? '<span class="bad-t">⨯ 단절</span>' : never ? '<span class="off-t">수신 전</span>' : '입력 수신 중';
-    const bat = I.battery.status === 'ok' ? batteryText(I.battery.value) : I.battery.status === 'stale' ? `<span class="old">${batteryText(I.battery.value)}</span> <span class="bad-t">단절</span>` : '<span class="off-t">— %</span>';
-    const pp = positionParts(I);
-    const posLine = pp.main ? ` · 위치 ${pp.main} ${pp.note}` : '';
-    const stop = I.stop_reason.status === 'never' ? '정지 사유 수신 전' : `정지 사유 ${esc(I.stop_reason.value.label)}${I.stop_reason.status === 'stale' ? ' (단절)' : ''}`;
-    const lastSeen = lost ? ` · 마지막 ${hms(Math.max(...Object.values(I).filter((v) => v.last_received).map((v) => v.last_received)))}` : '';
-    const dots = CARD_INPUTS.map((n) => {
-      const st = I[n].status;
-      return `<span class="${st === 'ok' ? 'ok' : st === 'stale' ? 'x' : 'n'}">${st === 'ok' ? '●' : st === 'stale' ? '⨯' : '—'} ${INPUT_SHORT[n]}</span>`;
-    }).join('');
-    const age = I.odom.age_s == null ? '—' : secs(I.odom.age_s);
-    const lock = recoveringFor(s, rid);
-    const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(reasonText(lock.reason) || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (임무 서버, 배정 로봇 제공 안 됨)'}` : '';
-    return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
-      `${badge(s, rid)}<span class="nm">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
-      `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lockLine}${lastSeen}</span>` +
-      `<span class="dots">${dots}<span class="t">위치 ${age}</span></span></button>`;
+function robotCardHtml(s, rid) {
+  const r = s.robots[rid];
+  const I = r.inputs;
+  const lost = robotLost(s, rid);
+  const never = Object.values(I).every((v) => v.status === 'never');
+  const head = lost ? '<span class="bad-t">⨯ 단절</span>' : never ? '<span class="off-t">수신 전</span>' : '입력 수신 중';
+  const bat = I.battery.status === 'ok' ? batteryText(I.battery.value) : I.battery.status === 'stale' ? `<span class="old">${batteryText(I.battery.value)}</span> <span class="bad-t">단절</span>` : '<span class="off-t">— %</span>';
+  const pp = positionParts(I);
+  const posLine = pp.main ? ` · 위치 ${pp.main} ${pp.note}` : '';
+  const stop = I.stop_reason.status === 'never' ? '정지 사유 수신 전' : `정지 사유 ${esc(I.stop_reason.value.label)}${I.stop_reason.status === 'stale' ? ' (단절)' : ''}`;
+  const lastSeen = lost ? ` · 마지막 ${hms(Math.max(...Object.values(I).filter((v) => v.last_received).map((v) => v.last_received)))}` : '';
+  const dots = CARD_INPUTS.map((n) => {
+    const st = I[n].status;
+    return `<span class="${st === 'ok' ? 'ok' : st === 'stale' ? 'x' : 'n'}">${st === 'ok' ? '●' : st === 'stale' ? '⨯' : '—'} ${INPUT_SHORT[n]}</span>`;
   }).join('');
+  const age = I.odom.age_s == null ? '—' : secs(I.odom.age_s);
+  const lock = recoveringFor(s, rid);
+  const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(reasonText(lock.reason) || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (임무 서버, 배정 로봇 제공 안 됨)'}` : '';
+  return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
+    `${badge(s, rid)}<span class="nm">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
+    `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lockLine}${lastSeen}</span>` +
+    `<span class="dots">${dots}<span class="t">위치 ${age}</span></span></button>`;
 }
+function renderFleet(s) {
+  const fleet = $('fleet');
+  if (!estopPerRobot(s)) {
+    // 로봇 1대: 작업 31 전과 같은 화면 (카드만)
+    delete fleet.dataset.rids;
+    fleet.innerHTML = s.robot_order.map((rid) => robotCardHtml(s, rid)).join('');
+    return;
+  }
+  // 로봇 2대 이상: 카드 아래에 그 로봇의 비상 정지 줄을 붙인다. 0.5 s마다 다시 그려도 누르는 중인
+  // 버튼이 바뀌지 않게, 줄은 내용이 달라졌을 때만 갈아 끼운다 (눌렀다 떼는 사이에 버튼이 바뀌면 누름이 사라진다)
+  const key = s.robot_order.join('\n');
+  if (fleet.dataset.rids !== key) {
+    fleet.innerHTML = s.robot_order.map((rid) => `<div class="rcw" data-rcw="${esc(rid)}"><div class="rcc"></div><div class="rce"></div></div>`).join('');
+    fleet.dataset.rids = key;
+  }
+  s.robot_order.forEach((rid, i) => {
+    const w = fleet.children[i];
+    w.querySelector('.rcc').innerHTML = robotCardHtml(s, rid);
+    const html = robotEstopRow(s, rid);
+    const row = w.querySelector('.rce');
+    if (row.dataset.html !== html) { row.innerHTML = html; row.dataset.html = html; }
+  });
+}
+
 
 // ---- 카메라 영상 받기 (작업 15 R5·R6, C-D2) ----
 // 상태 조회(0.5 s)와 따로, 한 번에 요청 하나를 반복한다. after = 받은 X-Frame-Seq. 204면 바로 다시,
@@ -1622,7 +1660,23 @@ function renderMap(s) {
     `<div class="kpi"><small>이동 중 로봇</small>${movingKpi(s)}</div>` +
     `<div class="kpi"><small>확인 안 된 요청</small><b class="${unconfirmed ? 'unk-t' : ''}">${unconfirmed}<span>완료 아님</span></b></div>` +
     `<div class="kpi"><small>단절 입력</small><b class="${staleCount ? 'bad-t' : ''}">${staleCount}<span>${esc(staleWho.join(' · ') || '없음')}</span></b></div>`;
+  fitKpis();
 }
+// 숫자 카드 줄 아래 여백(12px)과 큰 화면 사이 틈(3px). 한 줄 카드(1280에서 57px)가 기본 자리(72px)를 넘지 않는 값
+const KPI_PAD = 15;
+// 큰 화면(카메라·지도)이 숫자 카드 줄에 비워 둘 높이. 카드 글자가 두 줄이 되어 기본 자리보다 커질 때만 값을 주고,
+// 기본 자리에 들어가면 null(스타일시트 값 그대로)이다 (작업 31 보완: 단절 때 카드 줄이 카메라 아래 글자를 가림)
+function kpiRoom(kpisHeight, basePx) {
+  const need = Math.ceil(kpisHeight) + KPI_PAD;
+  return need > basePx ? need : null;
+}
+function fitKpis() {
+  const st = $('stage');
+  st.style.removeProperty('--kpih');
+  const room = kpiRoom($('kpis').offsetHeight, parseFloat(getComputedStyle(st).getPropertyValue('--kpih')));
+  if (room != null) st.style.setProperty('--kpih', room + 'px');
+}
+window.addEventListener('resize', fitKpis);
 
 // ---- 임무 단계 줄 ----
 function renderSteps(s) {
@@ -1933,37 +1987,125 @@ function estopAText(s, e) {
     default: return `로봇 정지 사유: ${reasons}`;
   }
 }
+// ---- 로봇별 비상 정지 (작업 31) ----
+// 로봇이 2대 이상이고 서버가 로봇별 값을 줄 때만 로봇별 줄·버튼을 보인다. 1대면 화면은 전과 같다 (R7)
+function estopPerRobot(s) {
+  return !!(s.estop && s.estop.per_robot && s.robot_order.length > 1);
+}
+// 위쪽 줄 첫째 줄: 관제가 어느 로봇에 보내는 중인지. 일부만 켰으면 「R2에만」으로 적는다 (R8)
+function estopSentTextMulti(s, e) {
+  const on = s.robot_order.filter((rid) => e.per_robot[rid] && e.per_robot[rid].sending);
+  if (on.length === s.robot_order.length) return `전체(${on.length}대)에 켬을 보내는 중 · 마지막 ${hms(e.last_on)}`;
+  if (on.length) return `${on.map((rid) => robotName(s, rid)).join('·')}에만 켬을 보내는 중 · 마지막 ${hms(e.last_on)}`;
+  if (e.last_off) return `관제가 해제를 보냄 ${hms(e.last_off)}`;
+  return '관제가 보낸 것 없음';
+}
+// 위쪽 줄 둘째 줄: 로봇별 확인 판정. 경고(확인 안 됨·관제가 켠 것 아님)를 앞에 두고 어느 로봇인지 적는다 (R8)
+function estopATextMulti(s, e) {
+  // 같은 판정의 로봇은 이름을 묶어 한 번만 적는다 (위쪽 줄이 길어지지 않게)
+  const names = (conf) => s.robot_order.filter((rid) => e.per_robot[rid] && e.per_robot[rid].confirmation === conf)
+    .map((rid) => esc(robotName(s, rid))).join('·');
+  const parts = [
+    names('unconfirmed') && `<span class="es-bad">⚠ ${names('unconfirmed')} 로봇 확인 안 됨</span>`,
+    names('other') && `<span class="es-bad">${names('other')} 비상 정지 중 (관제가 켠 것 아님)</span>`,
+    names('waiting') && `${names('waiting')} 로봇 확인 대기`,
+    names('confirmed') && `<span class="es-ok">${names('confirmed')} 로봇 비상 정지 확인</span>`,
+  ].filter(Boolean);
+  if (parts.length) return parts.join(' · ');
+  return '로봇 정지 사유: ' + s.robot_order.map((rid) => `${esc(robotName(s, rid))} ${estopReasonText(s, rid)}`).join(' · ');
+}
+// 로봇이 알린 정지 사유 (수신 전·단절 표시 포함). esc를 거친 문자열
+function estopReasonText(s, rid) {
+  const inp = s.robots[rid].inputs.stop_reason;
+  return inp.status === 'never' ? '수신 전' : esc(inp.value.label) + (inp.status === 'stale' ? ' (단절)' : '');
+}
+// 로봇 카드 아래 줄: 관제가 보낸 것과 로봇이 알린 것을 나눠 적고, 그 로봇만 켜고 끄는 버튼을 둔다 (R7·R8)
+function robotEstopRow(s, rid) {
+  const p = s.estop.per_robot[rid];
+  if (!p) return '';
+  const n = esc(robotName(s, rid));
+  const sent = p.sending ? `켬을 보내는 중` : p.last_off ? `해제를 보냄 ${hms(p.last_off)}` : '보낸 것 없음';
+  const conf = {confirmed: ' — <span class="es-ok">확인됨</span>', waiting: ' — 확인 대기',
+    unconfirmed: ' — <span class="es-bad">⚠ 확인 안 됨</span>', other: ' — <span class="es-bad">관제가 켠 것 아님</span>'}[p.confirmation] || '';
+  const alarm = p.confirmation === 'unconfirmed' || p.confirmation === 'other';
+  return `<div class="re${alarm ? ' re-alarm' : ''}" data-conf="${esc(p.confirmation)}"><span class="re-t"><b>관제</b> ${sent}<br><b>로봇</b> ${estopReasonText(s, rid)}${conf}</span>` +
+    `<button type="button" class="re-on" data-estop="${esc(rid)}" data-on="1" aria-label="${n} 비상 정지 켬 (이 로봇만)">${n} 정지</button>` +
+    `<button type="button" class="re-off" data-estop="${esc(rid)}" data-on="0" aria-label="${n} 비상 정지 해제 (이 로봇만)">${n} 해제</button></div>`;
+}
+// 기록 한 건의 대상. 로봇이 1대면 적지 않는다 (전과 같은 화면)
+function estopLogTarget(s, l) {
+  if (!estopPerRobot(s)) return '';
+  return ` · 대상 ${l.robot == null ? `전체(${(l.robots || []).length}대)` : esc(robotName(s, l.robot))}`;
+}
 function renderEstop(s) {
   const e = s.estop;
   if (!e) { $('es-txt').textContent = '비상 정지 상태 제공 안 됨'; return; }
+  const multi = estopPerRobot(s);
+  // 위쪽 큰 버튼은 늘 전체 대상이다. 2대 이상이면 버튼에 「전체」를 적는다 (R7)
+  // 버튼 글자는 달라질 때만 바꾼다 (누르는 중에 버튼 안이 바뀌지 않게). 좁은 창에서는 「전체」를 윗줄로 올린다
+  if ($('estop').classList.contains('es-multi') !== multi) {
+    $('estop').classList.toggle('es-multi', multi);
+    $('es-on').innerHTML = (multi ? '<span class="es-all">전체</span> ' : '') + '비상 정지 켬';
+    $('es-off').innerHTML = (multi ? '<span class="es-all">전체</span> ' : '') + '비상 정지 해제';
+  }
   $('estop').classList.toggle('es-alarm', e.confirmation === 'unconfirmed' || e.confirmation === 'other');
   const cv = s.shared.mission.status === 'never' ? null : s.shared.mission.value;
   const cj = cv && ['active', 'released', 'unknown'].includes(cv.estop) ? ` · 임무 서버 판단 ${cEstopView(cv).text.split(' ')[0]}` : '';
-  $('es-txt').innerHTML = `<b>${esc(estopSentText(e))}</b><br>${estopAText(s, e)}${cj}<br>임무 서버를 거치지 않고 로봇 안전 감시에 바로 보냄`;
+  const sent = multi ? estopSentTextMulti(s, e) : estopSentText(e);
+  $('es-txt').innerHTML = `<b>${esc(sent)}</b><br>${multi ? estopATextMulti(s, e) : estopAText(s, e)}${cj}<br>임무 서버를 거치지 않고 로봇 안전 감시에 바로 보냄`;
 }
-async function sendEstop(on) {
+// robot이 없으면 전체, 로봇 ID면 그 로봇에만 보낸다 (작업 31 R1)
+function estopBody(on, operator, robot) {
+  return robot == null ? {on, operator} : {on, operator, robot};
+}
+async function sendEstop(on, robot) {
   try {
-    const r = await fetchJson('/api/estop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on, operator: $('operator').value})});
+    const r = await fetchJson('/api/estop', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(estopBody(on, $('operator').value, robot))});
     if (!r.ok) alert('비상 정지 요청 실패: ' + (r.data && r.data.error ? r.data.error : `HTTP ${r.status}`));
   } catch (e) {
     alert('비상 정지를 보냈는지 확인되지 않았습니다 (관제 서버 응답 없음). 로봇을 직접 확인하고 로봇의 정지 수단을 쓰세요.');
   }
   poll();
 }
-function openEstopOffDialog() {
-  ui.dialog = {kind: 'estop_off'};
+// 해제 확인 창 문구. 로봇이 1대면 전과 같다. 2대 이상이면 대상(전체 / 로봇 이름)과 다른 로봇에 무엇이 나가는지 적는다 (R9)
+function estopOffDialogText(s, robot) {
+  const common = '해제해도 이전 목표로 다시 출발하지 않습니다(로봇 안전 규칙). 다시 움직이려면 새 요청이 필요합니다.<br>' +
+    '다른 곳(estop_key·명령줄)에서 켠 비상 정지도 이 해제로 풀릴 수 있습니다.';
+  if (!s || !estopPerRobot(s)) {
+    return {title: '비상 정지 해제 (로봇에 직접)', body: common,
+      note: '임무 서버를 거치지 않고 로봇 안전 감시에 False를 한 번 보냅니다.', ok: '비상 정지 해제'};
+  }
+  const names = (rids) => rids.map((rid) => esc(robotName(s, rid))).join('·');
+  if (robot != null) {
+    const n = esc(robotName(s, robot));
+    return {title: `${n} 비상 정지 해제 (이 로봇에만, 로봇에 직접)`,
+      body: `<b>대상: ${n} 한 대.</b> 다른 로봇에는 아무것도 보내지 않습니다(다른 로봇의 비상 정지는 그대로).<br>` + common,
+      note: `임무 서버를 거치지 않고 ${n} 로봇 안전 감시에만 False를 한 번 보냅니다.`, ok: `${n} 비상 정지 해제`};
+  }
+  const on = s.robot_order.filter((rid) => s.estop.per_robot[rid] && s.estop.per_robot[rid].sending);
+  const off = s.robot_order.filter((rid) => !on.includes(rid));
+  // 일부만 켠 상태: 관제가 켜지 않은 로봇에도 해제가 나간다는 것을 적는다 (그 로봇을 다른 곳에서 켰다면 풀릴 수 있다)
+  const partial = on.length && off.length
+    ? `지금 관제가 켬을 보내는 로봇은 ${names(on)}뿐입니다. 전체 해제는 관제가 켜지 않은 ${names(off)}에도 해제를 보냅니다.<br>` : '';
+  return {title: `전체 비상 정지 해제 (로봇 ${s.robot_order.length}대에 직접)`,
+    body: `<b>대상: 전체 (${names(s.robot_order)}).</b> ${partial}` + common,
+    note: '임무 서버를 거치지 않고 모든 로봇의 안전 감시에 False를 한 번씩 보냅니다.', ok: '전체 비상 정지 해제'};
+}
+function openEstopOffDialog(robot) {
+  const rid = typeof robot === 'string' ? robot : null;
+  ui.dialog = {kind: 'estop_off', robot: rid};
+  const t = estopOffDialogText(ui.s, rid);
   $('dlg-extra').innerHTML = '';
   $('dlg-ok').disabled = false;
-  $('dlg-title').textContent = '비상 정지 해제 (로봇에 직접)';
-  $('dlg-body').innerHTML = '해제해도 이전 목표로 다시 출발하지 않습니다(로봇 안전 규칙). 다시 움직이려면 새 요청이 필요합니다.<br>' +
-    '다른 곳(estop_key·명령줄)에서 켠 비상 정지도 이 해제로 풀릴 수 있습니다.';
-  $('dlg-note').textContent = '임무 서버를 거치지 않고 로봇 안전 감시에 False를 한 번 보냅니다.';
+  $('dlg-title').textContent = t.title;
+  $('dlg-body').innerHTML = t.body;
+  $('dlg-note').textContent = t.note;
   $('dlg-cancelnote').hidden = true;
-  $('dlg-ok').textContent = '비상 정지 해제';
+  $('dlg-ok').textContent = t.ok;
   $('dlg').classList.add('open');
 }
 $('es-on').onclick = () => sendEstop(true);
-$('es-off').onclick = openEstopOffDialog;
+$('es-off').onclick = () => openEstopOffDialog(null);
 
 function render(s) {
   ui.s = s;
@@ -2055,7 +2197,7 @@ function closeDialog() {
 $('dlg-cancel').onclick = closeDialog;
 $('dlg-ok').onclick = () => {
   const d = ui.dialog;
-  if (d && d.kind === 'estop_off') { closeDialog(); sendEstop(false); return; }
+  if (d && d.kind === 'estop_off') { closeDialog(); sendEstop(false, d.robot); return; }
   if (d && d.kind === 'close_on_site') {
     // 체크값을 그대로 on_site_confirmed로 보낸다. 사유는 적었을 때만 (작업 10 R4)
     d.args = {on_site_confirmed: $('dlg-confirm').checked};
@@ -2084,6 +2226,9 @@ document.addEventListener('click', (e) => {
   if (cctvSwap(e.target)) return;
   const ask = e.target.closest('[data-ask]');
   if (ask) { openDialog(ask.dataset.ask, ask.dataset.robot, ask.dataset.mission, ask.dataset.hold); return; }
+  // 로봇별 비상 정지 (작업 31): 켬은 바로, 해제는 확인 창을 거친다
+  const es = e.target.closest('[data-estop]');
+  if (es) { if (es.dataset.on === '1') sendEstop(true, es.dataset.estop); else openEstopOffDialog(es.dataset.estop); return; }
   const sel = e.target.closest('[data-select]');
   if (sel) { selectRobot(sel.dataset.select); return; }
   const cp = e.target.closest('[data-copy]');
