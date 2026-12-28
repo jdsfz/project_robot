@@ -109,7 +109,7 @@ class _Node:
     def get_logger(self):
         return _Log()
 
-    def set_estop(self, on, operator, t_recv=None):
+    def set_estop(self, on, operator, t_recv=None, robot=None):
         if operator is not None and not isinstance(operator, str):
             raise ValueError('operator')
         self.calls.append((on, operator, t_recv))

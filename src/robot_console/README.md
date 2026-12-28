@@ -15,11 +15,15 @@ C의 관제 연동 계약이 아직 없어서, C 응답은 모의(mock)로 만�
   - 기한이 지난 뒤 응답이 오면 반영하되, "늦은 응답"으로 함께 표시합니다.
   - A 결과는 C가 수락한 요청에만 반영합니다.
 - **취소 버튼은 비상 정지가 아닙니다.** 버튼 바로 아래와 확인 창에 항상 안내합니다. 비상 정지는 A의 안전 감시(`safety_monitor`)가 담당합니다.「비상 시에는 화면 위 비상 정지 버튼」을 함께 안내합니다.
-- **비상 정지 버튼(전체, 머리줄)** — 정지 자체는 A의 안전 감시가 하고, D는 `estop` 값을 낼 뿐입니다.
+- **비상 정지 버튼(머리줄은 전체, 로봇 2대 이상이면 로봇별 버튼 추가)** — 정지 자체는 A의 안전 감시가 하고, D는 `estop` 값을 낼 뿐입니다.
   - 「켬」은 확인 없이 한 번 눌러 바로 True를 내고(HTTP 요청 처리 안에서), 켠 동안 노드 타이머가 1 s마다 True를 다시 냅니다(브라우저가 끊겨도 계속. A가 재시작하면 estop이 False로 돌아가기 때문). 「해제」는 확인 창을 거쳐 False를 한 번만 내고 반복을 멈춥니다. 다른 곳(estop_key·명령줄)에서 켠 것은 D가 계속 풀지 않습니다. 노드 시작·종료 때는 아무것도 내지 않습니다.
-  - 설정된 모든 로봇의 토픽에 같은 값을 냅니다. C 연결 상태와 무관합니다.
+  - 머리줄 버튼은 설정된 모든 로봇의 토픽에 같은 값을 냅니다. C 연결 상태와 무관합니다.
+  - **로봇별 정지·해제(작업 31, 사용자 결정 12-28 오후).** 로봇이 2대 이상이면 왼쪽 로봇 카드마다 그 로봇 이름이 붙은 「R2 정지」·「R2 해제」가 있고, 머리줄 버튼은 「전체 비상 정지 켬」·「전체 비상 정지 해제」로 적힙니다. 로봇이 1대면 로봇별 버튼·줄이 없고 화면은 전과 같습니다.
+    - 로봇별 「정지」는 그 로봇의 `{접두어}/safety/estop`에만 True를 바로 내고 1 s마다 그 로봇에만 다시 냅니다. 로봇별 「해제」는 확인 창(대상 로봇 이름, 「다른 곳에서 켠 비상 정지도 이 해제로 풀릴 수 있습니다」)을 거쳐 그 로봇에만 False를 한 번 내고 그 로봇의 반복을 멈춥니다. 다른 로봇에는 아무것도 내지 않습니다.
+    - 일부만 켠 뒤 「전체 켬」을 누르면 모든 로봇에 True를 내고 반복합니다. 이미 켜 둔 로봇의 켠 시각은 바뀌지 않습니다. 「전체 해제」는 D가 켜지 않은 로봇에도 False를 한 번씩 냅니다(확인 창에 「관제가 켜지 않은 R1에도 해제를 보냅니다」로 적힘).
+    - 확인 판정은 로봇별입니다. 그 로봇을 켠 시각부터 그 로봇의 stop_reason 기한 안에 그 로봇이 비상 정지를 알리는지 봅니다(단조 시계). 카드 아래 줄에 「관제 — 보낸 것」과 「로봇 — 알린 정지 사유·판정」을 나눠 적고, 머리줄에는 「R2에만 켬을 보내는 중」처럼 일부만 켠 상태와 어느 로봇이 어떤 판정인지 적습니다. 한 대라도 「확인 안 됨」이거나 D가 켜지 않았는데 비상 정지 중이면 머리줄과 그 로봇 줄이 빨간 배경이 됩니다.
   - 상태는 「D가 보낸 것」과 「A 확인(`/safety/stop_reason`)」을 나눠 보입니다. D가 켬을 보냈는데 stop_reason 기한 안에 A가 비상 정지로 바뀌지 않으면 「A 확인 안 됨」입니다. D가 켠 것이 아닌 비상 정지도 「비상 정지 중 (D가 켠 것 아님)」으로 보입니다.
-  - 켬·해제는 요청 이력 맨 위 「비상 정지 기록」에 남습니다(C 요청 3단계가 아님). `POST /api/estop`, `/api/state`의 `estop` 키.
+  - 켬·해제는 요청 이력 맨 위 「비상 정지 기록」에 남습니다(C 요청 3단계가 아님). 로봇이 2대 이상이면 줄마다 「대상 R2」·「대상 전체(2대)」가 붙습니다. `POST /api/estop`, `/api/state`의 `estop` 키(아래 「HTTP API」).
 - **입력마다 마지막 수신 시각을 보여 줍니다.** 기한이 지나면 "단절"로 바꾸고, 마지막 값은 흐리게 남겨서 현재값처럼 보이지 않게 합니다. 한 번도 받지 않은 입력은 "수신 전"입니다.
 - **확인 필요** 목록은 서버가 만듭니다: C 출동 보류(운영자 승인 대기), 확인 안 된 요청, A 확인 대기 요청, 단절 입력. 원인이 풀리면 사라집니다. 한 번도 받지 않은 입력(수신 전)은 단절이 아니므로 넣지 않습니다.
 - **배정 로봇은 C 값만 표시합니다.** C가 주지 않으면 「제공 안 됨」입니다. 로봇이 1대여도 D가 배정을 추정하지 않습니다.
@@ -45,8 +49,9 @@ launch 인자는 다음과 같습니다.
 | `scenario` | `demo` | 가짜 관측 시나리오 (`demo`, `static`) |
 | `mock_mode` | `normal` | 모의 C 응답 방식 (아래 표) |
 | `use_sim_time` | `false` | Gazebo와 함께 쓸 때 `true` |
-| `camera_transport` | `raw` | 탑재 카메라 수신 방식. `raw`(`/camera/image_raw`) 또는 `compressed`(`/camera/image_raw/compressed`, 실물 Pi). 다른 값이면 노드가 시작하지 않음 (작업 27) |
-| `mission_link` | `mock` | 임무 연결. `mock`(모의) 또는 `tcp`(임무 서버, 주소는 `console.yaml`의 `mission_tcp_host`·`mission_tcp_port`) (작업 27) |
+| `camera_transport` | 안 주면 `console.yaml` 값(`raw`) | 탑재 카메라 수신 방식. `raw`(`/camera/image_raw`) 또는 `compressed`(`/camera/image_raw/compressed`, 실물 Pi). 다른 값이면 노드가 시작하지 않음 (작업 27) |
+| `mission_link` | 안 주면 `console.yaml` 값(`mock`) | 임무 연결. `mock`(모의) 또는 `tcp`(임무 서버, 주소는 `console.yaml`의 `mission_tcp_host`·`mission_tcp_port`) (작업 27) |
+`camera_transport`·`mission_link`와 아래 로봇 목록 세 인자는 **준 경우에만** 노드에 넘깁니다(작업 30). 안 주면 `config/console.yaml`의 같은 이름 값이 쓰이므로, yaml만 고쳐도 launch 실행에 반영됩니다. 괄호 안은 저장소 `console.yaml`의 지금 값입니다. 나머지 인자(`fake_observations`·`scenario`·`mock_mode`·`use_sim_time`)는 전과 같이 표의 기본값이 항상 넘어갑니다.
 
 | `mock_mode` | 동작 | 확인할 화면 |
 |---|---|---|
@@ -65,13 +70,18 @@ Gazebo 영상과 위치까지 보려면 다른 터미널에서 `raspbot_bringup`
 
 | 인자 | 기본값 | 설명 |
 |---|---|---|
-| `robots` | `[r1]` | 로봇 ID 목록 |
-| `robot_names` | `[R1]` | 화면에 보일 이름 목록 |
-| `robot_prefixes` | `['']` | 로봇별 토픽 접두어 목록. 빈 값이면 접두어 없는 토픽(`/odom` 등) |
+| `robots` | 안 주면 `console.yaml` 값(`[r1]`) | 로봇 ID 목록 |
+| `robot_names` | 안 주면 `console.yaml` 값(`[R1]`) | 화면에 보일 이름 목록 |
+| `robot_prefixes` | 안 주면 `console.yaml` 값(`['']`) | 로봇별 토픽 접두어 목록. 빈 값이면 접두어 없는 토픽(`/odom` 등) |
 
-ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 길이가 다르거나 이 규칙을 어기면 launch가 고쳐 주지 않고 노드가 사유를 로그에 남기고 시작하지 않습니다. 로봇 namespace 규칙은 팀 합의 전 잠정값입니다.
+ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 길이가 다르거나 이 규칙을 어기면 launch가 고쳐 주지 않고 노드가 사유를 로그에 남기고 시작하지 않습니다(이때 노드 프로세스는 1로 끝나지만 `ros2 launch` 자체는 0으로 끝납니다).
 
-`ros2 launch`로 띄우면 이 세 인자의 값(안 주면 위 기본값)이 `config/console.yaml`의 같은 이름 값보다 뒤에 적용됩니다. 그래서 `console.yaml`의 로봇 목록만 고쳐서는 launch 실행에 반영되지 않습니다. 인자로 주거나, `ros2 run`에 `--params-file`로 직접 띄울 때만 yaml 값이 쓰입니다.
+값은 한 대여도 대괄호로 묶은 문자열 목록으로 씁니다. `robots:=r1`처럼 목록이 아니거나 `robot_names:=[1,2]`처럼 문자열 목록이 아니면 고쳐서 받지 않고, 어느 인자가 틀렸는지와 형식 예를 담은 사유로 끝납니다(작업 30). launch 실행은 노드를 띄우기 전에 launch가 이 사유를 내고 1로 끝나고, `ros2 run … -p robots:=r1`처럼 노드를 직접 띄우면 노드가 같은 사유를 로그에 남기고 1로 끝납니다.
+
+    robots='r1': 대괄호로 묶은 문자열 목록이어야 합니다 (예: robots:=[r1,r2], 한 대여도 대괄호를 씁니다)
+ 로봇 namespace 규칙은 팀 합의 전 잠정값입니다.
+
+`ros2 launch`에 이 세 인자를 주면 그 값이 `config/console.yaml`의 같은 이름 값보다 뒤에 적용됩니다. 안 주면 넘기지 않으므로 `console.yaml`의 로봇 목록이 그대로 쓰입니다(작업 30. 그 전에는 안 줘도 1대 기본값이 넘어가 yaml 값이 가려졌습니다). 세 목록은 길이가 같아야 하므로, 일부만 주면 나머지는 yaml 값과 맞아야 합니다.
 
 ### 로봇 2대 실행 (작업 29)
 
@@ -82,7 +92,8 @@ ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴�
 
 - 로봇마다 `{접두어}/camera/image_raw`·`{접두어}/odom`·`{접두어}/robot/status`·`{접두어}/safety/stop_reason`을 구독합니다. 인식 결과(`/perception/observations`)·지도(`/map`)는 접두어 없는 공통 입력 하나입니다.
 - **`fake_observations:=false`를 붙입니다.** 가짜 관측 노드는 접두어 없는 `/perception/observations` 하나에만 내고 로봇 수와 관계없이 같은 가짜 대상을 냅니다. 로봇 2대 실행에서 빼지 않으면(기본 `true`) 공통 「인식 결과」에 가짜 대상이 그대로 보입니다(12-28 확인).
-- **비상 정지 버튼은 설정된 모든 로봇의 `{접두어}/safety/estop`에 같은 값을 냅니다(로봇을 골라 정지하지 않음).** 위 예에서는 `/r1/safety/estop`과 `/r2/safety/estop` 둘 다입니다. 로봇별 정지·해제는 없습니다(사용자 결정 12-28).
+- **머리줄의 「전체 비상 정지」 버튼은 설정된 모든 로봇의 `{접두어}/safety/estop`에 같은 값을 냅니다.** 위 예에서는 `/r1/safety/estop`과 `/r2/safety/estop` 둘 다입니다. **로봇을 골라 정지·해제할 수도 있습니다(작업 31, 사용자 결정 12-28 오후).** 로봇 카드 아래의 「R2 정지」·「R2 해제」는 `/r2/safety/estop`에만 냅니다. 모의 로봇 2대로 확인했습니다(12-28, 실물 미확인): R2만 켜면 `/r2/…`에만 True가 반복되고 `/r1/…`에는 아무것도 나가지 않았습니다.
+- 같은 자리(둘 다 odom 원점 등)에 있는 로봇은 지도 표식이 겹칩니다. 표식 위치는 받은 값 그대로 두고, 크게 본 지도에서는 이름표를 위로 쌓아 둘 다 보이게 하며 작은 지도 창에는 아래쪽에 「같은 자리 R1 R2」를 적습니다(작업 30). 떨어져 있으면 전과 같이 각자 표식에 이름표가 붙습니다.
 - 노드를 직접 띄울 때는 `ros2 run robot_console console_node --ros-args --params-file install/robot_console/share/robot_console/config/console.yaml -p "robots:=[r1,r2]" -p "robot_names:=[R1,R2]" -p "robot_prefixes:=[/r1,/r2]"`처럼 같은 값을 파라미터로 줍니다.
 
 설정값(포트, 단절 기한, 응답 기한)은 `config/console.yaml`에 있습니다. 기한 값은 모두 팀 합의 전 잠정값입니다.
@@ -99,9 +110,9 @@ PC(관제)와 Pi(로봇)의 `ROS_DOMAIN_ID`가 같아야 합니다. PC 모의 �
     source /opt/ros/jazzy/setup.bash && source install/setup.bash
     ros2 launch robot_console console.launch.py fake_observations:=false camera_transport:=compressed
 
-- `camera_transport:=compressed`: 실물 카메라는 압축 영상(`/camera/image_raw/compressed`)만 Wi-Fi로 받을 수 있습니다. 인자를 빼면 비압축 토픽을 구독해 카메라가 「수신 전」으로 남습니다.
+- `camera_transport:=compressed`: 실물 카메라는 압축 영상(`/camera/image_raw/compressed`)만 Wi-Fi로 받을 수 있습니다. 인자를 빼면 `console.yaml`의 값(저장소 기본 `raw`)대로 비압축 토픽을 구독해 카메라가 「수신 전」으로 남습니다. 실물 전용 PC라면 `console.yaml`의 `camera_transport`를 `compressed`로 바꿔 두고 인자를 빼도 됩니다(작업 30).
 - `fake_observations:=false`: 가짜 인식 결과를 띄우지 않습니다(띄우면 실물 화면에 가짜 대상이 섞임).
-- 임무 서버 없이 띄우면 임무 칸은 **모의** 값이고 화면에 「모의」라고 표시됩니다. 모의 임무를 빼려면 `mission_link:=tcp`를 덧붙입니다. 임무 서버가 없으면 임무 서버 줄이 「수신 전 · 다시 접속 중」입니다.
+- 임무 서버 없이 띄우면 임무 칸은 **모의** 값이고 화면에 「모의」라고 표시됩니다. 모의 임무를 빼려면 `mission_link:=tcp`를 덧붙입니다(또는 `console.yaml`의 `mission_link`를 `tcp`로). 임무 서버가 없으면 임무 서버 줄이 「수신 전 · 다시 접속 중」입니다.
 - PC 모의에서 로봇 쪽은 다른 터미널에서 같은 `ROS_DOMAIN_ID`로 `ros2 launch raspbot_bringup real.launch.py mock:=true`(모터 없이)와 시험 발행기를 띄웠습니다.
 
 ### 연결 전 확인 순서
@@ -269,9 +280,22 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
 | GET | `/api/camera.jpg?robot=r1` | 그 로봇의 마지막 카메라 영상. 영상이 없거나 모르는 로봇이면 404 |
 | GET | `/api/camera.jpg?robot=r1&after=N` | 카메라 새 프레임 대기(C-D2). 번호가 `N`과 **다른** 프레임이 있으면 바로, 없으면 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`(그 프레임 번호). 프레임이 없거나 기한 안에 새 프레임이 없으면 204. `after`가 0 이상 18자리 이하 정수가 아니면 400, 모르는 로봇은 404(헤더 없음), 그 프레임의 JPEG 변환 실패는 404 + `X-Frame-Seq`. 노드를 다시 띄우면 번호가 1부터 다시 시작하므로 `after`가 서버 번호보다 크면 기다리지 않고 마지막 프레임을 줌 |
 | POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator", "hold_id", "args"}` (아래 응답 코드) |
-| POST | `/api/estop` | 비상 정지. 본문 `{"on": true/false, "operator"}`. `on`이 bool이 아니면 400. 받은 처리 안에서 바로 A `safety/estop`에 냄 |
+| POST | `/api/estop` | 비상 정지. 본문 `{"on": true/false, "operator", "robot"}`. `robot`은 선택(작업 31): 없거나 `null`이면 설정된 모든 로봇, 설정된 로봇 ID면 그 로봇만. 모르는 ID·문자열이 아닌 값은 400이고 아무것도 내지 않음(전부로 바꿔 내지 않음). `on`이 bool이 아니면 400. 받은 처리 안에서 바로 대상 로봇의 `{접두어}/safety/estop`에 냄. 응답 `{on, operator, wall, latency_ms, robot, robots}`(`robot`은 받은 대상·전부면 `null`, `robots`는 값을 낸 로봇 ID 목록) |
 
 `/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`), `attention`(확인 필요 항목, 서버가 정렬), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `request_hints`(종류별 C 수락 조건 안내), `no_a_kinds`(C 수락에서 끝나는 종류, A 단계 없음), `mock`, `cctv`(`{enabled, topic, transport, name}`, 작업 19; `shared.cctv`에도 `enabled`·`rx_hz`가 붙음). 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
+
+`/api/state`의 `estop` 키(작업 31에서 로봇별 값을 더함. 기존 키는 그대로이고 로봇이 1대면 값도 전과 같습니다):
+
+| 키 | 뜻 (일부 로봇만 켠 경우 포함) |
+|---|---|
+| `sending` | 한 대에라도 켬을 보내는 중이면 `true` |
+| `on_since` | 켬을 보내는 로봇들 가운데 가장 먼저 켠 시각(벽시계). 아무 데도 안 보내면 `null` |
+| `last_on`·`last_off` | 어느 로봇에든 마지막으로 True(1 s 반복 포함)·False를 낸 시각 |
+| `confirmation` | 로봇별 판정을 하나로 줄인 값. `unconfirmed` → `other` → `waiting` → `confirmed` → `none` 순서로 가장 앞선 것. 한 대라도 `unconfirmed`·`other`면 전체도 그 값(경고)이라, 다른 로봇의 `confirmed`에 가려지지 않음 |
+| `repeat_sec`·`last_latency_ms`·`robots` | 반복 주기, 마지막 요청의 수신→발행 지연(ms), 설정된 로봇 ID 목록 |
+| `log` | 켬·해제 기록(최신순). 기존 키 `kind`·`label`·`operator`·`wall`·`latency_ms`에 `robot`(받은 대상, 전부면 `null`)·`robots`(값을 낸 로봇 ID 목록)를 더함. 요청 한 건에 한 줄 |
+| `per_robot` (새 키) | `{로봇 ID: {sending, on_since, last_on, last_off, confirmation}}`. `confirmation`은 그 로봇만 본 판정: `none`(안 보냄·비상 정지 아님), `waiting`(켠 뒤 그 로봇의 stop_reason 기한 전), `confirmed`(그 로봇이 비상 정지를 알림), `unconfirmed`(기한이 지나도 알리지 않음·단절·수신 전), `other`(D가 안 켰는데 그 로봇이 비상 정지 중) |
+| `sending_robots` (새 키) | 켬을 보내는 로봇 ID 목록(설정 순서) |
 
 `POST /api/request` 응답 코드:
 
@@ -326,4 +350,4 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
     colcon test --packages-select robot_console
     colcon test-result --verbose --test-result-base build/robot_console
 
-`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를 시험합니다.
+`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를 시험합니다.
