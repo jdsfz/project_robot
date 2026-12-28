@@ -105,8 +105,8 @@ source install/setup.bash
 - 세 장비가 같은 LAN에 있어야 합니다. WSL2 기본 NAT에서는 Pi에서 WSL로 들어오지 못해 토픽이 안 보일 수 있습니다(12-22에 Pi → WSL ping 실패).
   네이티브 Ubuntu나 WSL `networkingMode=mirrored`가 후보이며, 어느 쪽도 이 구성으로는 확인하지 않았습니다.
 - Pi의 카메라·로봇 노드는 각 담당(A·B) 문서대로 먼저 띄웁니다.
-- **Pi 5의 `raspbot_bringup real.launch.py`는 카메라가 기본으로 꺼져 있습니다**(`camera` 기본값 `false`). 카메라까지 보려면 A가
-  `camera:=true`를 붙여 띄워야 합니다(Pi에 `usb_cam` 필요). 빼면 `/camera/image_raw/compressed`가 나오지 않습니다.
+- **Pi 5의 `raspbot_bringup real.launch.py`는 카메라를 기본으로 켭니다**(12-23 A 변경 #121, Pi에 `usb_cam` 필요). `mock:=true`이거나
+  `camera:=false`이면 꺼지고 `/camera/image_raw/compressed`가 나오지 않습니다.
 - **같은 launch가 모터 드라이버도 켭니다**(`mock` 기본값 `false`). 카메라나 연결만 확인하려고 띄우지 마세요. 띄우는 시점과 바퀴 안전
   조치는 A와 정합니다.
 

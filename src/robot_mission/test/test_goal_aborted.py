@@ -125,6 +125,26 @@ def test_one_retry_then_further_resumes_are_refused(make):
     assert json.loads(log[0])['reasons'] == ['abort_retry_used']
 
 
+def test_resume_clears_the_reason_and_the_log_keeps_it(make):
+    r = moving(make)
+    abort(r)
+    fresh(r)
+    assert resume(r)[0]
+    assert r.state.phase == 'sent' and r.state.reason == ''
+    r.reply('accepted')
+    assert (r.state.phase, r.state.reason) == ('moving', '')
+    log = r.bridge.controller.db.execute(
+        "SELECT data FROM dispatch_log WHERE kind='resume' ORDER BY seq DESC LIMIT 1").fetchone()
+    assert json.loads(log[0])['waited_for'] == 'goal_aborted'
+
+
+def test_refused_resume_keeps_the_reason(make):
+    r = moving(make)
+    abort(r)          # no newer observation yet
+    assert not resume(r)[0]
+    assert (r.state.phase, r.state.reason) == ('operator_wait', 'goal_aborted')
+
+
 def test_resent_retry_request_runs_once(make):
     r = moving(make)
     abort(r)

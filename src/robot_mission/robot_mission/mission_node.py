@@ -37,6 +37,9 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
 - Goal header stamp 0 (C-A1 #2).
 - sim_redispatch_ns and sim_auto_cooldown_ns, auto mode only: no automatic trip to the
   same target key, or to anyone, for that long after a mission ended (OPEN-08).
+- sim_receipt_grace_ns (0 = off, 1 s in the mock and Gazebo files): in the receipt wait C
+  sits out that long a target that B reports as TEMPORARILY_LOST. The rule is agreed with
+  B (12-20) and approved by the user (12-24); 1 s was never measured. Not for STALE.
 - sim_min_battery (team decision pending, OPEN-08), sim_frame_timeout_ns (B's
   observation timeout, not agreed with B, C-B1 #4), sim_loaded (no load sensor).
 - sim_frame_receipt_timeout_ns (unset by default, env=gazebo only, at most 2 s): wall
@@ -185,7 +188,7 @@ class MissionNode(Node):
         given = given_parameters(self)
         config = SimConfig(**{name: declare('sim_' + name, default)
                               for name, default in defaults.items()})
-        for name in ('redispatch_ns', 'auto_cooldown_ns'):
+        for name in ('redispatch_ns', 'auto_cooldown_ns', 'receipt_grace_ns'):
             value = getattr(config, name)
             if (isinstance(value, bool) or not isinstance(value, (int, float))
                     or not math.isfinite(value) or value < 0):
@@ -719,6 +722,8 @@ class MissionNode(Node):
         goal accepted meanwhile, or a lost first cancel) are canceled once more.
         """
         self.closing = True
+        if self.console is not None:
+            self.console.shutting_down = True   # the TCP link closes only after this
         if self.link is None:
             # mock: a move that went out just before the stop signal is canceled too.
             goal = self.bridge.shutdown_cancel()
@@ -1106,14 +1111,16 @@ def main(args=None):
     finally:
         stopper.cleanup()
         if node is not None:
-            try:
-                node.close_d_link()     # first: no TCP request runs during the cleanup
-            except Exception as error:  # noqa: B902 - never block shutdown
-                node.get_logger().error(f'D link close failed: {error!r}')
+            # The cancel goes out before anything that may wait. TCP requests that still
+            # arrive meanwhile are answered shutting_down (closing), never run.
             try:
                 node.cancel_own_goals()
             except Exception as error:  # noqa: B902 - never block shutdown
                 node.get_logger().error(f'shutdown cancel failed: {error!r}')
+            try:
+                node.close_d_link()
+            except Exception as error:  # noqa: B902 - never block shutdown
+                node.get_logger().error(f'D link close failed: {error!r}')
             if stopper.extra:
                 node.get_logger().info(
                     f'{stopper.extra} more stop signal(s) during the shutdown cleanup; '

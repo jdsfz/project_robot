@@ -233,6 +233,10 @@ class Controller:
         # restart of C nothing can lift that lock.
         self._estop_due = ''
         self._frames, self._rx_ns = {}, {}  # newest frame and its arrival, by camera
+        # (receipt wait, since when) of the target loss that wait is sitting out, kept
+        # until that wait is left once the grace ran out. Only in memory: a restart of C
+        # locks the mission anyway.
+        self._missed = None
         self._conflicts = {}  # newest stamp that came with two contents, by camera
         self.receive_refusal = []  # why the latest receive event was refused
         self.db = sqlite3.connect(path, isolation_level=None)
@@ -525,6 +529,51 @@ class Controller:
             return ''
         return seen.reason
 
+    def _sit_out(self, m, frame, now, reason):
+        """
+        Return reason as a receipt wait takes it: '' while it sits out a short target loss.
+
+        Only while the robot stands in the receipt wait, only while B itself still reports
+        this very track as TEMPORARILY_LOST, and for receipt_grace_ns at most. A receipt
+        is still refused meanwhile (_receipt_observation), and nothing moves. Every other
+        loss (input, session, expiry, another or no track) asks the operator at once.
+        Agreed with B (12-20) and approved by the user (12-24); STALE is not part of it.
+
+        The limit runs on the clock from the look that first saw the loss, not on how
+        often C looks: only a look before the limit that finds the target back ends the
+        loss. At or after it the wait ends as target_lost even when nothing looked in
+        between and the same track is tracked again; another loss seen then keeps its name.
+        """
+        grace = self.settings.receipt_grace_ns
+        if not grace or m.phase != 'receipt':
+            self._missed = None
+            return reason
+        if self._overdue(m, now):
+            return reason or follow.TARGET_LOST     # _missed stays: see _overdue
+        if (reason != follow.TARGET_LOST
+                or follow.check_target(frame, m.target, now_ns=now).detail
+                != intake.TEMPORARILY_LOST):
+            self._missed = None
+            return reason
+        wait = (m.goal, m.since_ns)     # a reconfirmed target starts a new wait
+        if self._missed is None or self._missed[0] != wait:
+            self._missed = (wait, now)
+        return ''
+
+    def _overdue(self, m, now):
+        """
+        Whether the loss this receipt wait sits out has used up receipt_grace_ns.
+
+        True from the limit on until the wait is left, whatever B reports by then, so a
+        look that fails to store its result and a receipt asked first change nothing. The
+        goal ID and the start of the wait name the wait, so a loss of an earlier wait or
+        mission never counts.
+        """
+        grace = self.settings.receipt_grace_ns
+        return bool(grace and self._missed and m.phase == 'receipt'
+                    and self._missed[0] == (m.goal, m.since_ns)
+                    and now - self._missed[1] >= grace)
+
     @staticmethod
     def _out_of_view(m, seen):
         """
@@ -601,7 +650,7 @@ class Controller:
                             'loading')
                 or (m.phase == 'pending' and m.issued)):
             return False, None
-        reason = self._loss(m, inputs, frame, now)
+        reason = self._sit_out(m, frame, now, self._loss(m, inputs, frame, now))
         if m.phase in ('receipt', 'loading') and inputs.robot_session not in (None, m.session):
             # A restarted while the operator hands over: that A can take no return goal
             # of this mission. Ask the operator (cancel closes it) instead of waiting on.
@@ -909,8 +958,9 @@ class Controller:
             if reasons:
                 self._log('refused', now, {'reasons': reasons, **data}, request_id)
                 return reasons
-            self._log('resume', now, data, request_id)
+            self._log('resume', now, {**data, 'waited_for': m.reason}, request_id)
             m.next_goal()
+            m.reason = ''   # why it waited is over; the log above keeps it
             m.delivery, m.last_ns = delivery, now
             if m.point == 'locker':
                 m.locker_seq += 1
@@ -1067,6 +1117,7 @@ class Controller:
             data |= {'waited_for': m.reason, 'previous_goal': m.goal if m.claim_ns else ''}
             self._log('resume_return', now, data, request_id)
             m.next_goal()
+            m.reason = ''   # why it waited is over; the log above keeps it
             m.return_seq += 1
             m.basis['return_resumed_by'] = operator
             m.phase = 'sent'
@@ -1410,6 +1461,10 @@ class Controller:
         seen = follow.check_target(frame, m.target, now_ns=now)
         if seen.action is not None:
             return None, reasons + [seen.reason]
+        if self._overdue(m, now):
+            # The target is back, but only after the grace of its loss ran out and before
+            # any look could end the wait: the next watch asks the operator (_sit_out).
+            return None, reasons + [follow.TARGET_LOST]
         ob = next(o for o in frame.observations if o.track_id == m.target[2])
         if time_to_ns(ob.last_seen) <= m.since_ns:
             reasons.append('old_observation')
