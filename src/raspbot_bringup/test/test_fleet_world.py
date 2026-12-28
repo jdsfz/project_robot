@@ -21,6 +21,10 @@ def test_world_and_bridge_use_separate_topics():
         gz_topics[name] = {e.text for e in models[name].iter()
                            if e.tag == 'topic' or e.tag.endswith('_topic')}
         assert all(t.startswith(f'/{name}/') for t in gz_topics[name])
+        # 대기 구역은 로봇마다 하나, 시작 위치와 같은 자리
+        area = models[f'standby_area_{name}'].find('pose').text.split()
+        assert area[:2] == models[name].find('pose').text.split()[:2]
+    assert 'standby_area' not in models
     assert models['r2'].find('pose').text.startswith('0.7 -3.2')
 
     shared = yaml.safe_load((REPO / 'src/raspbot_bringup/config/bridge.yaml').read_text())

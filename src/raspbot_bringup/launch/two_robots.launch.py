@@ -15,8 +15,8 @@ from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 PKG = Path(get_package_share_directory('raspbot_bringup'))
-# 시작 위치 (map). r1 은 원래 위치(make_classroom.py ROBOT, 사용자 결정 12-28), r2 는 그 옆 0.7 m
-STARTS = {'r1': ('0.0', '-3.2', '1.5708'), 'r2': ('0.7', '-3.2', '1.5708')}
+# 시작 위치 = 대기 구역 (map). two_robots_gazebo.launch.py STARTS 와 같음 (사용자 결정 12-28)
+STARTS = {'r1': ('0.0', '-3.54', '1.5708'), 'r2': ('0.7', '-3.54', '1.5708')}
 
 
 def include(name, args):

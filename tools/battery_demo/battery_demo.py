@@ -31,7 +31,7 @@ AISLE_X = (-1.225, 1.225)       # 세로 통로 가운데 (make_classroom.py 랙
 AISLE_Y = [room.FIRST_ROW_Y - room.ROW_GAP * (i + 0.5) for i in range(3)]   # 랙 줄 사이 가운데
 RECORD = Path(__file__).with_name('record.py')
 VENV = Path(os.environ.get('PPE_VENV', Path.home() / 'venvs' / 'ppe-train'))
-HOMES = {'r1': room.STANDBY_POSE, 'r2': (0.7, -3.2, 1.571)}     # two_robots.launch.py STARTS 와 같음
+HOMES = {'r1': (0.0, -3.54, 1.571), 'r2': (0.7, -3.54, 1.571)}   # two_robots.launch.py STARTS 와 같음
 PEOPLE = {w['name']: (w['x'], w['y']) for w in room.WORKERS if w['helmet'] is None}
 
 # 이름, 규칙을 쓰나, 시작 배터리, 알림(작업자)
@@ -111,7 +111,8 @@ def run_scene(number, args):
     result = {'scene': number, 'title': title, 'rule': use_rule, 'start': start, 'events': []}
     t0 = time.monotonic()
     status, clients, stops = {}, {}, {}
-    homes = {r: HOMES[r] for r in start}
+    # 1대 월드(상황 6)는 대기 구역이 원래 자리 그대로
+    homes = {r: HOMES[r] if len(start) > 1 else room.STANDBY_POSE for r in start}
     for r in homes:
         ns = f'/{r}' if len(homes) > 1 else ''      # 1대면 접두어 없음 (D-A2)
         node.create_subscription(RobotStatus, f'{ns}/robot/status',

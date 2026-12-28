@@ -32,6 +32,8 @@ def fleet_world(sdf, starts, models_dir):
     world.find('physics/max_step_size').text = PHYSICS_STEP
     base = next(m for m in world.findall('model') if m.get('name') == MODEL)
     world.remove(base)
+    standby = next(m for m in world.findall('model') if m.get('name') == 'standby_area')
+    world.remove(standby)
     for name, (x, y, yaw) in starts.items():
         model = copy.deepcopy(base)
         model.set('name', name)
@@ -43,6 +45,10 @@ def fleet_world(sdf, starts, models_dir):
             if e.tag == 'topic' or e.tag.endswith('_topic'):
                 e.text = f'/{name}' + e.text.strip().removeprefix(f'/{MODEL}')
         world.append(model)
+        area = copy.deepcopy(standby)       # 로봇마다 자기 대기 구역 = 시작 위치 (바닥 초록 표시)
+        area.set('name', f'standby_area_{name}')
+        area.find('pose').text = f'{x} {y} 0 0 0 {yaw}'
+        world.append(area)
     return ET.tostring(root, encoding='unicode')
 
 
