@@ -212,6 +212,59 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
   -p use_sim_time:=true -p mission_link:=tcp -p mission_tcp_port:=<임무 포트> -p http_port:=<웹 포트>
 ```
 
+### 중계 2판 (CTM2) (작업 33)
+
+위 설명은 전문 1판(`telemetry_version: 1`, 기본) 기준입니다. `telemetry_version: 2`를 주면 임무 서버 중계의 새 판(CTM2)에 붙습니다. 정수 1·2만 받고, 다른 값이거나 `input_link: ros`와 2의 조합이면 노드가 시작하지 않습니다. 중계도 같은 판(`C_TELEMETRY_VERSION=2`)으로 떠 있어야 하며, 판이 다르면 「지원하지 않는 전문 판」으로 보이고 계속 다시 접속합니다. 1판으로 두면 동작은 전과 같습니다.
+
+```bash
+# 로봇 1대
+ros2 launch robot_console console.launch.py fake_observations:=false \
+  input_link:=telemetry telemetry_version:=2 telemetry_port:=18766
+# 로봇 2대 (중계도 C_TELEMETRY_ROBOTS=r1,r2 로 떠 있어야 함). 목록 셋의 길이는 같아야 하므로
+# robot_names·robot_prefixes도 2개를 준다 (robot_prefixes 값은 2판에서 쓰이지 않음)
+ros2 launch robot_console console.launch.py fake_observations:=false \
+  input_link:=telemetry telemetry_version:=2 robots:=[r1,r2] robot_names:=[R1,R2] robot_prefixes:=[/r1,/r2]
+# CCTV 영상·CCTV 인식 결과를 보이려면 (2판에서는 구독할 이름이 아니라 「켬」 표시. 빈 값이 아닌 문자열이면 됨)
+# on·true·1 같은 값은 bool·정수로 읽혀 노드가 시작하지 못하므로 토픽 이름처럼 문자열로 읽히는 값을 준다
+ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telemetry_version:=2 \
+  -p cctv_topic:=/cctv/image_raw/compressed -p cctv_observations_topic:=/perception/cctv/observations
+```
+
+launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_port`는 준 경우에만 노드에 넘기고, 안 주면 `console.yaml` 값이 쓰입니다.
+
+| | `ros` | `telemetry` 1판 (CTM1) | `telemetry` 2판 (CTM2) |
+|---|---|---|---|
+| 전문 머리 | — | `!4sBI` (표식·종류·길이) | `!4sBBI` (표식·종류·로봇 번호·길이) |
+| 로봇별 입력 다섯 가지 | ROS 직접 구독 | 중계 (종류 1~5) | 중계 (종류 1~5, 로봇 번호 1·2) |
+| 지도 | `/map` 직접 구독 | `/map` 직접 구독 | 중계 (종류 6) |
+| CCTV 영상·CCTV 인식 결과 | 직접 구독 | 직접 구독 | 중계 (종류 7·8) |
+| 비상 정지 | `{접두어}/safety/estop` 직접 발행 | 직접 발행 | 같은 TCP로 중계에 보냄 (종류 9), 중계가 로봇에 냄 |
+| 관제 노드의 ROS 구독·발행 | 있음 | 지도·CCTV·비상 정지만 | **없음** (`/parameter_events`·`/rosout`만) |
+| 로봇 구성 | `robots`·`robot_prefixes` | r1 하나·접두어 없음 | `[r1]` 또는 `[r1, r2]` (번호 1→r1, 2→r2) |
+| 연결 확인 전문 | — | 없음 | 종류 0 (중계가 보낼 것이 없을 때 1 s마다) |
+| 수신이 끊겼을 때 | 입력별 기한 | `silent` 뒤 `max(15, 5×silence)` s에 재접속 | `telemetry_silence_sec`(기본 3 s) 무수신이면 바로 끊고 재접속 |
+
+2판에서 알아 둘 것:
+
+- **로봇 번호.** 전문의 로봇 번호 1은 `r1`, 2는 `r2`로만 읽습니다. 설정(`robots`)에 없는 번호의 전문은 버리고 `/api/state.input_link.dropped`에 셉니다(형식 오류가 아니라 연결은 유지). `robot_prefixes`는 받고 형식 검사도 하지만 **쓰이지 않습니다**(토픽 접두어는 중계 쪽 설정이 정함). 빈 값이 아니면 시작할 때 로그로 알립니다.
+- **CCTV 켬.** `cctv_topic`·`cctv_observations_topic`은 구독할 토픽 이름이 아니라 「켬」 표시로만 쓰입니다. 빈 값이 아니면 중계가 준 값을 보이고, 빈 값이면 받은 전문을 버리고 셉니다. `cctv_transport`는 쓰이지 않습니다(늘 압축 영상).
+- **「연결됨」의 뜻.** TCP 접속만으로는 「연결됨」이 아닙니다. 이 연결에서 올바른 2판 머리를 한 번 받은 뒤부터 「연결됨」이고 그때부터 비상 정지를 보낼 수 있습니다(판이 다른 중계에 정지 요청을 보낸 것으로 세지 않기 위함).
+- **연결 확인 전문(종류 0)** 은 수신 시각만 갱신합니다. 입력 값이 아니므로 로봇·지도 칸은 「수신 전」 그대로입니다. 값이 계속 흐르면 중계는 이 전문을 보내지 않습니다.
+- **비상 정지 경로.** 「켬」은 누른 요청 처리 안에서 바로 1번 보내고 켠 동안 1 s마다 다시 보냅니다. 「해제」는 1번만 보냅니다. 대상은 늘 로봇 ID별로 보냅니다(전체 = 설정된 로봇마다 한 전문씩, 빈 대상 「모두」는 쓰지 않음 — 관제가 모르는 로봇을 켜거나 풀지 않게).
+  - **보낼 수 없으면 쌓아 두지 않습니다.** 중계가 끊겼거나 이 연결에서 아직 받은 것이 없으면 `POST /api/estop`이 503과 사유를 돌려주고 화면에 「정지 요청을 보낼 수 없음(중계 끊김)」을 보입니다. 이때 **현장의 정지 수단을 쓰세요.**
+  - 실패한 「켬」은 관제가 켬 상태로 기억합니다. 다시 연결되면 바로 보내고 1 s 반복을 이어갑니다(정지 쪽이 안전한 방향). 실패한 「해제」는 상태를 바꾸지 않고 **나중에 보내지도 않습니다.** 다시 연결된 뒤 로봇 주변을 확인하고 다시 눌러야 합니다.
+  - 「보냄」은 중계 소켓에 썼다는 뜻이지 로봇이 받았다는 뜻이 아닙니다. 확인은 로봇의 정지 사유(종류 5)로만 판정합니다. 중계가 끊겼거나 지금 연결에서 새 정지 사유를 못 받은 로봇은 옛 값으로 「확인」을 보이지 않고 「지금 정지 여부 모름」으로 보입니다.
+  - 해제 확인 창은 중계를 거쳐 **늦게 닿을 수 있음**과 로봇 주변 확인을 안내합니다.
+- **`/api/state`에 더한 키**(기존 키는 그대로): `input_link.version`, `version_mismatch`, `ready`, `packets`의 종류(연결 확인·지도·CCTV 포함), `dropped`·`dropped_by`, `estop_sent`, `estop_send_failures`, `last_estop{on, targets, wall, age_s(단조 경과)}`, `last_estop_failure`; `estop.path`(`ros`|`relay`), `estop.can_send`, `estop.reason_stale_robots`; `observations_by_robot`(2판만, 화면에는 아직 쓰지 않음).
+
+한계와 **확인하지 않은 것**:
+
+- 같은 PC의 실제 `telemetry_server`(2판)와 모의 로봇(`real.launch.py mock:=true`)으로 1대·2대를 한 번씩 확인했습니다. **SSH 터널 경유, 실물 로봇(Pi)에서는 확인하지 않았습니다.** 3 s 무수신 기한과 1 s 연결 확인 주기도 실물·터널에서 재지 않은 잠정값입니다.
+- **늦은 해제를 관제는 막지 않습니다.** 터널·망이 밀리면 해제가 누른 뒤 한참 지나 로봇에 닿을 수 있고, 관제는 얼마나 늦게 닿았는지 알 수 없습니다(전문에 보낸 시각이 없음. 해제 신선도 확인·원격 해제 제한은 이번 범위 밖). 중계 쪽에는 자기 프로세스가 멈췄다 돌 때 쌓인 해제를 버리는 장치가 있으나(임무 서버 `telemetry_server.py` 설명) 관제 쪽에서 이를 시험하지 않았습니다.
+- 켬의 1 s 반복도 중계가 받은 순서대로 로봇에 낼 뿐이므로, 중계가 멈춘 동안에는 로봇에 닿지 않습니다. 소프트웨어 정지 요청이며 하드웨어 정지와 같지 않습니다.
+- 로봇 2대일 때 인식 결과(종류 2) 공통 칸은 첫 로봇 것만 보입니다. 로봇별 값은 `/api/state.observations_by_robot`에만 있습니다.
+- 기본값은 여전히 1판이며 임무 서버의 시연 스크립트·어댑터는 이 경로를 쓰지 않습니다.
+
 ## CCTV 영상 (작업 19)
 
 설정 `cctv_topic`(기본 빈 값 = 꺼짐, 구독을 만들지 않음)에 토픽을 주면(예: `-p cctv_topic:=/cctv/image_raw`) 그 토픽 하나를 공통 입력으로 구독합니다. `cctv_transport`는 `raw`·`compressed`만 받고 다른 값이면 노드가 시작하지 않습니다. 신뢰성은 `camera_reliability`를 그대로 씁니다(auto면 reliable로 받다가 맞지 않으면 best_effort로 다시 구독). 화면은 가운데 카메라 칸 오른쪽 아래의 작은 영상이며, 눌러 탑재 카메라와 맞바꿔 크게 봅니다. 크게 볼 때 이름·해상도·**영상 헤더 stamp**(시뮬 시간일 수 있음)·마지막 수신·수신 Hz를 보입니다. 이번 범위는 영상뿐이며 CCTV 관측(박스)은 그리지 않습니다.

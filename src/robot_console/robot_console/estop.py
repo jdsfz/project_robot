@@ -18,6 +18,8 @@ LOG_KEEP = 50
 KIND_ON = 'on'
 KIND_OFF = 'off'
 KIND_LABELS = {KIND_ON: '비상 정지 켬 (로봇에 직접)', KIND_OFF: '비상 정지 해제 (로봇에 직접)'}
+# 작업 33 R9: 중계 2판(CTM2)에서는 같은 TCP 연결로 중계에 보내고 중계가 로봇에 낸다 (로봇에 직접이 아님)
+KIND_LABELS_RELAY = {KIND_ON: '비상 정지 켬 (중계 경유)', KIND_OFF: '비상 정지 해제 (중계 경유)'}
 
 # A 확인 판정
 CONF_NONE = 'none'               # D가 켠 것도, A가 비상 정지인 것도 아님
@@ -41,14 +43,20 @@ class EstopController:
         self.next_due = None
         self.log = []                 # 요청 기록: {'kind', 'label', 'operator', 'wall', 'latency_ms'}
 
-    def turn_on(self, now, wall, operator, latency_ms=None):
-        """켬 한 번을 눌렀다. 지금 내야 할 값 목록(True 하나)을 돌려준다."""
+    def turn_on(self, now, wall, operator, latency_ms=None, sent=True):
+        """
+        켬 한 번을 눌렀다. 지금 내야 할 값 목록(True 하나)을 돌려준다.
+
+        sent=False는 「켬을 눌렀지만 지금은 내보내지 못했다」(작업 33 R7, 중계 끊김)이다. 켬 상태는 기억하되
+        마지막으로 낸 시각은 바꾸지 않고, 보낼 수 있게 되면 바로 내도록 반복 시각을 지금으로 둔다.
+        """
         if not self.on:
             self.on_since_wall = wall
             self.on_since = now
         self.on = True
-        self.last_on_wall = wall
-        self.next_due = now + self.repeat_sec
+        if sent:
+            self.last_on_wall = wall
+        self.next_due = now + self.repeat_sec if sent else now
         self._record(KIND_ON, operator, wall, latency_ms)
         return [True]
 
@@ -62,9 +70,13 @@ class EstopController:
         self._record(KIND_OFF, operator, wall, latency_ms)
         return [False]
 
+    def is_due(self, now):
+        """켠 상태이고 반복 시각이 되었는지 (상태를 바꾸지 않고 보기만 한다)."""
+        return self.on and self.next_due is not None and now >= self.next_due
+
     def due(self, now, wall):
         """켠 동안 반복 시각이 되었으면 [True], 아니면 []. 꺼져 있으면 아무것도 내지 않는다."""
-        if not self.on or self.next_due is None or now < self.next_due:
+        if not self.is_due(now):
             return []
         self.next_due = now + self.repeat_sec
         self.last_on_wall = wall
@@ -157,8 +169,9 @@ class EstopFleet:
     잠금은 부르는 쪽(노드의 lock)이 잡는다. 이 클래스 안에서는 시계를 읽지 않는다.
     """
 
-    def __init__(self, robot_ids, repeat_sec=REPEAT_SEC):
+    def __init__(self, robot_ids, repeat_sec=REPEAT_SEC, labels=None):
         self.repeat_sec = float(repeat_sec)
+        self.labels = dict(KIND_LABELS if labels is None else labels)   # 기록에 남길 문구 (경로별)
         self.units = {rid: EstopController(self.repeat_sec) for rid in robot_ids}
         self.last_latency_ms = None
         self.log = []
@@ -176,17 +189,32 @@ class EstopFleet:
         self.check_target(robot)
         return list(self.units) if robot is None else [robot]
 
-    def turn_on(self, now, wall, operator, robot=None, latency_ms=None):
+    def turn_on(self, now, wall, operator, robot=None, latency_ms=None, failed=None):
         """
         대상을 켠다. 대상마다 True를 바로 한 번 낸다.
 
         이미 켜진 로봇은 켠 시각을 바꾸지 않고 반복 주기만 지금부터 다시 센다 (EstopController와 같음).
+        failed(사유 문구)를 주면 「켬을 눌렀지만 내보내지 못했다」로 기록한다: 켬 상태는 기억하고 기록에
+        사유를 남긴다 (작업 33 R7).
         """
         targets = self._targets(robot)
         out = [(rid, v) for rid in targets
-               for v in self.units[rid].turn_on(now, wall, operator, latency_ms)]
-        self._record(KIND_ON, operator, wall, latency_ms, robot, targets)
+               for v in self.units[rid].turn_on(now, wall, operator, latency_ms,
+                                                sent=failed is None)]
+        self._record(KIND_ON, operator, wall, latency_ms, robot, targets, failed)
         return out
+
+    def off_failed(self, wall, operator, robot, failed):
+        """
+        해제를 눌렀지만 내보내지 못했다 (작업 33 R7). 기록만 남기고 어떤 로봇의 상태도 바꾸지 않는다.
+
+        해제는 나중에 다시 보내지 않으며, 켜 둔 로봇은 켠 상태 그대로다 (다시 연결되면 켬이 이어진다).
+        """
+        self._record(KIND_OFF, operator, wall, None, robot, self._targets(robot), failed)
+
+    def due_robots(self, now):
+        """반복 주기가 된 로봇 ID (상태를 바꾸지 않는다). 보낼 수 있는지 먼저 볼 때 쓴다."""
+        return [rid for rid, unit in self.units.items() if unit.is_due(now)]
 
     def turn_off(self, now, wall, operator, robot=None, latency_ms=None):
         """대상을 끈다. 꺼져 있던 로봇에도 False를 한 번 낸다 (다른 곳에서 켠 것도 풀 수 있게)."""
@@ -204,12 +232,14 @@ class EstopFleet:
         """지금 켬을 보내는 로봇 ID (설정 순서)."""
         return [rid for rid, unit in self.units.items() if unit.on]
 
-    def _record(self, kind, operator, wall, latency_ms, robot, targets):
+    def _record(self, kind, operator, wall, latency_ms, robot, targets, failed=None):
         self.last_latency_ms = latency_ms
-        self.log.append({'kind': kind, 'label': KIND_LABELS[kind], 'operator': operator,
+        self.log.append({'kind': kind, 'label': self.labels[kind], 'operator': operator,
                          'wall': wall, 'latency_ms': latency_ms,
                          # 대상: robot이 None이면 전부. robots는 그때 값을 낸 로봇들
                          'robot': robot, 'robots': list(targets)})
+        if failed is not None:
+            self.log[-1]['failed'] = failed   # 내보내지 못한 요청 (사유). 보낸 요청에는 이 키가 없다
         del self.log[:-LOG_KEEP]
 
     def view(self, stop_inputs, wall, now=None):
