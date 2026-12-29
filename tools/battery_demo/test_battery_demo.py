@@ -6,7 +6,7 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from battery_demo import (can_take, next_corner, next_to_charge, PATROL,  # noqa: E402,I100
+from battery_demo import (body_gap, can_take, farther, next_corner, next_to_charge, PATROL,  # noqa: E402,I100
                           paths_meet, PEOPLE, pick, required, robot_ahead, stop_pose)
 
 NEAR = {'r1': 1.8, 'r2': 1.1}
@@ -64,6 +64,33 @@ def test_stop_pose_faces_person_from_the_aisle():
         sx, sy, yaw = stop_pose(x, y)
         assert abs(sy - y) < 0.05 and 0.4 < abs(x - sx) < 1.0
         assert math.cos(yaw) * (x - sx) > 0
+
+
+def test_far_or_blocked_robot_needs_more():
+    assert farther((0.0, -3.54), [], 6.0) < 0.1                         # 집에서는 정해 둔 37 % 그대로
+    far = {'r2': farther((-1.225, 2.3), [], 6.0)}
+    assert pick({'r2': 38.7}, ['r2'], NEAR, 0, more=far) is None        # 12-29: 받았다가 충전 앞에서 꺼짐
+    assert next_to_charge({'r2': 38.7}, ['r2'], far) == 'r2'
+    full = farther((-2.0, -3.455), ['r1'], 6.0)                         # 충전을 마치면 막혀 있어도 받음
+    assert pick({'r2': 80.0}, ['r2'], NEAR, 1, more={'r2': full}) == 'r2'
+
+
+def test_body_gap_uses_heading():
+    up = math.pi / 2
+    assert abs(body_gap((0, 0, 0), (0.3, 0, 0)) - 0.09) < 1e-9          # 앞뒤로
+    assert abs(body_gap((0, 0, up), (0.3, 0, up)) - 0.134) < 1e-9       # 나란히
+    assert body_gap((0, 0, 0), (0.18, 0.05, 0.7)) == 0.0                # 닿음
+
+
+def test_stop_pose_beside_a_broken_robot():
+    x, y = PEOPLE['worker4_no_helmet']
+    usual = stop_pose(x, y)
+    assert stop_pose(x, y, [(1.225, -1.3)]) == usual            # 멀리서 고장나면 원래 자리
+    for dy in (-0.1, 0.1):
+        broken = (usual[0], usual[1] + dy)
+        sx, sy, yaw = stop_pose(x, y, [broken])
+        assert math.dist((sx, sy), broken) >= 0.6 and math.dist((sx, sy), (x, y)) < 1.0
+        assert abs(math.atan2(y - sy, x - sx) - yaw) < 1e-6
 
 
 def test_second_robot_waits_only_while_paths_meet():

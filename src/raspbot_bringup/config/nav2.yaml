@@ -119,7 +119,7 @@ planner_server:
     GridBased:
       plugin: "nav2_navfn_planner::NavfnPlanner"
       tolerance: 0.2
-      use_astar: true
+      use_astar: false   # true 면 길이 있어도 가끔 경로를 못 만듦 (12-29: 고장난 로봇을 돌아갈 때 573개 중 7개, false 는 0개)
       allow_unknown: false
 
 behavior_server:

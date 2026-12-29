@@ -19,7 +19,8 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.signals import SignalHandlerOptions
 
 ROBOT_R = 0.14          # m, 차체(209 x 166 mm) 대각선의 절반
-PERSON_R = 0.20
+PERSON_R = 0.30         # 0.20 이면 랙 사이에 선 사람 옆 4 cm 틈으로 경로가 나서 못 지나감 (12-29)
+STUCK_R = 0.35          # 비상 정지로 선 로봇. 통로(폭 0.85) 옆 틈으로 비집다 끼어서(12-29) 다른 통로로 돌게 함
 
 
 def paint(shape, origin, res, discs):
@@ -56,7 +57,9 @@ class FleetObstacles(Node):
     def on_status(self, name, m):
         # 위치가 끊기면 마지막 자리를 그대로 둠 (사라진 것으로 보고 지나가면 부딪힘)
         if m.pose_valid:
-            self.poses[name] = (m.pose.position.x, m.pose.position.y, ROBOT_R)
+            stuck = m.stop_reason == RobotStatus.STOP_ESTOP
+            self.poses[name] = (m.pose.position.x, m.pose.position.y,
+                                STUCK_R if stuck else ROBOT_R)
 
     def tick(self):
         if self.map is None:

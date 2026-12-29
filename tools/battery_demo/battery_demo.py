@@ -7,7 +7,9 @@
 모두 Gazebo 에서 돌고(6 만 로봇 1대) --mock 이면 1~5 를 모의 로봇과 RViz 로 돌린다.
 상황 1~5 의 CCTV 알림은 모의(작업자 좌표를 그대로 씀). 상황 6·9·10 은 B 의 CCTV 인식
 (/perception/cctv/observations)이 확정한 미착용자에게 간다.
-상황 10 은 통합 시험: 3명 미착용 → 둘 다 출동 → 돌아오며 차례로 충전 → 전원 착용 뒤 순찰 → 벗은 사람에게 다시 전달.
+상황 10 은 통합 시험: 3명 미착용 → 둘 다 출동 → 돌아오며 차례로 충전 → 전원 착용 뒤 순찰 → 벗은 사람에게 다시 전달
+→ 그 로봇이 고장 → 남은 로봇이 이어받음.
+로봇 고장(10~12)은 비상 정지로 흉내 내고, 고장인지는 /robot/status 의 정지 사유로 알아낸다.
 적재·수령 확인은 2 초 기다리는 것으로 대신한다.
 """
 import argparse
@@ -28,8 +30,12 @@ JOB, BACK = 25.0, 12.0          # 이번 일 + 돌아갈 양 % (사용자 결정
 FULL = 80.0                     # 충전을 끝내는 % (제안값, C 와 미합의)
 SPEED = 8.0                     # 배터리 배속: 이동 24 %/분 → 일 한 번이 위의 값과 비슷해짐
 PAIR_SPEED = 6.0                # 상황 1~5 를 Gazebo 로 돌릴 때. 일 한 번이 JOB + BACK 과 비슷해짐
-GAZEBO_SPEED = 3.0              # Gazebo 는 실제 시간보다 느린데 배터리는 벽시계로 닳아서 더 낮게
+GAZEBO_SPEED = 3.0              # 상황 6·9. 배터리는 시뮬 시간으로 닳음
+BODY = (0.105, 0.083)           # 차체 절반 크기 m (nav2.yaml footprint)
 WAIT = 0.5 * SPEED              # 앞에 일이 하나 있을 때 기다리며(약 1 분) 쓰는 %
+PER_M = 1 / 3                   # 1 m 가는 데 쓰는 % (배속 1). 상황 5 실측: 6 배속에 4.6 m 9.5 %
+NEAR = 2.1                      # 집에서 선반까지 m. JOB 은 여기서 출발할 때의 값
+DETOUR = 9.6                    # 고장난 로봇이 통로를 막으면 다른 통로로 왕복하며 더 가는 m
 CLEAR = 1.0                     # 선반·충전 자리에서 다른 로봇이 이만큼(m) 떨어져야 들어감
 APART = 0.6                     # 두 로봇의 갈 길이 이보다(m) 가까우면 나중 로봇은 출발을 미룸
 AISLE_X = (-1.225, 1.225)       # 세로 통로 가운데 (make_classroom.py 랙 배치)
@@ -53,9 +59,14 @@ SCENES = {
     6: ('Gazebo 1대: CCTV 인식 → 충전 → 전달', True, {'r1': 30}, None),    # None = CCTV 인식으로 받음
     9: ('Gazebo 2대: CCTV 인식 → 로봇 고르기 → 전달, 다른 로봇은 충전', True,
         {'r1': 30, 'r2': 80}, None),        # 7·8 은 작업자 이동 시연용으로 비워 둠
-    10: ('통합: 3명 미착용, 둘 다 배터리 빠듯 → 전달 → 차례로 충전 → 순찰 → 다시 전달', True,
+    10: ('통합: 3명 미착용 → 전달 → 차례로 충전 → 순찰 → 다시 전달 중 고장 → 이어받기', True,
          {'r1': 50, 'r2': 45}, None),
+    11: ('전달하러 가던 로봇 고장 → 다른 로봇이 이어받음', True, {'r1': 80, 'r2': 80}, [W4]),
+    12: ('알림 2건, 한 대 고장, 남은 로봇은 충전 중 → 충전 뒤 둘 다 이어받음', True,
+         {'r1': 30, 'r2': 80}, [W2, W4]),
 }
+BREAKS = {10: 4, 11: 1, 12: 1}  # 상황: 몇 번째 출동한 로봇이 고장나나
+BREAK_AT = 2.0                  # 안전모를 싣고 선반에서 이만큼(m) 갔을 때 고장
 WHOLE = 10                      # 통합 시험 번호
 UNCOVER = 'worker3_helmet'      # 통합 시험에서 처음부터 안전모를 벗겨 둘 작업자 (월드에는 미착용이 2명뿐)
 
@@ -65,15 +76,23 @@ def required(ahead):
     return JOB + BACK + WAIT * ahead
 
 
-def pick(battery, idle, distance, ahead, use_rule=True):
+def farther(at, blocked, speed):
+    """집이 아닌 곳에서 출발하거나 길이 막혀 더 가는 만큼의 배터리 %. 랙 때문에 가로·세로로 감."""
+    walk = abs(at[0] - room.HELMET_POSE[0]) + abs(at[1] - room.HELMET_POSE[1])
+    return PER_M * speed * (max(0.0, walk - NEAR) + (DETOUR if blocked else 0.0))
+
+
+def pick(battery, idle, distance, ahead, use_rule=True, more=None):
     """쉬는 로봇 중 (배터리가 되는) 가장 가까운 로봇. 없으면 None. 배터리를 모르면(NaN) 안 보냄."""
-    ok = [r for r in idle if not use_rule or battery[r] >= required(ahead)]
+    more = more or {}
+    ok = [r for r in idle if not use_rule or battery[r] >= required(ahead) + more.get(r, 0.0)]
     return min(ok, key=lambda r: (distance[r], r), default=None)
 
 
-def next_to_charge(battery, idle):
+def next_to_charge(battery, idle, more=None):
     """충전 자리가 비었을 때 보낼 로봇: 일을 못 받는 로봇 중 가장 적게 남은 것."""
-    low = [r for r in idle if battery[r] < required(0)]
+    more = more or {}
+    low = [r for r in idle if battery[r] < required(0) + more.get(r, 0.0)]
     return min(low, key=lambda r: battery[r], default=None)
 
 
@@ -100,16 +119,34 @@ def paths_meet(a, b):
     return any(math.dist(p, q) < APART for p in points(a) for q in points(b))
 
 
+def body_gap(a, b):
+    """두 로봇 (x, y, yaw) 의 차체 사이 간격 m. 0 이면 닿음."""
+    def one_way(p, q):          # p 의 네 모서리에서 q 의 차체까지
+        gaps = []
+        for sx, sy in ((1, 1), (1, -1), (-1, -1), (-1, 1)):
+            c, s = math.cos(p[2]), math.sin(p[2])
+            dx = p[0] + sx * BODY[0] * c - sy * BODY[1] * s - q[0]
+            dy = p[1] + sx * BODY[0] * s + sy * BODY[1] * c - q[1]
+            c, s = math.cos(q[2]), math.sin(q[2])
+            gaps.append(math.hypot(max(0.0, abs(dx * c + dy * s) - BODY[0]),
+                                   max(0.0, abs(dy * c - dx * s) - BODY[1])))
+        return min(gaps)
+    return min(one_way(a, b), one_way(b, a))
+
+
 def robot_ahead(me, target, other):
     """나보다 앞(목적지 쪽)에 다른 로봇이 있나. 서 있는 로봇의 자리로 순찰 가면 서로 기다리다 막힘 (12-29)."""
     return math.dist(other, target) < math.dist(me, target) \
         and paths_meet((me, target), (other, other))
 
 
-def stop_pose(x, y):
-    """사람 옆 통로에서 사람을 보고 서는 자리."""
+def stop_pose(x, y, broken=()):
+    """사람 옆 통로에서 사람을 보고 서는 자리. 고장난 로봇(자리 목록)이 거기 있으면 통로를 따라 비켜 섬."""
     ax = min(AISLE_X, key=lambda a: abs(a - x))
     ay = min(AISLE_Y, key=lambda a: abs(a - y))     # 인식 위치가 조금 틀려도 랙에 안 붙게
+    if any(math.dist((ax, ay), b) < APART for b in broken):
+        ay = max((ay - APART, ay + APART), key=lambda y: min(math.dist((ax, y), b) for b in broken))
+        return ax, ay, math.atan2(y - ay, x - ax)
     return ax, ay, 0.0 if x > ax else math.pi
 
 
@@ -152,7 +189,8 @@ def run_scene(number, args):
 
     title, use_rule, start, alerts = SCENES[number]
     gazebo, whole = not args.mock, number == WHOLE
-    limit = args.limit or (1200.0 if whole else 600.0)
+    speed = SPEED if args.mock else GAZEBO_SPEED if number in (6, 9) else PAIR_SPEED
+    limit = args.limit or (2400.0 if whole else 1200.0)
     if gazebo and len(start) > 1:               # 이 노드와 CCTV 인식도 launch 와 같은 통신 설정으로
         os.environ['FASTRTPS_DEFAULT_PROFILES_FILE'] = str(
             REPO / 'src' / 'raspbot_bringup' / 'config' / 'fastdds_udp.xml')
@@ -211,6 +249,10 @@ def run_scene(number, args):
     def position(r):
         p = status[r].pose.position
         return p.x, p.y
+
+    def body(r):
+        q = status[r].pose.orientation
+        return (*position(r), 2 * math.atan2(q.z, q.w))
 
     done, people, waiting = [], dict(PEOPLE) if alerts else {}, []
     headcount = len(alerts) if alerts else 3 if whole else 1
@@ -288,7 +330,9 @@ def run_scene(number, args):
     ready_at = dict.fromkeys(homes, 0.0)
     retries = dict.fromkeys(homes, 0)
     dead, shelf, dock = set(), [], []   # shelf·dock 은 그 자리를 잡은 로봇 (한 대만)
-    closest = math.inf
+    trips, breaking, halted = 0, None, set()    # 출동 횟수, 고장날 로봇, 비상 정지로 세운 로봇
+    closest = gap = math.inf
+    lowest = dict(start)
 
     def send(r, pose):
         g = NavigateToPose.Goal()
@@ -344,32 +388,55 @@ def run_scene(number, args):
             draw()
             if len(homes) > 1:
                 closest = min(closest, math.dist(position('r1'), position('r2')))
+                gap = min(gap, body_gap(body('r1'), body('r2')))
             level = battery()
+            lowest = {r: min(lowest[r], round(level[r], 1)) for r in homes}
             for r in homes:             # 배터리 0 = 로봇이 꺼짐. 모의 로봇은 안 멈추므로 비상 정지로 세움
                 if level[r] <= 0 and r not in dead:
                     dead.add(r)
                     say(f'{r} 배터리 0%, 그 자리에서 꺼짐 '
                         f'({position(r)[0]:.2f}, {position(r)[1]:.2f})')
-                if r in dead:
+                elif status[r].stop_reason == RobotStatus.STOP_ESTOP and r not in dead:
+                    dead.add(r)
+                    say(f'{r} 고장 감지, 그 자리에 멈춤 '
+                        f'({position(r)[0]:.2f}, {position(r)[1]:.2f})')
+                if r in dead and use_rule and plan[r]:      # 하던 일을 내놓음 (규칙 없는 상황 2 는 그대로)
+                    # shortcut: 선반·충전 자리에서 고장나면 그 자리가 막힌 채임. 사람이 치워야 함
+                    plan[r], goal[r] = [], None
+                    for spot in (shelf, dock):
+                        if r in spot:
+                            spot.remove(r)
+                    if job[r]:
+                        waiting.insert(0, job[r])
+                        say(f'{r} 가 하던 일({job[r]})을 다른 로봇에게 넘김')
+                        job[r], held = None, False
+                if r in dead | halted:
                     stops[r].publish(Bool(data=True))
+            if len(dead) == len(homes):
+                say('움직일 수 있는 로봇이 없음')
+                break
             free = [r for r in can_take(plan) if r not in dead]
+            more = {r: farther(position(r), dead, speed) for r in homes} if waiting else {}
             if waiting:
                 distance = {r: math.dist(position(r), room.HELMET_POSE[:2]) for r in homes}
-                r = pick(level, free, distance, len(shelf), use_rule)
+                r = pick(level, free, distance, len(shelf), use_rule, more)
                 if r:
                     who, held = waiting.pop(0), False
                     job[r] = who
-                    plan[r] = [('선반', room.HELMET_POSE), ('미착용자', stop_pose(*people[who])),
-                               ('집', homes[r])]
+                    spot = stop_pose(*people[who], [position(d) for d in dead])
+                    plan[r] = [('선반', room.HELMET_POSE), ('미착용자', spot), ('집', homes[r])]
+                    trips += 1
+                    if trips == BREAKS.get(number):
+                        breaking = r
                     goal[r] = None      # 집으로 가던 중이면 새 목표가 앞 목표를 대신함
                     free.remove(r)
-                    say(f'{r} 출동 → {who} (필요 {required(len(shelf)):.0f}%)' if use_rule
+                    say(f'{r} 출동 → {who} (필요 {required(len(shelf)) + more[r]:.0f}%)' if use_rule
                         else f'{r} 출동 → {who} (배터리 안 봄)')
                 elif not held and use_rule:
                     held = True
                     say(f'지금 보낼 로봇 없음 (필요 {required(len(shelf)):.0f}%), 알림 보관')
             if use_rule and not dock:
-                r = next_to_charge(level, free)     # 집으로 가던 로봇도 바로 충전하러 감
+                r = next_to_charge(level, free, more if waiting else None)     # 집으로 가던 로봇도 바로 충전하러 감
                 if r:
                     dock.append(r)
                     goal[r] = None
@@ -403,6 +470,12 @@ def run_scene(number, args):
                 if r in dead or not plan[r]:
                     continue
                 name, pose = plan[r][0]
+                if r == breaking and name == '미착용자' \
+                        and math.dist(position(r), room.HELMET_POSE[:2]) > BREAK_AT:
+                    if r not in halted:
+                        halted.add(r)
+                        say(f'{r} 를 고장냄 (비상 정지로 흉내)')
+                    continue
                 if goal[r] is None:
                     if now < ready_at[r]:
                         continue
@@ -464,7 +537,7 @@ def run_scene(number, args):
                 goal[r] = None
                 plan[r].pop(0)
             alive = [r for r in homes if r not in dead]
-            if len(done) + len(dead) >= wanted and not waiting and not dock \
+            if len(done) + (0 if use_rule else len(dead)) >= wanted and not waiting and not dock \
                     and (finished or not whole) \
                     and not any(plan[r] for r in alive) \
                     and not (use_rule and next_to_charge(level, alive)):
@@ -477,6 +550,7 @@ def run_scene(number, args):
         result.update(delivered=len(done), wanted=wanted, dead=sorted(dead),
                       retries=sum(retries.values()), cctv_worn=len(worn), patrol_legs=patrolled,
                       closest_m=round(closest, 2) if len(homes) > 1 else None,
+                      gap_m=round(gap, 3) if len(homes) > 1 else None, lowest=lowest,
                       seconds=round(time.monotonic() - t0, 1),
                       end={r: round(b, 1) for r, b in battery().items()})
         say(f"끝: 전달 {len(done)}/{wanted}, 꺼진 로봇 {sorted(dead) or '없음'}")
@@ -505,7 +579,7 @@ def main():
                         help='상황 1~5 를 Gazebo 없이 모의 로봇으로 (빠름, 서로 통과함)')
     parser.add_argument('--record', action='store_true',
                         help='상황 6 을 장면 카메라로 녹화 (부탁받았을 때만)')
-    parser.add_argument('--limit', type=float, help='상황 하나의 시한 (초, 기본 600, 통합 시험 1200)')
+    parser.add_argument('--limit', type=float, help='상황 하나의 시한 (초, 기본 1200, 통합 시험 2400)')
     parser.add_argument('--out', type=Path,
                         default=Path.home() / 'ppe_runs' / 'battery_demo'
                         / time.strftime('%m%d_%H%M%S'))
@@ -527,7 +601,8 @@ def main():
         if args.record:
             from record import compose
             compose(args.out)
-        solved = r['delivered'] == r['wanted'] and not r['dead'] and 'timeout' not in r
+        solved = r['delivered'] == r['wanted'] and len(r['dead']) == (number in BREAKS) \
+            and 'timeout' not in r
         ok &= solved == use_rule        # 규칙 없는 상황은 문제가 나야 예상대로
     print(f"{'모두 예상대로' if ok else '예상과 다른 상황 있음'}. 기록: {args.out}")
     return 0 if ok else 1
