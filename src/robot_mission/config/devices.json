@@ -1,0 +1,29 @@
+{
+  "robot-pi": {
+    "role": "sensors_motor_safety",
+    "model_prefix": "Raspberry Pi 5",
+    "robot_id": "r1",
+    "camera_id": "raspbot_cam_0",
+    "watch": [
+      "/cmd_vel", "/cmd_vel_teleop", "/cmd_vel_safe", "/safety/estop",
+      "/safety/stop_reason", "/ultrasonic", "/battery_state",
+      "/tf", "/tf_static", "/navigate_to_pose/_action/status"
+    ]
+  },
+  "sub-pi": {
+    "role": "navigation",
+    "model_prefix": "Raspberry Pi 4",
+    "robot_id": "r1",
+    "camera_id": null,
+    "watch": [
+      "/odom", "/tf", "/tf_static", "/ultrasonic", "/mission/heartbeat", "/cmd_vel_nav"
+    ]
+  },
+  "cctv-pi": {
+    "role": "fixed_cctv",
+    "model_prefix": "Raspberry Pi 4",
+    "robot_id": null,
+    "camera_id": "cctv_0",
+    "watch": ["/cctv/image_raw/compressed"]
+  }
+}

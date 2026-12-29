@@ -19,6 +19,7 @@ import urllib.error
 import urllib.request
 
 import pytest
+from robot_mission import telemetry_server, telemetry_wire as wire
 
 PKG = Path(__file__).resolve().parents[1]
 LAUNCH = PKG / 'launch' / 'pi_monitor.launch.py'
@@ -41,8 +42,24 @@ def test_plan_starts_only_the_relay_and_the_console():
     server, console = PM.plan('console.yaml')
     assert (server['package'], server['executable']) == ('robot_mission', 'telemetry_server')
     assert (console['package'], console['executable']) == ('robot_console', 'console_node')
-    assert server['additional_env'] == {'C_TELEMETRY_PORT': '18766'}
+    assert server['additional_env'] == {
+        'C_TELEMETRY_PORT': '18766', 'C_TELEMETRY_VERSION': '1', 'C_TELEMETRY_ROBOTS': 'r1'}
     assert server['parameters'] == [{'use_sim_time': False, 'camera_transport': 'compressed'}]
+
+
+@pytest.mark.parametrize('parent', [
+    {},
+    {'C_TELEMETRY_VERSION': '2'},
+    {'C_TELEMETRY_ROBOTS': 'r1,r2'},
+    {'C_TELEMETRY_VERSION': '2', 'C_TELEMETRY_ROBOTS': 'r1,r2'}])
+def test_plan_keeps_ctm1_and_r1_whatever_the_parent_environment_says(parent):
+    # D's console reads CTM1 only, so a CTM2 setting left in the shell must not reach the relay.
+    parent = {'C_TELEMETRY_PORT': '19999', **parent}
+    server, _ = PM.plan('console.yaml', telemetry_port='2')
+    env = {**parent, **server['additional_env']}    # launch: additional_env wins over the parent
+    version, robots = wire.version_from_env(env), wire.robots_from_env(env)
+    assert (version, robots, wire.port_from_env(env)) == (1, ('r1',), 2)
+    assert telemetry_server.check_setup(version, robots) == ('r1',)
 
 
 def test_plan_console_parameters():
@@ -223,6 +240,16 @@ def test_live_console_uses_our_relay_and_stops_cleanly(start):
     run.proc.send_signal(signal.SIGINT)
     assert run.proc.wait(15) == 0, run.text()
     assert run.pids('telemetry_server') == run.pids('console_node') == []
+
+
+def test_live_ctm2_left_in_the_shell_still_starts_a_ctm1_relay(start, monkeypatch):
+    monkeypatch.setenv('C_TELEMETRY_VERSION', '2')      # Run copies os.environ
+    monkeypatch.setenv('C_TELEMETRY_ROBOTS', 'r1,r2')
+    http, telemetry, mission = _free_ports(3)
+    run = start(http, telemetry, mission, 'cctv:=false')
+    run.wait_state(lambda s: s['input_link'].get('connects'))
+    assert f'C telemetry 127.0.0.1:{telemetry} (r1' in run.text(), run.text()
+    assert 'C telemetry CTM2' not in run.text()
 
 
 def test_live_used_telemetry_port_never_starts_the_console(start):

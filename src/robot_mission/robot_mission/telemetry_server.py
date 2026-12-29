@@ -32,7 +32,7 @@ D가 A·B ROS 입력을 직접 구독하지 않고 C에서 받도록 한 곳에 
 
 CTM2 (D-C4·D-C5 수용. C_TELEMETRY_VERSION=2 를 준 때만. 주지 않으면 위 CTM1 그대로다)
   전문은 telemetry_wire 의 CTM2, ROS 구독·정지 발행은 telemetry_ros2.install 이 만든다 (이 파일은
-  CTM2 에서 구독을 만들지 않는다). D 정식 수신기는 아직 CTM2 를 받지 못한다 (D 가 뒤에 병합).
+  CTM2 에서 구독을 만들지 않는다). D 정식 수신기는 input_link=telemetry, telemetry_version=2에서 CTM2를 받는다 (#146).
   실물·다른 장비에서 확인하지 않았다 (같은 PC 의 loopback 모의만).
   - 로봇: C_TELEMETRY_ROBOTS 기본 r1 (실물 1대, 접두어 없음). r1,r2 는 가상 시험 전용 (/r1 /r2).
     CTM1 에 r1,r2 를 주면 시작을 거부한다 (CTM1 은 로봇을 가리지 못함).
@@ -86,6 +86,17 @@ SEND_ORDER = (wire.KIND_STOP_REASON, wire.KIND_ROBOT_STATUS, wire.KIND_OBSERVATI
 VERSIONS = (1, 2)               # 1 CTM1 (기본), 2 CTM2
 HEARTBEAT_IDLE_SEC = 1.0        # D-C4 #2: 손님에게 이만큼 보낸 것이 없으면 heartbeat (잠정, C·D 임의)
 ESTOP_LOG_SEC = 5.0             # C 임의: 같은 정지 요청 로그를 다시 적는 간격 (전달은 매번 한다)
+# on_estop 이 돌려줄 수 있는 결과 (C 임의, 다른 파트 미합의). _estop() 참고
+ESTOP_DELIVERED = 'delivered'       # 요청한 로봇 모두에 냈다
+ESTOP_FAILED = 'failed'             # 하나라도 내지 못했다 (전체 요청의 일부 실패 포함)
+ESTOP_UNDELIVERED = 'undelivered'   # 받을 쪽이 닫혀 있어 내지 않았다
+ESTOP_REJECTED = 'rejected'         # 대상을 몰라 내지 않았다
+ESTOP_MESSAGES = {
+    ESTOP_DELIVERED: 'forwarded',
+    ESTOP_FAILED: 'on_estop failed to publish to all requested robots',
+    ESTOP_UNDELIVERED: 'on_estop closed, not forwarded',
+    ESTOP_REJECTED: 'on_estop refused the target, not forwarded',
+}
 # 아래 넷은 C 임의, 다른 파트 미합의 (늦은 해제 버리기)
 READ_TICK_SEC = 0.2             # 읽기 루프가 시각을 다시 재는 주기
 STALL_SEC = 2.0                 # 읽기 루프가 이만큼 멈춰 있었으면 쌓인 해제를 버린다 (D 3 s - heartbeat 1 s)
@@ -369,7 +380,8 @@ class TelemetryHub:
 
     version 1(기본)은 CTM1 그대로다. version 2(CTM2)는 모듈 설명의 'CTM2' 항목대로 heartbeat·
     지도 캐시·정지 요청 받기를 더한다. on_estop(on: bool, target: str)은 나중에 hub.on_estop 에
-    넣어도 된다 (telemetry_ros2.install 이 넣는다).
+    넣어도 된다 (telemetry_ros2.install 이 넣는다). on_estop 이 돌려준 값은 _estop() 에서
+    집계한다: 값을 돌려주지 않으면(None) delivered, 예외는 failed.
     """
 
     def __init__(self, host=wire.BIND_HOST, port=wire.DEFAULT_PORT,
@@ -403,8 +415,8 @@ class TelemetryHub:
         self.map_replayed = 0           # 새 손님에게 캐시한 지도를 보낸 수
         self._estop_lock = threading.Lock()
         self._estop_note = (None, 0.0)
-        # 정지 요청 수: 받음 / on_estop 에 넘김 / 대상이 설정에 없어 버림 / on_estop 이 없어 못 넘김 /
-        # on_estop 이 예외를 냄 / 읽기 루프가 멈춘 동안 쌓인 해제라 버림
+        # 정지 요청 수: 받음 / on_estop 이 냄 / 대상이 설정에 없어 버림 / on_estop 이 없거나 닫혀 못 넘김 /
+        # on_estop 이 예외를 내거나 하나라도 내지 못함 / 읽기 루프가 멈춘 동안 쌓인 해제라 버림
         self.estops = {'received': 0, 'delivered': 0, 'rejected': 0, 'undelivered': 0,
                        'failed': 0, 'late': 0}
         self._stop = threading.Event()
@@ -511,13 +523,18 @@ class TelemetryHub:
                 self._note('undelivered', on, target, client, 'no on_estop, not forwarded')
                 return
             try:
-                callback(on, target)
+                result = callback(on, target)
             except Exception as exc:  # noqa: B902 - 콜백이 틀려도 읽기 스레드는 다음 요청을 받는다
                 self.estops['failed'] += 1
                 self._note('failed', on, target, client, f'on_estop raised {exc!r}')
                 return
-            self.estops['delivered'] += 1
-            self._note('delivered', on, target, client, 'forwarded')
+            # 콜백이 내지 못했다고 알리면 delivered 로 세지 않는다 (예전 콜백의 None 은 delivered)
+            outcome = ESTOP_DELIVERED if result is None else result
+            if not isinstance(outcome, str) or outcome not in ESTOP_MESSAGES:
+                outcome = ESTOP_FAILED
+            text = ESTOP_MESSAGES[outcome]
+            self.estops[outcome] += 1
+            self._note(outcome, on, target, client, text)
 
     def _note(self, outcome, on, target, client, text):
         """정지 요청 로그. 같은 (결과, 값, 대상)이 이어지면 ESTOP_LOG_SEC 에 한 번만 적는다."""

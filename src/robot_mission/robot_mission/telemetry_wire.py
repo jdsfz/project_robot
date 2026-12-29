@@ -14,7 +14,7 @@ C 임의, 다른 파트 미합의 (12-21 main 지시의 공유 계약을 따른 
   5 std_msgs/UInt8                 A safety/stop_reason
 
 CTM2 (D-C4·D-C5, C_TELEMETRY_VERSION=2를 준 때만). 위 CTM1 형식과 함수는 그대로이고 기본값도 CTM1이다.
-종류 번호·머리 모양은 C가 정했고, D 정식 수신기는 아직 이 판을 받지 못한다 (D가 뒤에 병합).
+종류 번호·머리 모양은 C가 정했고, D 정식 수신기는 input_link=telemetry, telemetry_version=2에서 CTM2를 받는다 (#146).
   머리 10바이트: struct '!4sBBI' = 표식 b'CTM2', 종류(uint8), 로봇(uint8, 0 공통·1 r1·2 r2), 본문 길이(uint32)
   C → 받는 쪽: encode_v2 / recv_v2
     0 연결 확인(heartbeat)            로봇 0, 본문 없음
