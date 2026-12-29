@@ -90,7 +90,7 @@ def make_world(dest):
 
 
 def helmet(action, robot, worker=None):
-    """안전모를 robot 받침판에 싣거나(load), 받침판에서 떼어 worker 의 머리에 씌운다(give)."""
+    """안전모를 robot 받침판에 싣거나(load), 받침판에서 떼어 worker 의 머리에 씌운다(give). off 는 worker 의 안전모를 벗긴다."""
     import make_classroom as room
     from raspbot_bringup import sim_helmet
     gz = sim_helmet.Gz()
@@ -98,10 +98,18 @@ def helmet(action, robot, worker=None):
         sim_helmet.load(gz, robot)
         return
     w = next(w for w in room.WORKERS if w['name'] == worker)
+    given = f'given_helmet_{worker}'
+    if action == 'off':
+        old = given if gz.pose(given) else worker       # 씌워 준 것이 없으면 처음부터 쓰고 있던 사람
+        gz.call('remove', 'gz.msgs.Entity', f'name: "{old}" type: MODEL')
+        if old == worker:       # 안전모가 사람 모델에 붙어 있어 안전모만 뺀 사람으로 바꿈
+            bare = room.worker({**w, 'helmet': None})
+            gz.create(f'<sdf version="1.9">{bare}</sdf>', w['x'], w['y'], 0.0, w['yaw'])
+        return
     hx, hy, hz = room.PERSON_MODELS[w['model']]
     c, s = math.cos(w['yaw']), math.sin(w['yaw'])
     sim_helmet.unload(gz, robot)
-    gz.create(given_model(f'given_helmet_{worker}'), w['x'] + c * hx - s * hy,
+    gz.create(given_model(given), w['x'] + c * hx - s * hy,
               w['y'] + s * hx + c * hy, hz, w['yaw'] - math.pi / 2)
 
 
