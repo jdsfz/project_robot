@@ -199,3 +199,121 @@ def test_new_observation_while_busy_and_old_approval_after_close(run):
     assert run.approve('m2')
     run.send('claim', goal='m1/handover')
     assert not run.commands
+
+
+@pytest.mark.parametrize('result', ['canceled', 'aborted', 'success'])
+def test_p2_base_return_deadline_reconciles_late_result_only_after_stop(run, result):
+    from robot_mission.dispatch import Inputs
+    c = run.controller
+    c.return_timeout_ns = 45_000_000_000
+    for event in ('claim', 'accepted', 'success', 'stopped', 'receive', 'claim', 'accepted'):
+        run.send(event)
+    deadline = c.state.claim_ns + c.return_timeout_ns
+    inputs = Inputs(robot_session='a1', robot_stamp_ns=deadline - 1)
+    assert c.watch(inputs, now=deadline - 1) is None
+    assert run.phase == 'moving'
+    cancel = c.watch(inputs, now=deadline)
+    assert (cancel.kind, cancel.goal) == ('cancel', 'm1/base')
+    assert c.state.live and c.state.cancel_sent and c.state.recovering
+    assert (run.phase, c.state.reason) == ('failed', 'return_timeout')
+    assert c.watch(inputs, now=deadline + 1) is None
+    run.now = deadline + 1
+    run.send('recover')
+    run.send(result)
+    run.send('recover')
+    assert run.phase == 'failed' and c.state.recovering and not c.state.live
+    run.send('stopped')
+    assert run.phase == 'failed' and c.state.recovering
+    assert not run.approve('other')
+    run.send('recover')
+    assert run.phase == 'cancelled' and not c.state.recovering
+
+
+def test_base_return_has_no_deadline_by_default(run):
+    from robot_mission.dispatch import Inputs
+    for event in ('claim', 'accepted', 'success', 'stopped', 'receive', 'claim', 'accepted'):
+        run.send(event)
+    now = run.now + 50_000_000_000
+    assert run.controller.watch(Inputs(robot_session='a1', robot_stamp_ns=now), now=now) is None
+    assert run.phase == 'moving' and not run.controller.state.cancel_sent
+
+
+def test_p2_deadline_requires_isolated_gazebo():
+    from robot_mission.p0_runtime import p2_return_timeout_ns
+    env = dict(P2_GAZEBO='1', ROS_AUTOMATIC_DISCOVERY_RANGE='LOCALHOST', GZ_IP='127.0.0.1',
+               GZ_PARTITION='p2_trial', ROS_DOMAIN_ID='206')
+    assert p2_return_timeout_ns(env) == 45_000_000_000
+    for key in env:
+        assert p2_return_timeout_ns({k: v for k, v in env.items() if k != key}) is None
+    assert p2_return_timeout_ns(dict(env, ROS_STATIC_PEERS='x')) is None
+
+
+@pytest.mark.parametrize('delta,expected', [(-1, 'completed'), (0, 'failed'), (1, 'failed')])
+def test_p2_return_success_arrives_before_watchdog(run, delta, expected):
+    c = run.controller
+    c.return_timeout_ns = 45_000_000_000
+    for event in ('claim', 'accepted', 'success', 'stopped', 'receive', 'claim', 'accepted'):
+        run.send(event)
+    run.now = c.state.claim_ns + c.return_timeout_ns + delta - 1_000_000
+    run.send('success')
+    run.send('stopped')
+    assert run.phase == expected
+    assert c.state.recovering == (expected == 'failed')
+    assert not c.state.cancel_sent and not c.state.live
+
+
+def test_p2_no_cancel_result_retries_once_without_unlocking(run):
+    from dataclasses import replace
+    from robot_mission.dispatch import Inputs
+    c = run.controller
+    c.return_timeout_ns = 45_000_000_000
+    c.settings = replace(c.settings, response_timeout_ns=4_000_000_000)
+    for event in ('claim', 'accepted', 'success', 'stopped', 'receive', 'claim', 'accepted'):
+        run.send(event)
+    deadline = c.state.claim_ns + c.return_timeout_ns
+    for seconds, expected in [(0, True), (3, False), (4, True), (9, False)]:
+        now = deadline + seconds * 1_000_000_000
+        cmd = c.watch(Inputs(robot_session='a1', robot_stamp_ns=now), now=now)
+        assert bool(cmd) == expected
+        if cmd:
+            assert (cmd.kind, cmd.goal) == ('cancel', 'm1/base')
+        assert c.state.recovering and c.state.live and run.phase == 'failed'
+
+
+def test_p2_storage_lock_does_not_disable_live_deadline(run):
+    from robot_mission.dispatch import Inputs
+    c = run.controller
+    c.return_timeout_ns = 45_000_000_000
+    for event in ('claim', 'accepted', 'success', 'stopped', 'receive', 'claim', 'accepted'):
+        run.send(event)
+    deadline = c.state.claim_ns + c.return_timeout_ns
+    c.db.execute('PRAGMA query_only=ON')
+    with pytest.raises(sqlite3.OperationalError):
+        run.send('accepted')
+    c.db.execute('PRAGMA query_only=OFF')
+    inputs = Inputs(robot_session='a1', robot_stamp_ns=deadline - 1)
+    assert c.watch(inputs, now=deadline - 1) is None
+    assert c.state.recovering and c.state.reason == 'storage_failure'
+    cancel = c.watch(inputs, now=deadline)
+    assert (cancel.kind, cancel.goal) == ('cancel', 'm1/base')
+    assert c.state.reason == 'storage_failure'
+    assert c.watch(inputs, now=deadline + 1) is None
+
+
+@pytest.mark.parametrize('tick_first', [True, False])
+def test_p2_missing_pre_return_stop_cannot_dispatch_late(run, tick_first):
+    from dataclasses import replace
+    from robot_mission.dispatch import Inputs
+    c = run.controller
+    c.return_timeout_ns = 45_000_000_000
+    c.settings = replace(c.settings, stop_timeout_ns=4_000_000_000)
+    for event in ('claim', 'accepted', 'success', 'stopped', 'receive'):
+        run.send(event)
+    run.now += c.settings.stop_timeout_ns
+    inputs = Inputs(robot_session='a1', robot_stamp_ns=run.now)
+    if tick_first:
+        assert c.watch(inputs, now=run.now) is None
+    run.send('stopped', goal='m1/handover')
+    assert c.state.recovering and c.state.reason == 'stop_timeout'
+    run.send('claim')
+    assert run.commands == [('move', 'm1/handover')]

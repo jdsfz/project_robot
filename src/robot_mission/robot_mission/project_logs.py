@@ -9,7 +9,7 @@ import shutil
 import stat
 import uuid
 
-KINDS = ('gazebo', 'real', 'llm', 'p1')
+KINDS = ('gazebo', 'real', 'llm', 'p1', 'p2')
 RETENTION_DAYS = 30
 MARK = '.c-log-complete'
 

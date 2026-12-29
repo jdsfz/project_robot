@@ -1,0 +1,1476 @@
+{
+  "schema": 1,
+  "scope": "Gazebo 기록 재계산, 고정 변환 대 시뮬레이션 정답",
+  "evidence_valid": true,
+  "evidence_valid_note": "기록의 연속성만 뜻한다. 드리프트 합격 기준은 정하지 않았다.",
+  "fixed_map_odom": [
+    -1.6,
+    2.9,
+    0.0
+  ],
+  "settings": {
+    "status": "C 임의, 다른 파트 미합의",
+    "quiet_speed_mps": 0.001,
+    "quiet_turn_radps": 0.001,
+    "dwell_s": 0.7,
+    "moving_gap_s": 0.6,
+    "same_pose_m": 0.002,
+    "lag_min_speed_mps": 0.02
+  },
+  "summary": {
+    "valid_worlds": 8,
+    "worlds": 8,
+    "trials": 17,
+    "distance_m": 58.93482985909056,
+    "longest_world": {
+      "world": "005159-045e4de3e3/soak",
+      "distance_m": 23.345563789231537,
+      "turned_rad": 46.95601794581047
+    },
+    "reconstruction_error_m": {
+      "n": 12,
+      "min": 0.00044153683423333364,
+      "max": 0.0013744662724419106
+    },
+    "standstill": {
+      "receipt": {
+        "difference_m": {
+          "n": 14,
+          "min": 0.0003166373827046402,
+          "max": 0.003421009860945006
+        },
+        "from_start_m": {
+          "n": 14,
+          "min": 1.7050293252610056,
+          "max": 1.710029239516097
+        }
+      },
+      "home": {
+        "difference_m": {
+          "n": 12,
+          "min": 0.00020498330898341768,
+          "max": 0.0036502156486403017
+        },
+        "from_start_m": {
+          "n": 12,
+          "min": 0.0914111590562116,
+          "max": 0.09552486587271418
+        }
+      },
+      "hold": {
+        "difference_m": {
+          "n": 5,
+          "min": 0.0004852931582148114,
+          "max": 0.005710367620299551
+        },
+        "from_start_m": {
+          "n": 5,
+          "min": 0.7013451361491003,
+          "max": 3.4595921724966368
+        }
+      }
+    },
+    "outbound_leg_odom_over_truth": {
+      "n": 14,
+      "min": 0.9996351921266454,
+      "max": 1.0004457129231197
+    },
+    "delivery_worst_case_estimate_m": 0.0057317887022687595,
+    "while_moving": {
+      "fixed_minus_truth_m": {
+        "n": 12,
+        "min": 0.002874510463633047,
+        "max": 0.003490138365763703
+      },
+      "along_m": {
+        "n": 12,
+        "min": 0.0025849822241289597,
+        "max": 0.0030920266792667165
+      },
+      "abs_cross_m": {
+        "n": 12,
+        "min": 4.26764770904066e-06,
+        "max": 0.002191976925093889
+      },
+      "along_as_lag_ms": {
+        "n": 12,
+        "min": 14.361012356273582,
+        "max": 17.17792599591326
+      },
+      "abs_map_odom_yaw_rad": {
+        "n": 12,
+        "min": 2.1003944693581085e-05,
+        "max": 0.0023814017477697055
+      }
+    }
+  },
+  "limitations": [
+    "보정을 켠 채 주행한 기록의 오프라인 재계산이다. 보정 없이 Nav2로 주행한 결과가 아니다.",
+    "원시 로그에 /odom 위치가 없다. 정차 지점의 고정 변환 위치는 속력 크기와 회전 속도를 적분해 재구성했다. 실제 /odom 위치와 대조한 지점은 배송 주행마다 1개다.",
+    "속력은 크기만 있어 전진으로 가정했다. 후진과 횡이동은 구분할 수 없다.",
+    "정답은 sim_truth_localizer를 거친 /robot/status 위치이며 1 mm로 반올림돼 있다. 정답 갱신은 지연 경고가 없었다는 사실로만 추정했다.",
+    "정차 지점의 정답 방향각은 기록되지 않았다. 방향 오차는 geometry.json의 표본에서만 알 수 있다.",
+    "geometry.json은 약 37~44초 구간에서 차이가 가장 큰 표본만 보존한다. 분포와 구간 밖의 값은 알 수 없다.",
+    "delivery_worst_case_estimate_m은 배송의 receipt·home 최대 차이, 재구성 오차 최댓값, 정답 반올림을 더한 추정치다. 재구성 오차는 주행 중 표본에서 구했고 정차 지점에서는 확인하지 못했으므로 보증된 상한이 아니다. hold 정차는 제외한다.",
+    "reconstruction_error_m은 사다리꼴 속도와 중간 방향각 적분 기준이다. 적분 방식을 바꾸면 이 값이 달라진다.",
+    "outbound_leg_odom_over_truth는 정차 사이 직선거리의 비율이다. 정답 반올림만으로도 약 0.0004가 달라질 수 있다.",
+    "회차 사이 계측 공백에서는 위치 유지와 양끝 정지만 확인했다. 그동안 제자리 회전이 없었다고 가정한다.",
+    "전력 급락·벽·복합 시험(hold)에는 실제 /odom 위치 대조가 없어 재구성 오차를 확인하지 못했다.",
+    "주행 중 차이(along)는 진행 방향으로 정답이 14~17 ms 늦은 크기와 같아 드리프트로 해석하지 않는다. 갱신 시차로 추정하며 직접 측정하지는 않았다. 표본의 속도가 모두 0.18 m/s라 일정한 거리 차이와 구분할 수 없다.",
+    "home은 왕복 후 지점이라 거리 비율 오차가 상쇄된다. 거리 비율은 편도 정차(receipt)로 판단한다.",
+    "같은 월드의 회차는 누적 기록이며 독립 표본이 아니다. 모든 월드가 시드 42를 요청했다.",
+    "nav.launch.py에는 12-21 실측으로 시뮬 오도메트리가 이동 거리를 약 15% 크게 센다고 적혀 있다. 이 기록에서는 재현되지 않았고 원인은 확인하지 않았다.",
+    "실물에는 적용할 수 없다. raspbot_driver는 엔코더 없이 명령 속도를 적분한다.",
+    "plan_recorded가 false인 실행은 P2 README의 현재 재판독 기준에서 전체 판정이 무효다."
+  ],
+  "excluded": [
+    {
+      "world": "004243-9a49a7e910/first",
+      "reason": "metrics.jsonl 없음"
+    }
+  ],
+  "worlds": [
+    {
+      "world": "004243-9a49a7e910/baseline",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": false,
+      "source_unchanged": null,
+      "stale_truth_warnings": 0,
+      "distance_m": 7.18041167340325,
+      "turned_rad": 13.647921736540011,
+      "trials": [
+        {
+          "trial": "delivery",
+          "exit": 0,
+          "sim_s": [
+            24.106,
+            76.432
+          ],
+          "distance_m": 3.33343480163799,
+          "turned_rad": 6.652501187995341,
+          "max_gap_s": 0.034000000000006025,
+          "max_gap_moving_s": 0.034000000000006025,
+          "odom_position_check": {
+            "sim_s": 60.112,
+            "distance_m": 2.058620688084548,
+            "speed_mps": 0.18000000000007454,
+            "reconstruction_error_m": 0.0012149261933408382,
+            "fixed_minus_truth_m": 0.0031203219605670227,
+            "along_m": 0.003074914467008955,
+            "cross_m": 0.0005303868005294446,
+            "along_as_lag_ms": 17.082858150042675,
+            "map_odom_yaw_rad": -0.001046709646260524,
+            "window_samples": 1281,
+            "window_s": 43.52
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 39.748,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 2.712937073267289e-18
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 53.854,
+              "truth_xy": [
+                0.11,
+                2.89
+              ],
+              "fixed_xy": [
+                0.11044,
+                2.8901
+              ],
+              "difference_m": 0.0004515596899557732,
+              "from_start_m": 1.710029239516097,
+              "distance_m": 1.7109827278147978
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 96.018,
+              "truth_xy": [
+                -1.509,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50883,
+                2.91326
+              ],
+              "difference_m": 0.002745892963155602,
+              "from_start_m": 0.09239588735436245,
+              "distance_m": 3.33343480163799,
+              "seen_in": "slow"
+            }
+          ]
+        },
+        {
+          "trial": "slow",
+          "exit": 0,
+          "sim_s": [
+            81.022,
+            132.226
+          ],
+          "distance_m": 3.2357044717654073,
+          "turned_rad": 6.792244546249775,
+          "max_gap_s": 0.3739999999999952,
+          "max_gap_moving_s": 0.034000000000020236,
+          "odom_position_check": {
+            "sim_s": 114.988,
+            "distance_m": 5.140381833917029,
+            "speed_mps": 0.17999999999998018,
+            "reconstruction_error_m": 0.0013744662724419106,
+            "fixed_minus_truth_m": 0.003353026357471438,
+            "along_m": 0.0025849822241289597,
+            "cross_m": -0.0021355684617533283,
+            "along_as_lag_ms": 14.361012356273582,
+            "map_odom_yaw_rad": -0.0007069582255199158,
+            "window_samples": 1080,
+            "window_s": 36.686
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 96.018,
+              "truth_xy": [
+                -1.509,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50883,
+                2.91326
+              ],
+              "difference_m": 0.002745892963155602,
+              "from_start_m": 0.09239588735436245,
+              "distance_m": 3.33343480163799
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 109.643,
+              "truth_xy": [
+                0.107,
+                2.916
+              ],
+              "fixed_xy": [
+                0.10704,
+                2.91778
+              ],
+              "difference_m": 0.0017767682840799212,
+              "from_start_m": 1.7070749837075114,
+              "distance_m": 4.951276804663282
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 143.391,
+              "truth_xy": [
+                -1.509,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.50835,
+                2.89062
+              ],
+              "difference_m": 0.0008981028830126199,
+              "from_start_m": 0.09154780172128674,
+              "distance_m": 6.5691392734033975,
+              "seen_in": "combined"
+            }
+          ]
+        },
+        {
+          "trial": "combined",
+          "exit": 0,
+          "sim_s": [
+            137.156,
+            168.402
+          ],
+          "distance_m": 0.6112723999998527,
+          "turned_rad": 0.2031760022948936,
+          "max_gap_s": 0.3400000000000034,
+          "max_gap_moving_s": 0.034000000000020236,
+          "odom_position_check": null,
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 143.391,
+              "truth_xy": [
+                -1.509,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.50835,
+                2.89062
+              ],
+              "difference_m": 0.0008981028830126199,
+              "from_start_m": 0.09154780172128674,
+              "distance_m": 6.5691392734033975
+            },
+            {
+              "stop": "hold",
+              "settled": true,
+              "sim_s": 167.467,
+              "truth_xy": [
+                -0.899,
+                2.878
+              ],
+              "fixed_xy": [
+                -0.89819,
+                2.87788
+              ],
+              "difference_m": 0.0008158081758727999,
+              "from_start_m": 0.7013451361491003,
+              "distance_m": 7.18041167340325
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "004243-9a49a7e910/baseline/combined/metrics.jsonl": "3e2a68112257c79c1c2a005b23dfbf4111b09ffb7bcdbe85139083d5b9ea4d49",
+        "004243-9a49a7e910/baseline/combined/restart-moving/events.jsonl": "f7b74eda9b9e014da8de52eecf03fc39f4cb45df1ce57f4cae11ba725e273dcc",
+        "004243-9a49a7e910/baseline/delivery/geometry.json": "8621822ce72bde5999f2a4a5ec4fb85669f0d87f825bd5135774d297f8a57955",
+        "004243-9a49a7e910/baseline/delivery/metrics.jsonl": "fc6d874c8d4c74db3bb41624b190e029cfafae2b70890225a0791f51d6157da8",
+        "004243-9a49a7e910/baseline/delivery/run/events.jsonl": "3e2518d011550aecd810d0b8d4658d67115d92ff194a46f48ca0692c562619bc",
+        "004243-9a49a7e910/baseline/live/nav.log": "d0ef3cc71e744adece020bb1486906205619ad5d7c85274af5b3293740d64db1",
+        "004243-9a49a7e910/baseline/slow/geometry.json": "5e56f50c5b5ed2245fbfe2ae34f6ebec3ab99b960b8a6275a420b65cdf7666b1",
+        "004243-9a49a7e910/baseline/slow/metrics.jsonl": "a6a3a3a57e1b5ab25cca14c6955e908806e8e8535e7d5e0106d38cb1c4908f90",
+        "004243-9a49a7e910/baseline/slow/run/events.jsonl": "640813781112b01c51b300db9ac4bf62af42ee79d28f2396939396c51be2d579"
+      }
+    },
+    {
+      "world": "004243-9a49a7e910/obstacle",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": false,
+      "source_unchanged": null,
+      "stale_truth_warnings": 0,
+      "distance_m": 10.976590381646677,
+      "turned_rad": 23.473059368241348,
+      "trials": [
+        {
+          "trial": "blocked",
+          "exit": 0,
+          "sim_s": [
+            24.31,
+            140.59
+          ],
+          "distance_m": 10.976590381646677,
+          "turned_rad": 23.473059368241348,
+          "max_gap_s": 0.034000000000020236,
+          "max_gap_moving_s": 0.034000000000020236,
+          "odom_position_check": null,
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 29.659,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 8.962820450339374e-19
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 43.652,
+              "truth_xy": [
+                0.109,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10893,
+                2.8905
+              ],
+              "difference_m": 0.0005046338126601367,
+              "from_start_m": 1.7090292566249414,
+              "distance_m": 1.709462413924202
+            },
+            {
+              "stop": "hold",
+              "settled": true,
+              "sim_s": 139.592,
+              "truth_xy": [
+                -0.617,
+                -0.417
+              ],
+              "fixed_xy": [
+                -0.62102,
+                -0.41295
+              ],
+              "difference_m": 0.005710367620299551,
+              "from_start_m": 3.4595921724966368,
+              "distance_m": 10.976590381646677
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "004243-9a49a7e910/obstacle/blocked/metrics.jsonl": "cb8af61adca7b8756c4fd684cb074572af2f60afb10b5539479fe50bec8b3573",
+        "004243-9a49a7e910/obstacle/blocked/wall-return/events.jsonl": "40c2f17f91f7ec3c69403c6e51f2e72ff015343854829a881d41d87cef7b91ad",
+        "004243-9a49a7e910/obstacle/live/nav.log": "6836495843e20f1218b0375e362faf0bbd9c99bfde801f63c71e1c9434372831"
+      }
+    },
+    {
+      "world": "005159-045e4de3e3/soak",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": false,
+      "source_unchanged": null,
+      "stale_truth_warnings": 0,
+      "distance_m": 23.345563789231537,
+      "turned_rad": 46.95601794581047,
+      "trials": [
+        {
+          "trial": "round_01",
+          "exit": 0,
+          "sim_s": [
+            23.936,
+            76.704
+          ],
+          "distance_m": 3.3222573979968177,
+          "turned_rad": 6.564750773126247,
+          "max_gap_s": 0.33999999999999986,
+          "max_gap_moving_s": 0.034000000000006025,
+          "odom_position_check": {
+            "sim_s": 61.88,
+            "distance_m": 2.282584308233639,
+            "speed_mps": 0.1800000000001356,
+            "reconstruction_error_m": 0.0009472174220851847,
+            "fixed_minus_truth_m": 0.0032125776655556586,
+            "along_m": 0.0030920266792667165,
+            "cross_m": 0.0008717948565631061,
+            "along_as_lag_ms": 17.17792599591326,
+            "map_odom_yaw_rad": -0.001706310969786351,
+            "window_samples": 1227,
+            "window_s": 41.684
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 40.481,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 2.8435689547441147e-18
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 54.471,
+              "truth_xy": [
+                0.106,
+                2.89
+              ],
+              "fixed_xy": [
+                0.1057,
+                2.8902
+              ],
+              "difference_m": 0.0003580171293932152,
+              "from_start_m": 1.7060293080718163,
+              "distance_m": 1.7062199604087827
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 93.837,
+              "truth_xy": [
+                -1.506,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50638,
+                2.91355
+              ],
+              "difference_m": 0.0024793236594100633,
+              "from_start_m": 0.09535197952848182,
+              "distance_m": 3.3222573979968177,
+              "seen_in": "round_02"
+            }
+          ]
+        },
+        {
+          "trial": "round_02",
+          "exit": 0,
+          "sim_s": [
+            77.622,
+            129.71
+          ],
+          "distance_m": 3.2313144713562085,
+          "turned_rad": 6.583297677985112,
+          "max_gap_s": 0.034000000000020236,
+          "max_gap_moving_s": 0.034000000000020236,
+          "odom_position_check": {
+            "sim_s": 95.438,
+            "distance_m": 3.580572397994779,
+            "speed_mps": 0.17999999999996907,
+            "reconstruction_error_m": 0.001065127918798549,
+            "fixed_minus_truth_m": 0.0032130937627017015,
+            "along_m": 0.002737415091948195,
+            "cross_m": -0.0016824179451868772,
+            "along_as_lag_ms": 15.207861621937031,
+            "map_odom_yaw_rad": -0.0023814017477697055,
+            "window_samples": 1232,
+            "window_s": 41.854
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 93.837,
+              "truth_xy": [
+                -1.506,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50638,
+                2.91355
+              ],
+              "difference_m": 0.0024793236594100633,
+              "from_start_m": 0.09535197952848182,
+              "distance_m": 3.3222573979968177
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 107.48,
+              "truth_xy": [
+                0.107,
+                2.916
+              ],
+              "fixed_xy": [
+                0.10733,
+                2.91892
+              ],
+              "difference_m": 0.00293785071730096,
+              "from_start_m": 1.7070749837075114,
+              "distance_m": 4.9374177654262486
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 147.328,
+              "truth_xy": [
+                -1.505,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.5052,
+                2.89004
+              ],
+              "difference_m": 0.00020498330898341768,
+              "from_start_m": 0.09552486587271418,
+              "distance_m": 6.553571869353027,
+              "seen_in": "round_03"
+            }
+          ]
+        },
+        {
+          "trial": "round_03",
+          "exit": 0,
+          "sim_s": [
+            130.322,
+            183.532
+          ],
+          "distance_m": 3.229555648216136,
+          "turned_rad": 6.651992562305113,
+          "max_gap_s": 0.3739999999999952,
+          "max_gap_moving_s": 0.034000000000020236,
+          "odom_position_check": {
+            "sim_s": 147.696,
+            "distance_m": 6.595136869350927,
+            "speed_mps": 0.17999999999995797,
+            "reconstruction_error_m": 0.0010032168751513163,
+            "fixed_minus_truth_m": 0.002874510463633047,
+            "along_m": 0.0028744612860413968,
+            "cross_m": -1.6814297044885466e-05,
+            "along_as_lag_ms": 15.969229366900379,
+            "map_odom_yaw_rad": -0.0019133591248213786,
+            "window_samples": 1222,
+            "window_s": 41.786
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 147.328,
+              "truth_xy": [
+                -1.505,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.5052,
+                2.89004
+              ],
+              "difference_m": 0.00020498330898341768,
+              "from_start_m": 0.09552486587271418,
+              "distance_m": 6.553571869353027
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 160.885,
+              "truth_xy": [
+                0.105,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10528,
+                2.89074
+              ],
+              "difference_m": 0.0007955320479180361,
+              "from_start_m": 1.7050293252610056,
+              "distance_m": 8.165035700409728
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 201.39,
+              "truth_xy": [
+                -1.509,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50886,
+                2.91315
+              ],
+              "difference_m": 0.002855989605303928,
+              "from_start_m": 0.09239588735436245,
+              "distance_m": 9.783127517569163,
+              "seen_in": "round_04"
+            }
+          ]
+        },
+        {
+          "trial": "round_04",
+          "exit": 0,
+          "sim_s": [
+            185.13,
+            237.66
+          ],
+          "distance_m": 3.2396480723342984,
+          "turned_rad": 6.705139726415597,
+          "max_gap_s": 0.3060000000000116,
+          "max_gap_moving_s": 0.034000000000020236,
+          "odom_position_check": {
+            "sim_s": 220.184,
+            "distance_m": 11.566263244542126,
+            "speed_mps": 0.18000000000033545,
+            "reconstruction_error_m": 0.0008786890035279939,
+            "fixed_minus_truth_m": 0.003490138365763703,
+            "along_m": 0.002715935008801144,
+            "cross_m": -0.002191976925093889,
+            "along_as_lag_ms": 15.088527826644903,
+            "map_odom_yaw_rad": 0.0010098646718428304,
+            "window_samples": 1224,
+            "window_s": 41.888
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 201.39,
+              "truth_xy": [
+                -1.509,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50886,
+                2.91315
+              ],
+              "difference_m": 0.002855989605303928,
+              "from_start_m": 0.09239588735436245,
+              "distance_m": 9.783127517569163
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 214.98,
+              "truth_xy": [
+                0.109,
+                2.916
+              ],
+              "fixed_xy": [
+                0.10898,
+                2.9186
+              ],
+              "difference_m": 0.002601829006061282,
+              "from_start_m": 1.7090748959597997,
+              "distance_m": 11.402639130391576
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 255.149,
+              "truth_xy": [
+                -1.508,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.50843,
+                2.89017
+              ],
+              "difference_m": 0.000459177572795946,
+              "from_start_m": 0.09254188241007426,
+              "distance_m": 13.02277558990346,
+              "seen_in": "round_05"
+            }
+          ]
+        },
+        {
+          "trial": "round_05",
+          "exit": 0,
+          "sim_s": [
+            238.306,
+            291.346
+          ],
+          "distance_m": 3.2381895128003872,
+          "turned_rad": 6.850554820032529,
+          "max_gap_s": 0.03400000000004866,
+          "max_gap_moving_s": 0.03400000000004866,
+          "odom_position_check": {
+            "sim_s": 260.712,
+            "distance_m": 13.995301389901403,
+            "speed_mps": 0.17999999999998018,
+            "reconstruction_error_m": 0.0009545869133784289,
+            "fixed_minus_truth_m": 0.0030466467729611075,
+            "along_m": 0.003046643783965786,
+            "cross_m": -4.26764770904066e-06,
+            "along_as_lag_ms": 16.925798799811787,
+            "map_odom_yaw_rad": 9.185154449146624e-05,
+            "window_samples": 1234,
+            "window_s": 41.922
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 255.149,
+              "truth_xy": [
+                -1.508,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.50843,
+                2.89017
+              ],
+              "difference_m": 0.000459177572795946,
+              "from_start_m": 0.09254188241007426,
+              "distance_m": 13.02277558990346
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 268.772,
+              "truth_xy": [
+                0.108,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10802,
+                2.89055
+              ],
+              "difference_m": 0.000547744804963858,
+              "from_start_m": 1.7080292737538196,
+              "distance_m": 14.640451870817335
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 308.586,
+              "truth_xy": [
+                -1.508,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50839,
+                2.91295
+              ],
+              "difference_m": 0.0030750731516264343,
+              "from_start_m": 0.0933809402394301,
+              "distance_m": 16.26096510270385,
+              "seen_in": "round_06"
+            }
+          ]
+        },
+        {
+          "trial": "round_06",
+          "exit": 0,
+          "sim_s": [
+            292.434,
+            344.556
+          ],
+          "distance_m": 3.2327951812127713,
+          "turned_rad": 6.780711341660674,
+          "max_gap_s": 0.34000000000003183,
+          "max_gap_moving_s": 0.03400000000004866,
+          "odom_position_check": {
+            "sim_s": 329.154,
+            "distance_m": 18.366513552993524,
+            "speed_mps": 0.18000000000002458,
+            "reconstruction_error_m": 0.000913964814451476,
+            "fixed_minus_truth_m": 0.003302039757398554,
+            "along_m": 0.0028405846048932724,
+            "cross_m": -0.001683610899787726,
+            "along_as_lag_ms": 15.781025582738245,
+            "map_odom_yaw_rad": -0.0015288241030866345,
+            "window_samples": 1216,
+            "window_s": 41.922
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 308.586,
+              "truth_xy": [
+                -1.508,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50839,
+                2.91295
+              ],
+              "difference_m": 0.0030750731516264343,
+              "from_start_m": 0.0933809402394301,
+              "distance_m": 16.26096510270385
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 322.189,
+              "truth_xy": [
+                0.106,
+                2.916
+              ],
+              "fixed_xy": [
+                0.10597,
+                2.91942
+              ],
+              "difference_m": 0.003421009860945006,
+              "from_start_m": 1.7060750276585144,
+              "distance_m": 17.877532592665197
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 362.136,
+              "truth_xy": [
+                -1.507,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.50755,
+                2.88845
+              ],
+              "difference_m": 0.0016456683869559563,
+              "from_start_m": 0.09353608929178102,
+              "distance_m": 19.49376028391662,
+              "seen_in": "round_07"
+            }
+          ]
+        },
+        {
+          "trial": "round_07",
+          "exit": 0,
+          "sim_s": [
+            345.134,
+            398.174
+          ],
+          "distance_m": 3.230909105314016,
+          "turned_rad": 6.684379639698039,
+          "max_gap_s": 0.5439999999999827,
+          "max_gap_moving_s": 0.03400000000004866,
+          "odom_position_check": {
+            "sim_s": 382.738,
+            "distance_m": 21.603924517198635,
+            "speed_mps": 0.1800000000006463,
+            "reconstruction_error_m": 0.00044153683423333364,
+            "fixed_minus_truth_m": 0.00302028406670182,
+            "along_m": 0.0029247448635380514,
+            "cross_m": 0.0007536466856429949,
+            "along_as_lag_ms": 16.248582575153055,
+            "map_odom_yaw_rad": -0.00161454822023499,
+            "window_samples": 1272,
+            "window_s": 43.52
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 362.136,
+              "truth_xy": [
+                -1.507,
+                2.89
+              ],
+              "fixed_xy": [
+                -1.50755,
+                2.88845
+              ],
+              "difference_m": 0.0016456683869559563,
+              "from_start_m": 0.09353608929178102,
+              "distance_m": 19.49376028391662
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 375.758,
+              "truth_xy": [
+                0.107,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10631,
+                2.89121
+              ],
+              "difference_m": 0.0013953720692429113,
+              "from_start_m": 1.707029290902766,
+              "distance_m": 21.10867537165363
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 405.453,
+              "truth_xy": [
+                -1.506,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.506,
+                2.91235
+              ],
+              "difference_m": 0.0036502156486403017,
+              "from_start_m": 0.09535197952848182,
+              "distance_m": 22.724669389230638,
+              "seen_in": "critical"
+            }
+          ]
+        },
+        {
+          "trial": "critical",
+          "exit": 0,
+          "sim_s": [
+            398.888,
+            417.758
+          ],
+          "distance_m": 0.6208944000009009,
+          "turned_rad": 0.1351914045871707,
+          "max_gap_s": 0.03400000000004866,
+          "max_gap_moving_s": 0.03400000000004866,
+          "odom_position_check": null,
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 405.453,
+              "truth_xy": [
+                -1.506,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.506,
+                2.91235
+              ],
+              "difference_m": 0.0036502156486403017,
+              "from_start_m": 0.09535197952848182,
+              "distance_m": 22.724669389230638
+            },
+            {
+              "stop": "hold",
+              "settled": true,
+              "sim_s": 416.734,
+              "truth_xy": [
+                -0.886,
+                2.935
+              ],
+              "fixed_xy": [
+                -0.88592,
+                2.93321
+              ],
+              "difference_m": 0.001794009933976999,
+              "from_start_m": 0.7148573284229519,
+              "distance_m": 23.345563789231537
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "005159-045e4de3e3/soak/critical/metrics.jsonl": "b1a5ac5e2463fa3647b74b58e51ed16fd6c5bf6c3b750bc22b94362205290b4f",
+        "005159-045e4de3e3/soak/critical/run/events.jsonl": "da1dc327409a3b769e2c79ded6105ef17cbd853dba5bb8c7dbfb222e8c067212",
+        "005159-045e4de3e3/soak/live/nav.log": "bec1f61f1b803a75f04fcff94323a014e6d3b1263c088b3a2214b35fe770a3cd",
+        "005159-045e4de3e3/soak/round_01/geometry.json": "da39b0eb321892e720fad8e2bec89644741ba5e6b2b8956b6d0c7249264184b6",
+        "005159-045e4de3e3/soak/round_01/metrics.jsonl": "86f7f643bc3fc76b161921a614d13c98e7eec4e5be1d13a48c0417b5994c410a",
+        "005159-045e4de3e3/soak/round_01/run/events.jsonl": "5d7606c9708a333e4f99d308a4718efde1bf92d01322c098102b807420461304",
+        "005159-045e4de3e3/soak/round_02/geometry.json": "3f565fb0f76033482eccf5734caffe3c74ce68b5ade01f75a5381f0d1b0b09a4",
+        "005159-045e4de3e3/soak/round_02/metrics.jsonl": "0591e539fa60fffa31acfe183c9a3928e4402c61ff1564cfb1a79ed9f86b759f",
+        "005159-045e4de3e3/soak/round_02/run/events.jsonl": "670c73799bf17e3b48db11a89e4fe7cb952862a5cdc5312e4ebd5d1eade4e701",
+        "005159-045e4de3e3/soak/round_03/geometry.json": "9d22ad4e7d0a5038026e48809be610e8468ba019cd39c898bbb1ccfde8d9b979",
+        "005159-045e4de3e3/soak/round_03/metrics.jsonl": "9341b33c26fb6c3a97260c470d8f7e10f0265918699c5ed15dd2cfb866184136",
+        "005159-045e4de3e3/soak/round_03/run/events.jsonl": "143ee7debf8a9a91da34663a53267918067ae8e943896b12462b2a16e49ff451",
+        "005159-045e4de3e3/soak/round_04/geometry.json": "09c9f8e1f8e69233554d3a18532b41719f19625c59178a84d158e18621be5926",
+        "005159-045e4de3e3/soak/round_04/metrics.jsonl": "16c58f4f767be221b8351eb1736da54a45c4315be9bf9d280bba32b07d5ac914",
+        "005159-045e4de3e3/soak/round_04/run/events.jsonl": "48dbb6512e6be68e5e2dd699b0c3c57e7a5f2174f8d54733ce60e5586789ac74",
+        "005159-045e4de3e3/soak/round_05/geometry.json": "67f493efbfce870459331bedec82415e0da70703c622bebeb5f7b66a34e61a1c",
+        "005159-045e4de3e3/soak/round_05/metrics.jsonl": "b6eb78a8afa3577ed2e587b00306b77b1bd8023db1a0783b6570a3bcdcaebb3d",
+        "005159-045e4de3e3/soak/round_05/run/events.jsonl": "9eeb02aa4863760557e6c16528cadc8e62c364b3c09e5cf42d0c9287ff8675fa",
+        "005159-045e4de3e3/soak/round_06/geometry.json": "aa469540c1fd0742016c482c59df10e669d70b4bc39bf66d0e7467a6d050eae4",
+        "005159-045e4de3e3/soak/round_06/metrics.jsonl": "476a2785fba149d7b5f3a70f5ccaf3801fdbded57f103c36fee70cd7838ca5b3",
+        "005159-045e4de3e3/soak/round_06/run/events.jsonl": "98cf1678a89b87137750242ef0d03c9ee84d98b80781628c4b66ab8cbb27d823",
+        "005159-045e4de3e3/soak/round_07/geometry.json": "85b922912f3523fd9c1dc3c0f02b5f7b21569ac4e4e00f219324d36d7f448ef2",
+        "005159-045e4de3e3/soak/round_07/metrics.jsonl": "011d6fc33eec664662d42e7492208e0054aad9882e52134d90c1788471380142",
+        "005159-045e4de3e3/soak/round_07/run/events.jsonl": "e6b756394dce4e5f65a5be04343911d1e6f105b171592e61bd7321d49a6df049"
+      }
+    },
+    {
+      "world": "005935-8a8a8d441e/obstacle",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": false,
+      "source_unchanged": true,
+      "stale_truth_warnings": 0,
+      "distance_m": 6.681995343521951,
+      "turned_rad": 12.4769647989236,
+      "trials": [
+        {
+          "trial": "blocked",
+          "exit": 0,
+          "sim_s": [
+            26.86,
+            98.974
+          ],
+          "distance_m": 6.681995343521951,
+          "turned_rad": 12.4769647989236,
+          "max_gap_s": 0.06800000000000139,
+          "max_gap_moving_s": 0.034000000000006025,
+          "odom_position_check": null,
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 31.438,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 7.54135057960572e-19
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 45.462,
+              "truth_xy": [
+                0.106,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10625,
+                2.8902
+              ],
+              "difference_m": 0.0003166373827046402,
+              "from_start_m": 1.7060293080718163,
+              "distance_m": 1.7067667921634164
+            },
+            {
+              "stop": "hold",
+              "settled": true,
+              "sim_s": 98.056,
+              "truth_xy": [
+                -0.462,
+                1.028
+              ],
+              "fixed_xy": [
+                -0.46521,
+                1.02999
+              ],
+              "difference_m": 0.0037763154838666435,
+              "from_start_m": 2.19075968558854,
+              "distance_m": 6.681995343521951
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "005935-8a8a8d441e/obstacle/blocked/metrics.jsonl": "b63114c5639c890685a59547a16a76b822e79a1224c88b503cb8032fbcf1d0d8",
+        "005935-8a8a8d441e/obstacle/blocked/wall-return/events.jsonl": "057f206a3e58bd9f3748d742578a1be955b398fe59b66329b2156b04fa36e073",
+        "005935-8a8a8d441e/obstacle/live/nav.log": "372409668c426445e3185de27813b046b0ca452da48e97700908c5927d4bbdc3"
+      }
+    },
+    {
+      "world": "005935-8a8a8d441e/stress",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": false,
+      "source_unchanged": true,
+      "stale_truth_warnings": 0,
+      "distance_m": 0.7609200000000489,
+      "turned_rad": 0.07969105967213819,
+      "trials": [
+        {
+          "trial": "combined",
+          "exit": 0,
+          "sim_s": [
+            24.004,
+            57.97
+          ],
+          "distance_m": 0.7609200000000489,
+          "turned_rad": 0.07969105967213819,
+          "max_gap_s": 0.06799999999999784,
+          "max_gap_moving_s": 0.034000000000006025,
+          "odom_position_check": null,
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 30.119,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 1.1042752164379125e-18
+            },
+            {
+              "stop": "hold",
+              "settled": true,
+              "sim_s": 56.92,
+              "truth_xy": [
+                -0.839,
+                2.881
+              ],
+              "fixed_xy": [
+                -0.83937,
+                2.88131
+              ],
+              "difference_m": 0.0004852931582148114,
+              "from_start_m": 0.761237150958885,
+              "distance_m": 0.7609200000000489
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "005935-8a8a8d441e/stress/combined/metrics.jsonl": "a6c855c94d5a0ec6188592704c4298d842dd08e12ee7f06a232bb52e03fd9316",
+        "005935-8a8a8d441e/stress/combined/restart-moving/events.jsonl": "fbe909d083ddbcb0d1b9a3003231d00c55030343ee7b7d82db63228ddb2bcc30",
+        "005935-8a8a8d441e/stress/live/nav.log": "ab19fdf480fde80491eee8f148876168e6635d85207336e2aca46918b7d96790"
+      }
+    },
+    {
+      "world": "011420-e4c89dba71/recovery",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": true,
+      "source_unchanged": true,
+      "stale_truth_warnings": 0,
+      "distance_m": 3.33100906373215,
+      "turned_rad": 6.613091988802009,
+      "trials": [
+        {
+          "trial": "delivery",
+          "exit": 0,
+          "sim_s": [
+            23.902,
+            82.858
+          ],
+          "distance_m": 3.33100906373215,
+          "turned_rad": 6.613091988802009,
+          "max_gap_s": 0.33999999999999986,
+          "max_gap_moving_s": 0.034000000000006025,
+          "odom_position_check": {
+            "sim_s": 41.718,
+            "distance_m": 0.40927499999794176,
+            "speed_mps": 0.17999999999999963,
+            "reconstruction_error_m": 0.0008568751199678989,
+            "fixed_minus_truth_m": 0.0030601250406395364,
+            "along_m": 0.003060109781281566,
+            "cross_m": -9.663894350153972e-06,
+            "along_as_lag_ms": 17.000609896008733,
+            "map_odom_yaw_rad": -0.000288714470518283,
+            "window_samples": 1272,
+            "window_s": 43.826
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 39.248,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 2.6457828091319197e-18
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 53.474,
+              "truth_xy": [
+                0.11,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10938,
+                2.89068
+              ],
+              "difference_m": 0.0009200853460211987,
+              "from_start_m": 1.710029239516097,
+              "distance_m": 1.709917343891068
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 81.857,
+              "truth_xy": [
+                -1.508,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50826,
+                2.91483
+              ],
+              "difference_m": 0.00120108176584838,
+              "from_start_m": 0.0933809402394301,
+              "distance_m": 3.33100906373215
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "011420-e4c89dba71/recovery/delivery/geometry.json": "ad94ceb63c57bbea889acf35204ef076673c7b5f3f7db9a83c40d291dcf20305",
+        "011420-e4c89dba71/recovery/delivery/metrics.jsonl": "a61298fa289f460b74e8c35cccb7f47046642e00f446f531921a25ad5fc993fb",
+        "011420-e4c89dba71/recovery/delivery/run/events.jsonl": "24477f2812f30e7171afdeda8ba3c37034e5f293dc13b65f70484247fe0dd7e7",
+        "011420-e4c89dba71/recovery/live/nav.log": "1f1105f9390388055acd89b9484d0aa6cc4268bb2b9c1d5ea95d1a3ee01d9685"
+      }
+    },
+    {
+      "world": "011850-dbb55abb19/recovery",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": true,
+      "source_unchanged": true,
+      "stale_truth_warnings": 0,
+      "distance_m": 3.330344764179688,
+      "turned_rad": 6.568228632858789,
+      "trials": [
+        {
+          "trial": "delivery",
+          "exit": 0,
+          "sim_s": [
+            25.398,
+            84.66
+          ],
+          "distance_m": 3.330344764179688,
+          "turned_rad": 6.568228632858789,
+          "max_gap_s": 0.034000000000006025,
+          "max_gap_moving_s": 0.034000000000006025,
+          "odom_position_check": {
+            "sim_s": 46.036,
+            "distance_m": 0.86490899999777,
+            "speed_mps": 0.18000000000001626,
+            "reconstruction_error_m": 0.0009903099671113792,
+            "fixed_minus_truth_m": 0.003059980648414113,
+            "along_m": 0.003059966633353505,
+            "cross_m": -9.261286739578106e-06,
+            "along_as_lag_ms": 16.999814629740158,
+            "map_odom_yaw_rad": -5.942674395522676e-05,
+            "window_samples": 1235,
+            "window_s": 41.956
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 41.033,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 2.6961546986223783e-18
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 55.249,
+              "truth_xy": [
+                0.109,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10896,
+                2.89067
+              ],
+              "difference_m": 0.0006666656360715735,
+              "from_start_m": 1.7090292566249414,
+              "distance_m": 1.7094971389103355
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 83.639,
+              "truth_xy": [
+                -1.508,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.50813,
+                2.91397
+              ],
+              "difference_m": 0.002030092856042305,
+              "from_start_m": 0.0933809402394301,
+              "distance_m": 3.330344764179688
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "011850-dbb55abb19/recovery/delivery/geometry.json": "326e8b1797dbabd4fef865f111729ac5f56bc689af0830156a8608c8a25de98c",
+        "011850-dbb55abb19/recovery/delivery/metrics.jsonl": "f428d807e37812dbb04c178f6ec463539c7e5602ddee21d87dfca62368de3d61",
+        "011850-dbb55abb19/recovery/delivery/run/events.jsonl": "f7cc39728574d81fc976d39347c3a75a83fb8a6b5e6063a93eec2049e3f48788",
+        "011850-dbb55abb19/recovery/live/nav.log": "23681aa5aaef1bf48d6ca0840eb472fa1c7819e5eb77987c6112163bdb69146c"
+      }
+    },
+    {
+      "world": "012742-6615784df7/recovery",
+      "valid": true,
+      "problems": [],
+      "plan_recorded": true,
+      "source_unchanged": true,
+      "stale_truth_warnings": 0,
+      "distance_m": 3.327994843375261,
+      "turned_rad": 6.652275160006675,
+      "trials": [
+        {
+          "trial": "delivery",
+          "exit": 0,
+          "sim_s": [
+            24.31,
+            83.572
+          ],
+          "distance_m": 3.327994843375261,
+          "turned_rad": 6.652275160006675,
+          "max_gap_s": 0.06799999999999784,
+          "max_gap_moving_s": 0.06799999999999784,
+          "odom_position_check": {
+            "sim_s": 45.56,
+            "distance_m": 0.9760379999975752,
+            "speed_mps": 0.18000000000000793,
+            "reconstruction_error_m": 0.0009134069471330377,
+            "fixed_minus_truth_m": 0.002880006045889823,
+            "along_m": 0.0028799938884123836,
+            "cross_m": -8.368217806305339e-06,
+            "along_as_lag_ms": 15.999966046734759,
+            "map_odom_yaw_rad": -2.1003944693581085e-05,
+            "window_samples": 1235,
+            "window_s": 41.956
+          },
+          "stops": [
+            {
+              "stop": "start",
+              "settled": true,
+              "sim_s": 39.968,
+              "truth_xy": [
+                -1.6,
+                2.9
+              ],
+              "fixed_xy": [
+                -1.6,
+                2.9
+              ],
+              "difference_m": 0.0,
+              "from_start_m": 0.0,
+              "distance_m": 2.6882638452149687e-18
+            },
+            {
+              "stop": "receipt",
+              "settled": true,
+              "sim_s": 53.989,
+              "truth_xy": [
+                0.107,
+                2.89
+              ],
+              "fixed_xy": [
+                0.10742,
+                2.89023
+              ],
+              "difference_m": 0.0004773955732622565,
+              "from_start_m": 1.707029290902766,
+              "distance_m": 1.707947263192869
+            },
+            {
+              "stop": "home",
+              "settled": true,
+              "sim_s": 82.557,
+              "truth_xy": [
+                -1.51,
+                2.916
+              ],
+              "fixed_xy": [
+                -1.5095,
+                2.91265
+              ],
+              "difference_m": 0.003388660755632494,
+              "from_start_m": 0.0914111590562116,
+              "distance_m": 3.327994843375261
+            }
+          ]
+        }
+      ],
+      "inputs": {
+        "012742-6615784df7/recovery/delivery/geometry.json": "ec5ac3e83c82160618fb1509f32fbccd6038775495c22bdcca67dcf75ba81ff5",
+        "012742-6615784df7/recovery/delivery/metrics.jsonl": "7872f80d5509a9942aeb96fdebb8e1af67e14c93b064e04fddfbf23970f5c279",
+        "012742-6615784df7/recovery/delivery/run/events.jsonl": "736d1965ed9ea9324ea19362f5d710acf4fc1b65efdeab4b053aa92aa59c9a07",
+        "012742-6615784df7/recovery/live/nav.log": "fbdae3566f44f0a46d625822a3d4879b0f065eb85716aa752291543494f9e7ed"
+      }
+    }
+  ]
+}

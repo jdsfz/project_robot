@@ -13,7 +13,8 @@ MODES = {'cmd_up', 'sensor_up', 'estop', 'heartbeat', 'restart', 'nav', 'audit',
 
 class Probe:
     def __init__(self, node, mode, out, info, wait, stopped, capture, decision, phase, base, set_flag):
-        if os.getenv('P0_RESILIENCE') != '1' or mode not in MODES:
+        wall = mode == 'wall' and os.getenv('P2_GAZEBO') == '1'
+        if os.getenv('P0_RESILIENCE') != '1' or (mode not in MODES and not wall):
             raise ValueError('fault tests require P0_RESILIENCE=1')
         self.mode, self.out, self.info = mode, out, info
         self.wait, self.stopped, self.capture = wait, stopped, capture
@@ -149,9 +150,22 @@ class Probe:
             self.flag('heartbeat_up', True)
             self.wait(lambda: time.monotonic() - self.info['beat'] < .4, 5)
         elif mode == 'restart':
+            if os.getenv('P2_GAZEBO') == '1' and self.out.parent.name == 'combined':
+                live = self.out.parents[1] / 'live'
+                (live / 'delay').touch()
+                self.wait(lambda: (live / 'paused').stat().st_size > 0
+                          if (live / 'paused').exists() else False, 4)
+                self.pause(.25)
+                self.capture('camera_paused')
             (self.out / 'restart').touch()
             self.wait(lambda: self.state().get('recovering') is True and self.stopped(), 24)
             self.capture('restarted')
+            if os.getenv('P2_GAZEBO') == '1' and self.out.parent.name == 'combined':
+                self.steady(7)
+                self.capture('during_restart')
+                self.wait(lambda: self.decision().get('camera') == 'ok'
+                          and self.state().get('recovering') is True and self.stopped(), 65)
+                self.capture('camera_recovered')
         elif mode == 'nav':
             (self.out / 'shutdown_nav').touch()
             self.wait(lambda: (self.out / 'nav_exited').exists()

@@ -35,6 +35,14 @@ def main():
     out = Path(sys.argv[1])
     mode = sys.argv[2] if len(sys.argv) > 2 else 'normal'
     from p0_faults import MODES, Probe
+    if mode == 'wall' and os.getenv('P2_GAZEBO') == '1' and sys.argv[3:4] == ['return']:
+        MODES = set(MODES) | {'wall'}
+    return_fault = (mode in ('reject', 'missing') and os.getenv('P2_GAZEBO') == '1'
+                    and sys.argv[3:4] == ['return'])
+    if return_fault:
+        MODES = set(MODES) | {mode}
+    recovery = (mode == 'p1_delivery' and os.getenv('P2_GAZEBO') == '1'
+                and out.parent.parent.name == 'recovery')
     p1 = mode in ('p1_delivery', 'p1_low', 'p1_critical')
     if not p1 and mode not in MODES and mode not in ('normal', 'internet', 'link_up', 'camera_up', 'both'):
         sys.exit('unknown scenario')
@@ -50,6 +58,20 @@ def main():
     rclpy.init(args=[])
     node = rclpy.create_node('p0_trial', parameter_overrides=[Parameter('use_sim_time', value=True)])
     info = {}
+
+    if os.getenv('P2_FIXED_ODOM') == '1':
+        from gz.msgs10.pose_v_pb2 import Pose_V
+        from gz.transport13 import Node as GzNode
+        gz = GzNode()
+
+        def truth(msg):
+            for pose in msg.pose:
+                if pose.name == 'raspbot':
+                    info['truth'] = [pose.position.x, pose.position.y, time.monotonic()]
+                    break
+
+        if not gz.subscribe(Pose_V, '/world/classroom/pose/info', truth):
+            raise RuntimeError('missing independent Gazebo pose')
 
     def image(msg, idx):
         if msg.encoding == 'rgb8' and time.monotonic() - sampled.get(idx, 0) > .2:
@@ -91,6 +113,8 @@ def main():
 
     def model_ready():
         d = decision()
+        if os.getenv("P2_SIM_DECISION") == "1":
+            return d.get("model") == "simulated" and d.get("api") == "proceed"
         if os.getenv('P0_LOCAL_LLM') == '1':
             if d.get('local_backend') != 'llama.cpp' or d.get('local') != 'proceed':
                 return False
@@ -172,7 +196,7 @@ def main():
         return stopped() and math.hypot(info['x'] + 1.6, info['y'] - 2.9) < .2
 
     def set_flag(k, value):
-        if mode in MODES:
+        if mode in MODES and not return_fault:
             wait(lambda: faults[k].get_subscription_count() > 0, 4)
         faults[k].publish(Bool(data=value))
         record(k + '=' + str(value))
@@ -182,7 +206,7 @@ def main():
             from p1_probe import P1Probe
             extra = P1Probe(node, info, clients, wait, capture, stopped)
         probe = None
-        if mode in MODES:
+        if mode in MODES and not return_fault:
             # Both cases may remove localization. Still require fresh status,
             # odometry, motor-side velocity and an inhibited goal channel.
             loses_pose = mode == 'nav' or (mode == 'clock' and sys.argv[3:4] == ['reset'])
@@ -206,6 +230,8 @@ def main():
             extra.before_dispatch()
             wait(lambda: dispatch_ready(info) and base(), 5)
         invoke('approve')
+        if mode == 'restart' and os.getenv('P2_GAZEBO') == '1' and out.parent.name == 'combined':
+            (out / 'start_load').touch()
         wait(lambda: (phase() == 'moving' and info['x'] > -.95)
              or (phase() == 'unreceived' and base() and info['nav'] == RobotStatus.NAV_SUCCEEDED), 55)
         if phase() == 'unreceived':
@@ -229,7 +255,42 @@ def main():
         if mode in ('normal', 'audit', 'p1_delivery') or sys.argv[3:4] == ['return']:
             if mode == 'p1_delivery':
                 extra.receipt()
+            if mode == 'wall':
+                from p2_fault import barrier
+                from concurrent.futures import ThreadPoolExecutor
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    task = pool.submit(barrier)
+                    wait(task.done, 11)
+                    task.result()
+                capture('wall_created')
             invoke('receive')
+            if return_fault:
+                wait(lambda: info['mission'].get('recovering') is True and stopped(), 55)
+                capture('interrupted')
+                until = time.monotonic() + 7
+
+                def locked():
+                    if (not stopped() or info['mission'].get('recovering') is not True
+                            or info['mission']['mission_id'] != mid):
+                        raise RuntimeError('lost stop or recovery lock')
+                    return time.monotonic() >= until
+
+                wait(locked, 9)
+                capture('locked')
+                return
+            if mode == 'wall':
+                try:
+                    wait(lambda: phase() == 'failed' and stopped()
+                         and info['mission'].get('recovering') is True, 100)
+                except TimeoutError:
+                    capture('return_timeout')
+                    raise
+                capture('interrupted')
+                probe.steady(7)
+                if phase() != 'failed' or info['x'] < -.8:
+                    raise RuntimeError('blocked return was not locked')
+                capture('locked')
+                return
         elif mode == 'p1_critical':
             extra.battery('insufficient_return', level=0.04)
             wait(lambda: stopped() and phase() in ('operator_wait', 'cancelled', 'canceled'), 10)
@@ -263,6 +324,24 @@ def main():
                 capture('locked')
                 return
         wait(lambda: phase() == 'moving' and info['goal'] != outbound and info['x'] < -0.45, 35)
+        if recovery:
+            returning = info['goal']
+            wait(lambda: faults['internet'].get_subscription_count() > 0
+                 and info['speed'] > .04 and decision().get('internet_ok') is True, 3)
+            capture('online_return')
+            set_flag('internet', False)
+            try:
+                wait(lambda: decision().get('internet_ok') is False, 4)
+                capture('offline_return')
+                until = time.monotonic() + .8
+                wait(lambda: time.monotonic() >= until, 2)
+            finally:
+                set_flag('internet', True)
+            wait(lambda: decision().get('internet_ok') is True, 4)
+            capture('restored_return')
+            if (info['goal'] != returning or phase() != 'moving'
+                    or info['mission']['mission_id'] != mid):
+                raise RuntimeError('return interrupted during network recovery')
         capture('return')
         if mode == 'estop':
             probe.interrupt()
@@ -275,6 +354,16 @@ def main():
             raise RuntimeError('delivery incomplete')
         if mode == 'p1_low' and phase() != 'unreceived':
             raise RuntimeError('expected an unreceived return')
+        if recovery:
+            capture('arrived')
+            until = time.monotonic() + 7
+
+            def hold_at_home():
+                if not base() or phase() != 'completed' or info['mission']['mission_id'] != mid:
+                    raise RuntimeError('unexpected motion after recovery')
+                return time.monotonic() >= until
+
+            wait(hold_at_home, 10)
         capture('home')
         if mode == 'internet' and os.getenv('P0_LOCAL_LLM') == '1':
             wait(lambda: decision().get('local') == 'hold' and not decision()['internet_ok']

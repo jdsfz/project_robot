@@ -18,5 +18,6 @@ def generate_launch_description():
         SetRemap(src='/ultrasonic', dst='/p0/ultrasonic'),
         IncludeLaunchDescription(PythonLaunchDescriptionSource(path), launch_arguments={
             'start_x': '-1.6', 'start_y': '2.9', 'start_yaw': '0.0',
+            'sim_truth_loc': 'false' if os.getenv('P2_FIXED_ODOM') == '1' else 'true',
             'mission_watchdog': 'true'}.items())
     ])])

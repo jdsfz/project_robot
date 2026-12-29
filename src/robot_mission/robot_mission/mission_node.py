@@ -343,7 +343,8 @@ class MissionNode(Node):
             from robot_mission.p0_observations import P0Observations
             self.dual = P0Observations()
             if p0:
-                from robot_mission.p0_runtime import Simulation
+                from robot_mission.p0_runtime import Simulation, p2_return_timeout_ns
+                self.bridge.controller.return_timeout_ns = p2_return_timeout_ns(os.environ)
                 self.p0 = Simulation(haiku, local_llm=os.getenv('P0_LOCAL_LLM') == '1')
         if env == 'real' or p0:
             self._start_onboard(points, tcp)

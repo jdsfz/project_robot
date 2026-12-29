@@ -1,0 +1,786 @@
+{
+  "cases": {
+    "soak/critical": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "취소 후 정지 관측",
+        "status": "verified_p1",
+        "claims": 1,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": null
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 19,
+          "observations": 94,
+          "tf:odom->base_link": 557,
+          "odom": 556,
+          "raw": 286,
+          "tf:map->odom": 546,
+          "robot": 94,
+          "heartbeat": 88,
+          "forwarded": 87,
+          "nav": 45,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 94
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 94
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 285,
+            "p95": 77.3185,
+            "max": 375.0635
+          },
+          "observations": {
+            "n": 93,
+            "p95": 216.2038,
+            "max": 410.6213
+          },
+          "heartbeat": {
+            "n": 87,
+            "p95": 200.383,
+            "max": 200.546
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 286,
+            "p95": 17.0,
+            "max": 165.0
+          },
+          "observations": {
+            "n": 93,
+            "p95": 84.0,
+            "max": 91.0
+          }
+        },
+        "cancel_to_quiet_ms": [
+          291.36
+        ],
+        "rtf": {
+          "n": 17,
+          "p95": 1.0032,
+          "max": 1.0032,
+          "min": 0.9887528193043167,
+          "mean": 0.9989124083739774
+        },
+        "cpu_pct": {
+          "n": 18,
+          "p95": 569.624,
+          "max": 569.624
+        },
+        "rss_mib": {
+          "n": 19,
+          "p95": 7567.75,
+          "max": 7567.75
+        }
+      },
+      "end_sim_s": 416.734,
+      "last_event": "critical_held",
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "critical_stop": true
+      }
+    },
+    "soak/round_01": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0954
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 54,
+          "robot": 266,
+          "odom": 1544,
+          "tf:odom->base_link": 1544,
+          "raw": 790,
+          "forwarded": 259,
+          "heartbeat": 259,
+          "observations": 256,
+          "tf:map->odom": 1493,
+          "nav": 6,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 256
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 265
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 789,
+            "p95": 78.0297,
+            "max": 410.8924
+          },
+          "observations": {
+            "n": 255,
+            "p95": 211.9082,
+            "max": 260.4681
+          },
+          "heartbeat": {
+            "n": 258,
+            "p95": 200.5017,
+            "max": 588.3113
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 790,
+            "p95": 17.0,
+            "max": 159.0
+          },
+          "observations": {
+            "n": 256,
+            "p95": 124.0,
+            "max": 143.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 52,
+          "p95": 1.0021,
+          "max": 1.1001,
+          "min": 0.8864728442305522,
+          "mean": 0.9937860094110202
+        },
+        "cpu_pct": {
+          "n": 53,
+          "p95": 726.444,
+          "max": 759.859
+        },
+        "rss_mib": {
+          "n": 54,
+          "p95": 6782.609,
+          "max": 6786.871
+        }
+      },
+      "end_sim_s": 75.579,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0032125776655557133,
+        "at_base_flips": 136,
+        "matched": 1227
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    },
+    "soak/round_02": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0955
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "tf:map->odom": 1539,
+          "resources": 53,
+          "observations": 263,
+          "odom": 1533,
+          "tf:odom->base_link": 1532,
+          "raw": 783,
+          "heartbeat": 256,
+          "robot": 260,
+          "forwarded": 256,
+          "nav": 14,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 263
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 260
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 782,
+            "p95": 77.5873,
+            "max": 244.1519
+          },
+          "observations": {
+            "n": 262,
+            "p95": 210.0963,
+            "max": 233.7208
+          },
+          "heartbeat": {
+            "n": 255,
+            "p95": 200.5354,
+            "max": 202.8935
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 783,
+            "p95": 16.0,
+            "max": 185.0
+          },
+          "observations": {
+            "n": 261,
+            "p95": 122.0,
+            "max": 186.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 51,
+          "p95": 1.0023,
+          "max": 1.0043,
+          "min": 0.9390416563116631,
+          "mean": 0.9971245776346541
+        },
+        "cpu_pct": {
+          "n": 52,
+          "p95": 704.531,
+          "max": 713.582
+        },
+        "rss_mib": {
+          "n": 53,
+          "p95": 6919.809,
+          "max": 6924.07
+        }
+      },
+      "end_sim_s": 128.622,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0032130937627019227,
+        "at_base_flips": 134,
+        "matched": 1232
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    },
+    "soak/round_03": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0924
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 54,
+          "odom": 1547,
+          "tf:odom->base_link": 1546,
+          "raw": 798,
+          "tf:map->odom": 1556,
+          "robot": 267,
+          "observations": 264,
+          "heartbeat": 255,
+          "forwarded": 241,
+          "nav": 22,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 264
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 267
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 797,
+            "p95": 77.5304,
+            "max": 385.0902
+          },
+          "observations": {
+            "n": 263,
+            "p95": 216.3983,
+            "max": 467.3091
+          },
+          "heartbeat": {
+            "n": 254,
+            "p95": 206.2921,
+            "max": 527.1987
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 798,
+            "p95": 18.0,
+            "max": 302.0
+          },
+          "observations": {
+            "n": 264,
+            "p95": 128.0,
+            "max": 347.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 53,
+          "p95": 1.0005,
+          "max": 1.1866,
+          "min": 0.801225144068228,
+          "mean": 0.9941514325849985
+        },
+        "cpu_pct": {
+          "n": 53,
+          "p95": 675.964,
+          "max": 712.724
+        },
+        "rss_mib": {
+          "n": 54,
+          "p95": 7053.145,
+          "max": 7057.41
+        }
+      },
+      "end_sim_s": 182.361,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0028745104636327757,
+        "at_base_flips": 92,
+        "matched": 1222
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    },
+    "soak/round_04": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0925
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 55,
+          "observations": 270,
+          "odom": 1538,
+          "tf:odom->base_link": 1537,
+          "raw": 786,
+          "forwarded": 259,
+          "heartbeat": 260,
+          "robot": 264,
+          "tf:map->odom": 1458,
+          "nav": 30,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 270
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 264
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 785,
+            "p95": 78.2881,
+            "max": 410.6525
+          },
+          "observations": {
+            "n": 269,
+            "p95": 217.7097,
+            "max": 504.0115
+          },
+          "heartbeat": {
+            "n": 259,
+            "p95": 200.9356,
+            "max": 493.3259
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 786,
+            "p95": 18.0,
+            "max": 158.0
+          },
+          "observations": {
+            "n": 265,
+            "p95": 126.0,
+            "max": 161.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 53,
+          "p95": 1.001,
+          "max": 1.0019,
+          "min": 0.9139957863831619,
+          "mean": 0.9900535740489358
+        },
+        "cpu_pct": {
+          "n": 54,
+          "p95": 785.926,
+          "max": 826.413
+        },
+        "rss_mib": {
+          "n": 55,
+          "p95": 7188.398,
+          "max": 7192.117
+        }
+      },
+      "end_sim_s": 236.446,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0034901383657636436,
+        "at_base_flips": 65,
+        "matched": 1224
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    },
+    "soak/round_05": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0934
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 54,
+          "odom": 1561,
+          "tf:odom->base_link": 1561,
+          "observations": 266,
+          "tf:map->odom": 1545,
+          "robot": 265,
+          "raw": 794,
+          "forwarded": 258,
+          "heartbeat": 259,
+          "nav": 38,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 266
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 265
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 793,
+            "p95": 77.2646,
+            "max": 221.9325
+          },
+          "observations": {
+            "n": 265,
+            "p95": 210.6323,
+            "max": 232.5107
+          },
+          "heartbeat": {
+            "n": 258,
+            "p95": 200.3264,
+            "max": 206.4081
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 794,
+            "p95": 17.0,
+            "max": 171.0
+          },
+          "observations": {
+            "n": 266,
+            "p95": 119.0,
+            "max": 153.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 53,
+          "p95": 1.0015,
+          "max": 1.0032,
+          "min": 0.9745665577291388,
+          "mean": 0.9981368055975596
+        },
+        "cpu_pct": {
+          "n": 53,
+          "p95": 677.488,
+          "max": 751.979
+        },
+        "rss_mib": {
+          "n": 54,
+          "p95": 7375.148,
+          "max": 7423.219
+        }
+      },
+      "end_sim_s": 290.301,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0030466467729609965,
+        "at_base_flips": 136,
+        "matched": 1234
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    },
+    "soak/round_06": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0935
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 53,
+          "observations": 262,
+          "odom": 1525,
+          "tf:odom->base_link": 1525,
+          "tf:map->odom": 1523,
+          "heartbeat": 256,
+          "forwarded": 257,
+          "raw": 779,
+          "robot": 260,
+          "nav": 46,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 262
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 260
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 778,
+            "p95": 77.5013,
+            "max": 391.1787
+          },
+          "observations": {
+            "n": 261,
+            "p95": 212.8896,
+            "max": 406.2414
+          },
+          "heartbeat": {
+            "n": 255,
+            "p95": 200.283,
+            "max": 494.1383
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 779,
+            "p95": 17.0,
+            "max": 204.0
+          },
+          "observations": {
+            "n": 261,
+            "p95": 118.0,
+            "max": 135.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 51,
+          "p95": 1.0014,
+          "max": 1.0028,
+          "min": 0.9903454985878337,
+          "mean": 0.9979396631469203
+        },
+        "cpu_pct": {
+          "n": 52,
+          "p95": 639.871,
+          "max": 643.727
+        },
+        "rss_mib": {
+          "n": 53,
+          "p95": 7461.938,
+          "max": 7466.566
+        }
+      },
+      "end_sim_s": 343.545,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0033020397573984396,
+        "at_base_flips": 85,
+        "matched": 1216
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    },
+    "soak/round_07": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0954
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 54,
+          "tf:odom->base_link": 1546,
+          "odom": 1546,
+          "robot": 265,
+          "raw": 789,
+          "observations": 262,
+          "tf:map->odom": 1538,
+          "forwarded": 256,
+          "heartbeat": 255,
+          "nav": 54,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 262
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 265
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 788,
+            "p95": 77.2788,
+            "max": 83.2295
+          },
+          "observations": {
+            "n": 261,
+            "p95": 211.223,
+            "max": 225.1869
+          },
+          "heartbeat": {
+            "n": 254,
+            "p95": 200.2985,
+            "max": 481.272
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 789,
+            "p95": 16.0,
+            "max": 271.0
+          },
+          "observations": {
+            "n": 262,
+            "p95": 116.0,
+            "max": 129.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 53,
+          "p95": 1.0017,
+          "max": 1.0051,
+          "min": 0.9924724691222152,
+          "mean": 0.999042262692183
+        },
+        "cpu_pct": {
+          "n": 53,
+          "p95": 615.607,
+          "max": 656.428
+        },
+        "rss_mib": {
+          "n": 54,
+          "p95": 7605.852,
+          "max": 7634.234
+        }
+      },
+      "end_sim_s": 397.008,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0030202840667018743,
+        "at_base_flips": 135,
+        "matched": 1272
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    }
+  },
+  "p3": "hold",
+  "scope": "Gazebo only"
+}

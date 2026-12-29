@@ -26,6 +26,9 @@ for ((i=0;i<120;i++)); do
       kill -0 "$stack"
       bash tools/c_link_eval/p0_suite.sh "$suite" "$@" || failed=1
     done
+    if [[ ${P2_SIM_DECISION:-0} == 1 ]]; then
+      python3 tools/c_link_eval/p0_matrix.py "$root" --rounds "$rounds" --simulated-retest > "$root/simulated.json" || failed=1
+    fi
     exit "$failed"
   fi
   sleep 1

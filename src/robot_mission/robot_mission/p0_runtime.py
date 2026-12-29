@@ -11,6 +11,19 @@ NS = 1_000_000_000
 rule = inference.expected_choice
 
 
+def p2_return_timeout_ns(environ):
+    """Only called in the validated P0 Gazebo path. Provisional ROS-clock deadline."""
+    from robot_mission.onboard_control import ros_local_only
+
+    domain = environ.get('ROS_DOMAIN_ID', '')
+    if (environ.get('P2_GAZEBO') == '1' and ros_local_only(environ)
+            and environ.get('GZ_IP') == '127.0.0.1' and environ.get('GZ_PARTITION')
+            and domain.isascii() and domain.isdecimal() and 1 <= len(domain) <= 3
+            and 1 <= int(domain) <= 232):
+        return 45 * NS
+    return None
+
+
 class Simulation:
     """Injectable faults available on an isolated Gazebo graph."""
 

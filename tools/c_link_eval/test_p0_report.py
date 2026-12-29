@@ -8,12 +8,14 @@ from p0_report import summarize
 
 
 @pytest.mark.parametrize('change', ['none', 'moving', 'wrong_id', 'only_accepted', 'no_api',
-                                   'wrong_source', 'no_cancel'])
+                                   'wrong_source', 'no_cancel', 'simulated'])
 def test_delivery_loss_evidence(tmp_path, change):
     path = tmp_path / 'internet-moving'
     path.mkdir()
     decision = dict(model='claude-haiku-5-5', api='proceed', action='proceed', link_ok=True,
                     candidate_id='cctv_0/s/1')
+    if change == 'simulated':
+        decision.update(model='simulated', sim=True)
     if change == 'no_api':
         decision['api'] = 'unavailable'
     if change == 'wrong_source':
@@ -38,6 +40,7 @@ def test_delivery_loss_evidence(tmp_path, change):
     db.commit()
     db.close()
     assert summarize(path)['passed'] is (change == 'none')
+    assert summarize(path, simulated=True)['passed'] is (change == 'simulated')
 
 
 @pytest.mark.parametrize('change', ['none', 'cancel', 'foreign_check', 'unknown_only',

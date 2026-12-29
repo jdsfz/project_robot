@@ -1,0 +1,195 @@
+{
+  "run": "013819-6e6ae423cf",
+  "passed": true,
+  "decision": "simulated",
+  "cases": [
+    {
+      "case": "normal-1",
+      "session": "9da6da4a28324db79cf2ef8f076928be",
+      "mission_id": "demo-1bd10ff43ebf4185be2de1b60e6891df",
+      "receipt": {
+        "sim_s": 45.894,
+        "estimate": [
+          0.105,
+          2.89
+        ],
+        "truth": [
+          0.10526534512435944,
+          2.890099854590425
+        ],
+        "difference_m": 0.000284,
+        "distance_to_base_m": 1.705294
+      },
+      "end": {
+        "sim_s": 67.446,
+        "estimate": [
+          -1.509,
+          2.916
+        ],
+        "truth": [
+          -1.508846421582908,
+          2.9183878895393223
+        ],
+        "difference_m": 0.002393,
+        "distance_to_base_m": 0.09299
+      },
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "success",
+        "stopped",
+        "stopped",
+        "receive",
+        "claim",
+        "accepted",
+        "success",
+        "stopped"
+      ],
+      "passed": true
+    },
+    {
+      "case": "normal-2",
+      "session": "9da6da4a28324db79cf2ef8f076928be",
+      "mission_id": "demo-3c9b8f6136d5400fb85603779558f462",
+      "receipt": {
+        "sim_s": 86.766,
+        "estimate": [
+          0.108,
+          2.916
+        ],
+        "truth": [
+          0.10770463596942197,
+          2.913524004658807
+        ],
+        "difference_m": 0.002494,
+        "distance_to_base_m": 1.707758
+      },
+      "end": {
+        "sim_s": 108.219,
+        "estimate": [
+          -1.507,
+          2.89
+        ],
+        "truth": [
+          -1.5069742787560831,
+          2.8902849627514544
+        ],
+        "difference_m": 0.000286,
+        "distance_to_base_m": 0.093532
+      },
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "success",
+        "stopped",
+        "stopped",
+        "receive",
+        "claim",
+        "accepted",
+        "success",
+        "stopped"
+      ],
+      "passed": true
+    },
+    {
+      "case": "missing",
+      "session": "9da6da4a28324db79cf2ef8f076928be",
+      "mission_id": "demo-e0fbe4adc32142f8add58443506a4ee6",
+      "receipt": {
+        "sim_s": 127.209,
+        "estimate": [
+          0.106,
+          2.89
+        ],
+        "truth": [
+          0.10587030779396739,
+          2.8902580725430966
+        ],
+        "difference_m": 0.000289,
+        "distance_to_base_m": 1.705898
+      },
+      "end": {
+        "sim_s": 158.043,
+        "estimate": [
+          -1.505,
+          2.916
+        ],
+        "truth": [
+          -1.5048701221406438,
+          2.9188114442486266
+        ],
+        "difference_m": 0.002814,
+        "distance_to_base_m": 0.096972
+      },
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "success",
+        "stopped",
+        "stopped",
+        "receive",
+        "claim",
+        "accepted",
+        "success",
+        "lock"
+      ],
+      "passed": true,
+      "reason": "stop_timeout",
+      "hold_s": 7.025,
+      "stop_ns": 0,
+      "result": "success"
+    },
+    {
+      "case": "reject",
+      "session": "9da6da4a28324db79cf2ef8f076928be",
+      "mission_id": "demo-9ce4c789d7f54a5697a6209511f50427",
+      "receipt": {
+        "sim_s": 177.939,
+        "estimate": [
+          0.109,
+          2.916
+        ],
+        "truth": [
+          0.10912907899382389,
+          2.9134111006984957
+        ],
+        "difference_m": 0.002592,
+        "distance_to_base_m": 1.709182
+      },
+      "end": {
+        "sim_s": 185.055,
+        "estimate": [
+          0.109,
+          2.916
+        ],
+        "truth": [
+          0.10912907899382389,
+          2.9134111006984957
+        ],
+        "difference_m": 0.002592,
+        "distance_to_base_m": 1.709182
+      },
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "success",
+        "stopped",
+        "stopped",
+        "receive",
+        "claim",
+        "rejected",
+        "stopped",
+        "stopped"
+      ],
+      "passed": true,
+      "reason": "return_failed",
+      "hold_s": 7.029,
+      "stop_ns": 185624000000,
+      "result": "rejected"
+    }
+  ]
+}

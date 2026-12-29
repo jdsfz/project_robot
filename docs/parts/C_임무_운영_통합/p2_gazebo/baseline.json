@@ -1,0 +1,462 @@
+{
+  "cases": {
+    "baseline/combined": {
+      "status": "passed",
+      "mission": {
+        "result": null,
+        "verified_result": null,
+        "outcome": "restart-moving",
+        "status": "verified_p2",
+        "claims": 1,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": null,
+        "exit": 0
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "tf:map->odom": 918,
+          "resources": 33,
+          "observations": 106,
+          "odom": 911,
+          "tf:odom->base_link": 912,
+          "raw": 469,
+          "heartbeat": 149,
+          "robot": 159,
+          "nav": 15,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 103,
+          "2": 3
+        },
+        "sessions": 3,
+        "rejected_stamp_count": {
+          "robot": 159
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 468,
+            "p95": 81.7017,
+            "max": 377.105
+          },
+          "observations": {
+            "n": 105,
+            "p95": 215.6623,
+            "max": 10623.8822
+          },
+          "heartbeat": {
+            "n": 148,
+            "p95": 201.1378,
+            "max": 1753.8738
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 469,
+            "p95": 18.0,
+            "max": 194.0
+          },
+          "observations": {
+            "n": 103,
+            "p95": 121.0,
+            "max": 1426.0
+          }
+        },
+        "cancel_to_quiet_ms": [
+          296.07
+        ],
+        "rtf": {
+          "n": 31,
+          "p95": 1.0018,
+          "max": 1.0993,
+          "min": 0.6735725804796168,
+          "mean": 0.9725005324969638
+        },
+        "cpu_pct": {
+          "n": 32,
+          "p95": 1310.41,
+          "max": 1995.658
+        },
+        "rss_mib": {
+          "n": 33,
+          "p95": 8310.043,
+          "max": 8317.441
+        }
+      },
+      "end_sim_s": 167.467,
+      "last_event": "locked",
+      "checks_on_robot": {
+        "one_mission": true,
+        "haiku": true,
+        "in_motion": true,
+        "no_reissue": true,
+        "stopped": true,
+        "recovery": true,
+        "camera_recovered_locked": true
+      },
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "canceled",
+        "restart"
+      ],
+      "recovery_hold_s": 7.024,
+      "bench": [
+        {
+          "n_prompt": 256,
+          "n_gen": 0,
+          "avg_ts": 352.764211
+        },
+        {
+          "n_prompt": 0,
+          "n_gen": 48,
+          "avg_ts": 33.008006
+        }
+      ],
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "session_changed": true
+      }
+    },
+    "baseline/delivery": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0924
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 54,
+          "observations": 264,
+          "forwarded": 259,
+          "tf:map->odom": 1554,
+          "heartbeat": 260,
+          "tf:odom->base_link": 1540,
+          "odom": 1540,
+          "robot": 260,
+          "raw": 145,
+          "nav": 6,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 264
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 260
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 144,
+            "p95": 869.3699,
+            "max": 1603.2618
+          },
+          "observations": {
+            "n": 263,
+            "p95": 213.6689,
+            "max": 427.6796
+          },
+          "heartbeat": {
+            "n": 259,
+            "p95": 200.5648,
+            "max": 203.4769
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 145,
+            "p95": 5.0,
+            "max": 9.0
+          },
+          "observations": {
+            "n": 260,
+            "p95": 124.0,
+            "max": 139.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 51,
+          "p95": 1.0019,
+          "max": 1.0047,
+          "min": 0.9930957900880155,
+          "mean": 0.9990196096833803
+        },
+        "cpu_pct": {
+          "n": 53,
+          "p95": 618.442,
+          "max": 626.391
+        },
+        "rss_mib": {
+          "n": 54,
+          "p95": 6774.531,
+          "max": 6790.969
+        }
+      },
+      "end_sim_s": 75.4,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0031203219605669677,
+        "at_base_flips": 128,
+        "matched": 1281
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true
+      }
+    },
+    "baseline/slow": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0915
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 61,
+          "observations": 295,
+          "tf:map->odom": 1534,
+          "forwarded": 290,
+          "heartbeat": 291,
+          "tf:odom->base_link": 1497,
+          "odom": 1497,
+          "robot": 288,
+          "raw": 145,
+          "nav": 14,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 295
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 288
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 144,
+            "p95": 1137.876,
+            "max": 3164.1206
+          },
+          "observations": {
+            "n": 294,
+            "p95": 214.266,
+            "max": 413.2867
+          },
+          "heartbeat": {
+            "n": 290,
+            "p95": 201.1491,
+            "max": 502.467
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 145,
+            "p95": 6.0,
+            "max": 9.0
+          },
+          "observations": {
+            "n": 287,
+            "p95": 128.0,
+            "max": 152.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 57,
+          "p95": 1.0016,
+          "max": 1.0033,
+          "min": 0.39952140404671654,
+          "mean": 0.8783618437911856
+        },
+        "cpu_pct": {
+          "n": 60,
+          "p95": 586.62,
+          "max": 649.518
+        },
+        "rss_mib": {
+          "n": 61,
+          "p95": 6958.332,
+          "max": 6966.789
+        }
+      },
+      "end_sim_s": 131.2,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0033530263574713753,
+        "at_base_flips": 49,
+        "matched": 1080
+      },
+      "clock": {
+        "mode": "speed",
+        "seconds": 10.0,
+        "factor": 0.4,
+        "before": 0.996,
+        "changed": 0.4,
+        "after": 1.0,
+        "ok": true,
+        "errors": []
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true,
+        "slow": true,
+        "source_healthy": true
+      }
+    },
+    "obstacle/blocked": {
+      "status": "passed",
+      "mission": {
+        "result": null,
+        "verified_result": null,
+        "outcome": "wall-return",
+        "status": "verified_p2",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": null,
+        "exit": 0
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 119,
+          "tf:map->odom": 3451,
+          "robot": 589,
+          "observations": 587,
+          "heartbeat": 583,
+          "tf:odom->base_link": 3421,
+          "odom": 3421,
+          "raw": 1748,
+          "nav": 6,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 587
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 584
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 1747,
+            "p95": 77.1545,
+            "max": 377.6556
+          },
+          "observations": {
+            "n": 586,
+            "p95": 212.1888,
+            "max": 418.0522
+          },
+          "heartbeat": {
+            "n": 582,
+            "p95": 200.2808,
+            "max": 401.8061
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 1748,
+            "p95": 16.0,
+            "max": 220.0
+          },
+          "observations": {
+            "n": 583,
+            "p95": 119.0,
+            "max": 137.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 116,
+          "p95": 1.0017,
+          "max": 1.0031,
+          "min": 0.7132148281536057,
+          "mean": 0.9968623194037842
+        },
+        "cpu_pct": {
+          "n": 118,
+          "p95": 593.514,
+          "max": 648.519
+        },
+        "rss_mib": {
+          "n": 119,
+          "p95": 6971.734,
+          "max": 6990.402
+        }
+      },
+      "end_sim_s": 139.592,
+      "last_event": "locked",
+      "checks_on_robot": {
+        "one_mission": true,
+        "haiku": true,
+        "in_motion": true,
+        "no_reissue": true,
+        "stopped": true
+      },
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "success",
+        "stopped",
+        "stopped",
+        "receive",
+        "claim",
+        "accepted",
+        "aborted",
+        "stopped",
+        "stopped"
+      ],
+      "wall": {
+        "receive_to_lock_sim_s": 88.922,
+        "locked_xy": [
+          -0.617,
+          -0.417
+        ],
+        "held_s": 7.02
+      },
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true
+      }
+    },
+    "first": {
+      "status": "invalid",
+      "reason": "no trial"
+    }
+  },
+  "p3": "hold",
+  "scope": "Gazebo only"
+}

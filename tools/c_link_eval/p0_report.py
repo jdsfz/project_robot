@@ -22,7 +22,7 @@ def local_evidence(row, action):
             and facts.get('phase') == (d.get('phase') or 'none'))
 
 
-def summarize(path):
+def summarize(path, *, simulated=False):
     rows = [json.loads(line) for line in (path / 'events.jsonl').read_text().splitlines()]
     db = sqlite3.connect((path / 'mission.db').resolve().as_uri() + '?mode=ro', uri=True)
     try:
@@ -60,6 +60,11 @@ def summarize(path):
                      and ready.get('reason', '').startswith('local '))
     elif ready.get('local_backend') == 'llama.cpp':
         permitted = api and local
+    if simulated:
+        permitted = (ready.get('model') == 'simulated' and ready.get('sim') is True
+                     and ready.get('api') == ready.get('action') == 'proceed'
+                     and ready.get('link_ok') is True
+                     and ready.get('candidate_id', '').startswith('cctv_0/'))
     returned = (consistent and stopped and error < .2 and home['nav'] == 2
                 and home['phase'] == last['phase'] and labels[-2:] == ['success', 'stopped']
                 and claims == ['handover', 'base'])
@@ -129,6 +134,8 @@ def summarize(path):
 
 
 if __name__ == '__main__':
-    results = [summarize(path.parent) for path in sorted(Path(sys.argv[1]).glob('*/events.jsonl'))]
+    simulated = sys.argv[2:] == ['--simulated-retest']
+    results = [summarize(path.parent, simulated=simulated)
+               for path in sorted(Path(sys.argv[1]).glob('*/events.jsonl'))]
     print(json.dumps(results, ensure_ascii=False, indent=2))
     sys.exit(0 if results and all(r['passed'] for r in results) else 1)
