@@ -48,7 +48,13 @@ class Settings:
     hazard_zones: list | None = None        # None이면 추종 목표를 모두 거부한다
     drivable_areas: list | None = None      # None이면 주행 가능 검사를 A에 맡긴다
 
+    # Opt-in only. A delayed camera and a missing track have independent policies.
+    receipt_stale_grace_ns: int | None = None
+
     def __post_init__(self):
+        delay = self.receipt_stale_grace_ns
+        if delay is not None and (type(delay) is not int or not 0 <= delay <= 1_000_000_000):
+            raise ValueError('receipt_stale_grace_ns must be 0..1000000000 ns or None')
         for value in (self.min_battery, self.redispatch_ns, self.cooldown_ns,
                       self.response_timeout_ns, self.stop_timeout_ns, self.frame_timeout_ns,
                       self.receipt_timeout_ns, self.receipt_grace_ns):
@@ -80,7 +86,7 @@ class Inputs:
 
 
 # onboard_return 에 오는 사유 (C 임의, 다른 파트 미합의). 임무가 이 사유로 멈췄으면 연결이 돌아와도 복귀한다.
-ONBOARD_LOST = ('internet_lost', 'cctv_lost', 'onboard_stale')
+ONBOARD_LOST = ('internet_lost', 'cctv_lost', 'onboard_stale', 'battery_return_only')
 
 # 자동 모드를 켠 시점과 같아야 하는 항목과, 바뀌었을 때의 해제 사유
 BASELINE = {'source': 'source_changed', 'map_version': 'map_changed',

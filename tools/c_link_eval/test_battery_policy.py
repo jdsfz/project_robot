@@ -121,10 +121,11 @@ def test_only_the_four_answers_and_ready_only_when_enough():
                     assert battery + 1e-9 >= job + 0.12 + wait_sec * 0.01 / 60
 
 
-def test_same_scale_as_c_and_nothing_wired_in():
-    """C 의 a_link.readiness 는 percent / 100 을 쓴다. 이 파일은 어디에도 연결하지 않는다."""
+def test_same_scale_as_c_and_pure_policy():
+    """C 의 a_link.readiness 는 percent / 100 을 쓴다. 공통 정책은 ROS와 무관하다."""
     assert verdict(37.0 / 100) == 'ready' and verdict(36.9 / 100) == 'charge'
-    text = (HERE / 'battery_policy.py').read_text(encoding='utf-8')
+    source = HERE.parents[1] / 'src/robot_mission/robot_mission/p1_battery_policy.py'
+    text = source.read_text(encoding='utf-8')
     imports = [line for line in text.splitlines() if line.startswith(('import ', 'from '))]
     assert imports == ['from fractions import Fraction', 'import math']
     for number in ('0.25', '0.12', '25', '12'):         # 잠정값은 시험에만 둔다

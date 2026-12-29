@@ -152,6 +152,8 @@ class OnboardControl:
         checking = starting and ((not net and not self._net_seen) or cctv == 'none')
         if not net and (self._net_seen or not starting):
             self.lost, self._ok_since = INTERNET_LOST, None
+        elif cctv == 'receipt_stale' and phase == 'receipt' and mission_id:
+            self._ok_since = None  # A delayed frame cannot clear a previous loss.
         elif cctv != 'ok' and not (starting and cctv == 'none'):
             self.lost, self._ok_since = CCTV_LOST, None
         elif self.lost and not checking:
@@ -188,6 +190,9 @@ class OnboardControl:
                     why + ': 대기점에 있음이 확인되지 않음(밖이거나 위치 미확인), '
                     '임무 없는 복귀 경로가 없어 운영자 필요')
             return 'hold', why + ': 출동 차단'
+        if cctv == 'receipt_stale':
+            self._block = ('', CHECKING, '')
+            return 'hold', '수령 대기 중 관측 지연: 수령 및 출동 보류'
         if checking:
             self._block = ('', CHECKING, '')
             return 'hold', '시작 직후 인터넷·CCTV 확인 중: 출동 차단'

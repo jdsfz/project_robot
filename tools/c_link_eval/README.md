@@ -74,13 +74,12 @@ python3 tools/c_link_eval/pi_link_check.py --diagnose-distributed --no-cctv --ch
 - `--diagnose-distributed` 는 발행 노드 중복, 끊긴 구간, 환경 변수, 메시지 시각 차이를 단서로 덧붙입니다. 판정과 종료 코드는 바꾸지 않습니다.
 - 그 환경 줄의 `FASTDDS_BUILTIN_TRANSPORTS` 는 **이 도구를 실행한 프로세스의 값**입니다(표준 이름만 그대로, 없으면 `미설정`, 그 밖의 값은 숨김). 다른 노드의 값은 알 수 없습니다. A 의 두 로봇 Gazebo launch(`two_robots_gazebo.launch.py`, PR #136)는 `UDPv4` 를 **그 launch 가 띄운 프로세스에만** 설정합니다. 다른 터미널, `real.launch.py`, Pi 에는 적용되지 않으며, `UDPv4` 로 보여도 실제 PC↔Pi 통신이 된다는 보장이 아닙니다. 통신은 위 토픽 수신 결과로 확인합니다.
 
-## 오프라인 설계안: 배터리 정책·대기열 (5단계)
+## P1 배터리 정책과 대기열
 
-**C 임의, 다른 파트 미합의.** 임무 노드·ROS·DB·실물에 연결돼 있지 않고 저장(영속)도 없습니다. 팀 결정 전이라 C 임무의 동작은 그대로입니다.
+`battery_policy.py`와 `mission_queue.py`는 기존 오프라인 호출을 유지한다. 실제 정책은 ROS 의존성 없이 `robot_mission.p1_battery_policy`와 `robot_mission.p1_battery_queue`에 둔다. `P1_BATTERY=1`과 P0 Gazebo 구성을 함께 지정할 때만 임무 노드에 연결된다. 실물 기본 설정은 유지한다.
 
-- `battery_policy.py`: 잔량 0~1 비율에서 요구량 `job + reserve + idle_per_sec * wait_sec` 를 비교합니다. 정책 기본값은 없고 25 %·12 % 는 **시험에만 있는 값**입니다. `job`은 복귀를 뺀 이번 일 소모량, `reserve`는 복귀 소모량(12%는 시험값). 도착 뒤 남길 양은 미정이며 식에 넣지 않음. `ready` 는 배터리 조건만 뜻하며 출동 허가가 아닙니다.
-- `mission_queue.py`: AMR 한 대용 FIFO. 중복, 만료, 세션 교체, 취소를 다루고 승인 직전에 다시 검증합니다. 취소는 대기 중인 대상만이고, 진행 중 취소와 실제 승인은 호출하는 쪽 일입니다. 다시 시작하면 빈 대기열입니다.
-- 시험: `python3 -m pytest tools/c_link_eval/test_battery_policy.py tools/c_link_eval/test_mission_queue.py`
+- 출동 요구량은 임무 25%, 복귀 12%, 대기 1%, 예비량 5%를 합한 43%다. 17% 이상 43% 미만이면 복귀만 허용한다. 계측 전의 시뮬레이션 가정이다.
+- 대기 알림은 카메라·세션·트랙별로 최대 32건을 메모리에 보관한다. 3초 동안 갱신되지 않으면 만료된다. 대기열에서 취소한 대상이 계속 보이면 다시 넣지 않는다. 실행 중 임무는 DB의 열린 임무 1건을 기준으로 한다. 여러 후보가 동시에 보이면 기존 승인 제한을 유지한다.
 
 ## 온보드 판단 PC 데모 (가짜 모델)
 
@@ -148,3 +147,89 @@ bash tools/c_link_eval/p0_fault_suite.sh
 - `p0_resilience.py` 안의 각 사례는 독립된 임무 노드와 DB를 사용한다. 첫 실패에서 해당 월드를 정리한다. `p0_fault_suite.sh`는 새 월드에서 다음 묶음을 시작한다. 특정 사례만 실행하려면 예를 들어 `python3 tools/c_link_eval/p0_resilience.py estop-return`을 사용한다. `idle-away`는 대기점 밖에서 멈춘 직전 사례가 필요하다. `rearm-only`는 시험자가 명시적으로 재무장하는 별도 사례다.
 - `audit-moving`은 같은 PC의 별도 판단 기록 서버만 내린다. `demand-receipt`는 수령 지점에서 새 목표 준비 신호를 막아 실제 EXAONE 응답을 확인한다. `nav-moving`은 시험기가 시작한 Nav2 실행 그룹을 종료한다. `restart-moving`은 같은 임무 DB로 임무 노드를 재시작한다. `clock-reset`은 월드 초기화로 시작 위치가 달라지므로 해당 월드에서 마지막으로 실행한다.
 - 실제 비상정지 회로나 물리 케이블, 전원 장애를 검증하지 않는다. `p0_estop_checks.py`와 `p0_recovery_checks.py`는 ROS와 별개로 C 제어 로직을 검증한다.
+
+## P1 격리 Gazebo 시험
+
+[시험 결과와 한계](../../docs/parts/C_임무_운영_통합/p1_gazebo/README.md)를 함께 확인한다. 기존 P0의 Jazzy 패키지, 교실 월드, 인식 모델, PyQt5, 인증된 ant CLI와 현재 C 설치본이 필요하다. 배송 시험은 실제 Haiku API를 호출한다. 빈 ROS 도메인을 선택하고 한 월드에 한 임무 노드만 실행한다. 아래는 저장소 루트에서 실행한다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source install/setup.bash
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=198
+export GZ_IP=127.0.0.1 GZ_PARTITION="c_p1_$$"
+unset ROS_STATIC_PEERS ROS_LOCALHOST_ONLY FASTRTPS_DEFAULT_PROFILES_FILE CYCLONEDDS_URI P0_LOCAL_LLM
+export PYTHONPATH="$PWD/tools/c_link_eval:$PYTHONPATH"
+root="$PWD/log/C/p1/$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$root/ros"
+export ROS_LOG_DIR="$root/ros"
+python3 tools/c_link_eval/p0_stack.py "$root/stack" >"$root/stack.log" 2>&1 &
+stack=$!
+trap 'touch "$root/stack/stop"; wait "$stack"' EXIT
+# stack/nav.log의 Managed nodes are active와 두 인식 노드의 정상 입력을 확인한 뒤 진행
+python3 tools/c_link_eval/p1_decision.py >"$root/decision.json"
+python3 tools/c_link_eval/p1_telemetry.py --gazebo >"$root/ctm.json"
+python3 tools/c_link_eval/p1_estop.py --gazebo >"$root/estop.json"
+python3 tools/c_link_eval/p1_audit.py "$root/audit" >"$root/audit.json"
+python3 tools/c_link_eval/p1_report.py "$root/audit/delivery" >"$root/delivery.json"
+bash tools/c_link_eval/p1_trial.sh "$root/low" p1_low &
+pid=$!
+python3 tools/c_link_eval/p1_device_live.py --gazebo --seconds 45 >"$root/live.json"
+wait "$pid"
+python3 tools/c_link_eval/p1_report.py "$root/low" >"$root/low.json"
+# 마지막 시험은 대기점 밖에서 멈추므로 다음 주행은 새 월드에서 한다.
+bash tools/c_link_eval/p1_trial.sh "$root/critical" p1_critical
+touch "$root/stack/stop"
+wait "$stack"
+trap - EXIT
+```
+
+- 각 실행의 종료 코드와 `trial.stderr`, `events.jsonl`, `mission.db`, 카메라 화면을 함께 본다. 배송이 중단되면 사유를 확인하고 다음 시험은 대기점 정지 확인 후에만 진행한다. 전체 대화형 셸을 닫기 전에도 종료 명령을 실행한다.
+- `p1_trial.sh`는 P0 Gazebo 전용 노드에서만 `sim_receipt_stale_grace_ns=1000000000`과 `P1_BATTERY=1`을 켠다. 시험기의 `/p1/fixed`만 임무 노드로 연결해 모의 지연을 주입한다. B의 원본 토픽은 변경하지 않는다.
+- `/p1/battery_inject`는 JSON 문자열로 잔량과 충전 여부를 받는다. 빈 객체로 원상 복구한다. `/p1/alert_cancel`은 카메라 ID, 세션 ID, 트랙 번호의 JSON 배열을 받아 대기 알림만 취소한다. `/p1/battery_state`에서 적용값·대기열·도크 판단을 확인한다.
+- `p1_devices.py`는 오프라인 재생 전용이다. 실제 ROS 응답과 처리 증거를 확인하려면 `p1_device_live.py`를 쓴다. `p1_estop.py`는 전용 토픽에 재매핑한 뒤 경로만 검사한다.
+
+## C 개발자용 통신·임무 진단
+
+운영자 화면은 D 대시보드로 유지한다. C의 `p1_diagnostic.py`는 이미 종료한 단일 AMR 시험을 파일로 분석한다. ROS 노드, 웹 서버, 모델을 실행하지 않는다. 프로그램의 판단 의견과 실제 정책·목표·정지 증거를 구분한다. 원본 카메라 캡처는 시험 폴더에서 별도로 확인한다.
+
+```bash
+run=log/C/p1/20261229-233600/repeat/delivery
+python3 tools/c_link_eval/p1_diagnostic.py "$run" --event stale_blocked --png "$run/receipt_review.png"
+```
+
+- JSON은 표준 출력에 기록한다. `--png`에는 새 파일 경로를 지정한다. `--event`는 해당 실행에 한 번만 있는 이벤트를 고른다. 생략하면 마지막 시점을 사용한다. PyQt5와 한글 글꼴은 PNG를 만들 때 필요하다.
+- `events.jsonl`에서 인터넷·Pi 간 링크·CCTV·배터리·판단·속도 명령과 오도메트리를 읽는다. 같은 실행의 `mission.db`, `mission.log`에 있는 임무·세션·목표·Nav2 UUID와 대조한다. 관측 수 미수신은 0건으로 처리하지 않는다. 근거가 부족한 실행은 미확인으로 남긴다.
+- `p1_trial.sh`는 임무 노드 종료 뒤 `result`에 시험기 종료 코드를 보존하고 `diagnostic.json`, `diagnostic.png`를 생성한다. 생성 오류는 `diagnostic.stderr`에 남기며 주행 결과를 덮어쓰지 않는다. 이전 기록에서 누락된 종료 코드는 추정하지 않는다.
+- 읽기 전용 웹 화면과 저장 장애 처리 방법은 [판단 기록 전송 문서](../../src/robot_mission/DECISION_FEED.md)를 따른다. 개발자용 JSON은 필드 선택과 마스킹을 거쳐도 임무 ID와 위치가 들어 있으므로 외부 공유 전 확인한다.
+
+### D 대시보드 수신 검사
+
+위 격리 환경에서 `robot_console` 설치본과 사용하지 않는 로컬 포트 3개를 준비한다. 일반 시험은 D TCP를 열지 않는다. D 연동 시 위의 배송 시험 한 줄을 아래 Bash 서브셸로 대체한다. D의 조회 API만 읽고 출동 승인은 기존 Gazebo 시험기가 수행한다.
+
+```bash
+(
+set -eu
+export P1_MISSION_PORT=19465 C_TELEMETRY_PORT=19466 C_TELEMETRY_VERSION=1 C_TELEMETRY_ROBOTS=r1
+out="$root/console"
+mkdir "$out"
+python3 -m robot_mission.telemetry_server --ros-args -p use_sim_time:=true >"$out/relay.log" 2>&1 &
+relay=$!
+python3 -c 'from robot_console.console_node import main; main()' --ros-args \
+  --params-file src/robot_console/config/console.yaml -p use_sim_time:=true \
+  -p http_host:=127.0.0.1 -p http_port:=19467 -p input_link:=telemetry \
+  -p telemetry_host:=127.0.0.1 -p telemetry_port:="$C_TELEMETRY_PORT" -p telemetry_version:=1 \
+  -p mission_link:=tcp -p mission_tcp_host:=127.0.0.1 -p mission_tcp_port:="$P1_MISSION_PORT" \
+  -p cctv_topic:=/cctv/image_raw -p cctv_transport:=raw \
+  -p cctv_observations_topic:=/perception/cctv/observations -p camera_transport:=compressed \
+  >"$out/d.log" 2>&1 &
+console=$!
+trap 'touch "$out/done"; kill -INT "$relay" "$console" || true; wait "$relay" "$console" || true' EXIT
+python3 tools/c_link_eval/p1_console_check.py "$out" 19467 >"$out/check.log" &
+monitor=$!
+python3 tools/c_link_eval/p1_audit.py "$root/audit" >"$root/audit.json"
+touch "$out/done"
+wait "$monitor"
+)
+```
+
+`console.json`에 실제 TCP 연결에서 받은 차단 사유, 주행 임무 ID와 판단, 지도와 영상 크기를 기록한다. `verified_result`는 원래 주행 오류를 유지하며 주행 성공 뒤 진단 불일치나 생성 실패는 3, 임무 노드 종료 시간 초과는 4로 남긴다. PNG 생성 오류가 나도 먼저 출력한 진단 JSON을 확인할 수 있다.

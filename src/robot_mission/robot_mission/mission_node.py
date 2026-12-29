@@ -220,6 +220,9 @@ class MissionNode(Node):
             if (isinstance(value, bool) or not isinstance(value, (int, float))
                     or not math.isfinite(value) or value < 0):
                 type_problems.append(f'sim_{name} must be a number >= 0, got {value!r}')
+        grace = config.receipt_stale_grace_ns
+        if type(grace) is not int or not 0 <= grace <= NS_PER_SEC or (grace and not p0):
+            type_problems.append('sim_receipt_stale_grace_ns requires P0 Gazebo and 0..1 s')
         problem = receipt_timeout_problem(env, config)
         if problem:
             type_problems.append(problem)
@@ -344,6 +347,9 @@ class MissionNode(Node):
                 self.p0 = Simulation(haiku, local_llm=os.getenv('P0_LOCAL_LLM') == '1')
         if env == 'real' or p0:
             self._start_onboard(points, tcp)
+        if p0 and os.getenv('P1_BATTERY') == '1':
+            from robot_mission.p1_battery_gazebo import BatteryAdapter
+            self.p1_battery = BatteryAdapter(self)
         # 진단 전용 (obs_interval): 판정·한도·명령에 쓰지 않는다.
         self.obs_diag = obs_interval.ObsIntervalDiag(
             receipt_limit_ns=config.frame_receipt_timeout_ns)
@@ -478,6 +484,9 @@ class MissionNode(Node):
 
     def state(self, mono):
         health = self.dual.health(self.now(), mono)
+        if (health == 'stale' and self.p0 and self.p0.camera_up
+                and self.bridge.controller.receipt_stale_pending(self.now())):
+            return 'receipt_stale'
         return {'never': 'none', 'ok': 'ok'}.get(health, 'silent')
 
     def _robot_frame(self, msg):
@@ -936,6 +945,8 @@ class MissionNode(Node):
     def on_frame(self, msg):
         mono = time.monotonic_ns()
         self._obs_diag_frame(msg, mono)
+        if getattr(self, 'p1_battery', None):
+            self.p1_battery.observe(msg)
         self.bridge.on_frame(msg, self.now(), time.monotonic_ns())
         # input_lost can arise inside bridge.on_frame itself: look right after it.
         self._obs_diag_mission(None, 'frame')
@@ -1072,6 +1083,17 @@ class MissionNode(Node):
 
     def _state_data(self, now, mono):
         data = self.bridge.mission_state(now, mono)
+        if self.onboard is not None and 'onboard_reasons' in data:
+            # The opinion belongs to the tick before the bridge advanced. Keep its
+            # original mission and phase. Never forward free text or a stale opinion.
+            event = self.onboard.event
+            if event and data['onboard_return'] != onboard_control.STALE:
+                data['onboard_decision'] = {k: event.get(k) for k in (
+                    'action', 'api', 'local', 'internet_ok', 'cctv_ok', 'mission_id', 'phase')}
+            else:
+                data['onboard_decision'] = None
+            if getattr(self, 'p1_battery', None):
+                data['battery_mode'] = self.p1_battery.sample(mono)[0]
         data['env'] = self.env
         # Where stop_ns comes from: C's own /odom judgement outside mock (C-A1 #4).
         data['stop_source'] = 'mock_a' if self.link is None else 'c_odom_judgement'

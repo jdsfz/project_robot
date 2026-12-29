@@ -340,8 +340,10 @@ def test_page_never_injects_event_text_and_dashboard_is_opt_in(server):
     assert 'POST' not in script
     both = server(d_url='http://127.0.0.1:8080/?a=1&b=2')
     _, headers, page = call(both, 'GET', '/')
-    assert '<iframe src="http://127.0.0.1:8080/?a=1&amp;b=2"' in page and '제어 가능' in page
-    assert 'frame-src http://127.0.0.1:8080;' in headers['Content-Security-Policy']
+    assert '<iframe' not in page and '제어 가능' in page
+    assert '<a href="http://127.0.0.1:8080/?a=1&amp;b=2"' in page
+    assert 'target="_blank" rel="noopener noreferrer"' in page
+    assert "frame-src 'none'" in headers['Content-Security-Policy']
 
 
 def test_end_to_end_on_loopback_ignores_reply(server):
@@ -356,3 +358,9 @@ def test_end_to_end_on_loopback_ignores_reply(server):
         assert instance.store.state()['latest']['action'] == 'hold'
     finally:
         feed.close()
+
+
+@pytest.mark.parametrize('reason', ['Authorization: Bearer uniqueValue', '{"api_key": "uniqueValue"}',
+                                    "token='long uniqueValue with spaces'"])
+def test_secret_in_diagnostic_text(reason):
+    assert 'uniqueValue' not in feed_module.sanitize({'reason': reason})['reason']

@@ -1,0 +1,159 @@
+{
+  "roles": {
+    "robot-pi": {
+      "role": "sensors_motor_safety",
+      "response": "ONLINE",
+      "last_registry_state": "ONLINE",
+      "matched_fresh_report": true,
+      "model": "Raspberry Pi 5 (SIMULATED)",
+      "observation": {
+        "/cmd_vel": 0,
+        "/cmd_vel_teleop": 0,
+        "/cmd_vel_safe": 40,
+        "/safety/estop": 0,
+        "/safety/stop_reason": 40,
+        "/ultrasonic": 20,
+        "/battery_state": 2,
+        "/tf": 118,
+        "/tf_static": 0,
+        "/navigate_to_pose/_action/status": 0
+      },
+      "topic_states": {
+        "/cmd_vel": "zero_in_window",
+        "/cmd_vel_teleop": "zero_in_window",
+        "/cmd_vel_safe": "received",
+        "/safety/estop": "zero_in_window",
+        "/safety/stop_reason": "received",
+        "/ultrasonic": "received",
+        "/battery_state": "received",
+        "/tf": "received",
+        "/tf_static": "zero_in_window",
+        "/navigate_to_pose/_action/status": "zero_in_window"
+      },
+      "board_processing": "unverified",
+      "related_outputs": [
+        "/robot/status",
+        "/p1/battery_state"
+      ]
+    },
+    "sub-pi": {
+      "role": "navigation",
+      "response": "ONLINE",
+      "last_registry_state": "ONLINE",
+      "matched_fresh_report": true,
+      "model": "Raspberry Pi 4 (SIMULATED)",
+      "observation": {
+        "/odom": 59,
+        "/tf": 118,
+        "/tf_static": 0,
+        "/ultrasonic": 20,
+        "/mission/heartbeat": 10,
+        "/cmd_vel_nav": 0
+      },
+      "topic_states": {
+        "/odom": "received",
+        "/tf": "received",
+        "/tf_static": "zero_in_window",
+        "/ultrasonic": "received",
+        "/mission/heartbeat": "received",
+        "/cmd_vel_nav": "zero_in_window"
+      },
+      "board_processing": "unverified",
+      "related_outputs": [
+        "/robot/status"
+      ]
+    },
+    "cctv-pi": {
+      "role": "fixed_cctv",
+      "response": "ONLINE",
+      "last_registry_state": "ONLINE",
+      "matched_fresh_report": true,
+      "model": "Raspberry Pi 4 (SIMULATED)",
+      "observation": {
+        "/cctv/image_raw": 12
+      },
+      "topic_states": {
+        "/cctv/image_raw": "received"
+      },
+      "board_processing": "unverified",
+      "related_outputs": [
+        "/perception/cctv/observations",
+        "/p0/decision"
+      ]
+    }
+  },
+  "node_outputs": {
+    "/p0/decision": {
+      "state": "observed",
+      "age_sec": 0.292,
+      "value": {
+        "sim": true,
+        "action": "hold",
+        "camera": "ok",
+        "link_ok": true
+      }
+    },
+    "/p1/battery_state": {
+      "state": "observed",
+      "age_sec": 0.003,
+      "value": {
+        "mode": "ready",
+        "charging": false,
+        "level": 0.995999984741211,
+        "dock": {
+          "arrival": "not_arrived",
+          "contact": "not_provided_by_a",
+          "charging": "unconfirmed"
+        }
+      }
+    },
+    "/robot/status": {
+      "state": "observed",
+      "age_sec": 0.0,
+      "value": {
+        "nav_state": 0,
+        "pose_valid": true,
+        "stop_reason": 0,
+        "charging": false
+      }
+    },
+    "/perception/cctv/observations": {
+      "state": "observed",
+      "age_sec": 0.177,
+      "value": {
+        "camera_id": "cctv_0",
+        "source_status": 1,
+        "observation_count": 1
+      }
+    }
+  },
+  "handling": {
+    "/p0/decision": {
+      "sim": true,
+      "action": "hold",
+      "camera": "ok",
+      "link_ok": true
+    },
+    "/p1/battery_state": {
+      "mode": "ready",
+      "charging": false,
+      "level": 0.995999984741211,
+      "dock": {
+        "arrival": "not_arrived",
+        "contact": "not_provided_by_a",
+        "charging": "unconfirmed"
+      }
+    }
+  },
+  "live": true,
+  "passed": true,
+  "note": "Shared domain only. Output observations do not prove board-local processing.",
+  "private_replay": "/p1/replay_a56972026260408c9bfcdd34eef623ae/report",
+  "checks": {
+    "rx_zero": true,
+    "pi4_swap": true,
+    "duplicate": true,
+    "responder_stop": true,
+    "restart": true
+  }
+}

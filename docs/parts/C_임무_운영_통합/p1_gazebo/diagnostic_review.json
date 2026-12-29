@@ -1,0 +1,126 @@
+{
+  "delivery": {
+    "samples": 88,
+    "mission_ids": [
+      "demo-c619a605d0cf4f08ae36d549d07895f4"
+    ],
+    "warnings": [],
+    "trial_exit": null,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "success",
+        "arrived": true
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "배송 완료"
+  },
+  "low": {
+    "samples": 42,
+    "mission_ids": [
+      "demo-4034b32aed2d42e99fa87421ebf60fb2"
+    ],
+    "warnings": [],
+    "trial_exit": null,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "canceled",
+        "arrived": false
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "미수령 복귀"
+  },
+  "audit_delivery": {
+    "samples": 99,
+    "mission_ids": [
+      "demo-fd509ccfd651463ebd336ba461e72c79"
+    ],
+    "warnings": [],
+    "trial_exit": null,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "success",
+        "arrived": true
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "배송 완료"
+  },
+  "early_return": {
+    "samples": 81,
+    "mission_ids": [
+      "demo-3a4c2675c2a84a5e8ab531e48f2c156d"
+    ],
+    "warnings": [
+      "unexpected_return",
+      "예정된 시험 단계에 도달하기 전 미수령 복귀"
+    ],
+    "trial_exit": null,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "canceled",
+        "arrived": false
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "시험 중단"
+  },
+  "installed": {
+    "samples": 115,
+    "mission_ids": [
+      "demo-28e500e7fb8c49d083a5be7931b4fc11"
+    ],
+    "warnings": [],
+    "trial_exit": null,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "success",
+        "arrived": true
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "배송 완료"
+  },
+  "critical": {
+    "samples": 32,
+    "mission_ids": [
+      "demo-6d62b4f08c5a4f60abb6595609130f79"
+    ],
+    "warnings": [],
+    "trial_exit": null,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "canceled",
+        "arrived": false
+      }
+    ],
+    "outcome": "취소 후 정지 관측"
+  }
+}

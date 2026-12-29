@@ -544,7 +544,12 @@ def test_both_install_scripts_provide_what_is_required():
     assert commits[0] == commits[1]
     for script in (one, two):
         assert '/' + hc.LIB_DIR in script
-        assert '--packages-select project_robot_interfaces raspbot_bringup' in script
+    assert 'colcon build --packages-select project_robot_interfaces raspbot_bringup' in two
+    assert '(cd "$WS" && colcon build --packages-up-to raspbot_bringup robot_perception)' in one
+    # --packages-up-to pulls the interface via the bringup package dependency.
+    import xml.etree.ElementTree as ET
+    manifest = ET.parse(ROOT / 'src/raspbot_bringup/package.xml')
+    assert 'project_robot_interfaces' in [dep.text for dep in manifest.findall('depend')]
     # 나머지는 의존성으로 들어온다: ros-base, nav2 노드 패키지(nav2_common), image-transport-plugins
     indirect = {'rclpy', 'launch_ros', 'nav2_common', 'compressed_image_transport'}
     for package in set(hc.ROS_NEEDS) - indirect:

@@ -21,8 +21,10 @@ import ipaddress
 import json
 import logging
 import os
+from pathlib import Path
 import re
 import socket
+import sqlite3
 import threading
 import time
 from urllib.parse import urlsplit
@@ -31,8 +33,10 @@ import uuid
 DEFAULT_PORT = 18770
 DEFAULT_URL = f'http://127.0.0.1:{DEFAULT_PORT}'
 QUEUE_MAX = 200             # 로봇이 보내지 못하고 쌓아 두는 판단 수. 넘으면 오래된 것부터 버림
+SPOOL_MAX = 10000           # 보존 파일을 쓸 때의 같은 상한
 HISTORY_MAX = 500           # 서버가 메모리에 두는 이력 수
 SESSIONS_MAX = 16           # 멱등 처리용으로 기억하는 로봇 실행 수
+RUNS_MAX = 20               # 서버를 켤 때 받은 번호를 되살리려고 읽는 이전 실행 수
 BODY_MAX = 8192
 HEARTBEAT_SEC = 2.0
 HTTP_TIMEOUT_SEC = 3.0
@@ -52,7 +56,8 @@ TAILSCALE_NETS = (ipaddress.ip_network('100.64.0.0/10'),
                   ipaddress.ip_network('fd7a:115c:a1e0::/48'))
 SECRET = re.compile(
     r'(?i)(sk-[A-Za-z0-9_\-]{8,}|tskey-[A-Za-z0-9_\-]+|bearer\s+\S+|basic\s+[A-Za-z0-9+/=]{8,}'
-    r'|(?:api[_-]?key|token|secret|password|authorization)\s*[=:]\s*\S+'
+    r'|(?:api[_-]?key|token|secret|password|authorization)["\x27]?\s*[=:]\s*'
+    r'(?:"[^"]*"|\x27[^\x27]*\x27|(?:(?:bearer|basic)\s+)?\S+)'
     r'|[a-z][a-z0-9+.\-]*://[^\s/@]+@\S+|[A-Za-z0-9_+/=]{40,})')
 
 log = logging.getLogger('decision_feed')
@@ -136,22 +141,86 @@ def http_post(host, port, path, body, token, timeout=HTTP_TIMEOUT_SEC):
         connection.close()
 
 
+class _Memory:
+    """못 보낸 판단의 메모리 큐. 프로세스가 끝나면 사라진다."""
+
+    def __init__(self, limit):
+        self._items, self._limit = deque(), limit
+
+    def __len__(self):
+        return len(self._items)
+
+    def push(self, event):
+        """넣고, 상한을 넘어 버린 수를 돌려준다."""
+        self._items.append(event)
+        if len(self._items) <= self._limit:
+            return 0
+        self._items.popleft()
+        return 1
+
+    def first(self):
+        return self._items[0] if self._items else None
+
+    def remove(self, event):
+        if self._items and self._items[0] is event:     # 그 사이 넘쳐서 밀려났을 수 있다
+            self._items.popleft()
+
+
+class _Spool:
+    """같은 큐를 SQLite 파일에 둔다. 다음 프로세스가 이어서 보낸다. 실패하면 sqlite3.Error."""
+
+    def __init__(self, path, limit):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(path, os.O_CREAT | os.O_RDWR, 0o600))
+        self._limit = limit
+        self._db = sqlite3.connect(path, timeout=0.2, check_same_thread=False)
+        # WAL + NORMAL: 넣을 때마다 디스크 동기화를 기다리지 않으면서, 전원이 나가도 파일은 깨지지 않는다
+        self._db.execute('PRAGMA journal_mode=WAL')
+        self._db.execute('PRAGMA synchronous=NORMAL')
+        with self._db:
+            self._db.execute(
+                'CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY, session TEXT NOT NULL,'
+                ' seq INTEGER NOT NULL, event TEXT NOT NULL, UNIQUE (session, seq))')
+
+    def __len__(self):
+        return self._db.execute('SELECT COUNT(*) FROM outbox').fetchone()[0]
+
+    def push(self, event):
+        with self._db:
+            self._db.execute('INSERT INTO outbox (session, seq, event) VALUES (?, ?, ?)',
+                             (event['session'], event['seq'], json.dumps(event)))
+            return self._db.execute(
+                'DELETE FROM outbox WHERE id <= (SELECT MAX(id) FROM outbox) - ?',
+                (self._limit,)).rowcount
+
+    def first(self):
+        row = self._db.execute('SELECT event FROM outbox ORDER BY id LIMIT 1').fetchone()
+        return json.loads(row[0]) if row else None
+
+    def remove(self, event):
+        with self._db:
+            self._db.execute('DELETE FROM outbox WHERE session = ? AND seq = ?',
+                             (event['session'], event['seq']))
+
+
 class DecisionFeed:
     """
     판단을 큐에 넣고 뒤에서 순서대로 보낸다. 어떤 호출도 네트워크를 기다리거나 예외를 내지 않는다.
 
-    환경 변수: C_DECISION_URL (기본 http://127.0.0.1:18770, 'off' 면 끔), C_DECISION_TOKEN.
-    큐는 메모리에만 있다. 프로세스가 끝나면 못 보낸 것은 사라진다.
+    환경 변수: C_DECISION_URL (기본 http://127.0.0.1:18770, 'off' 면 끔), C_DECISION_TOKEN,
+    C_DECISION_SPOOL (못 보낸 판단을 둘 파일. 비우면 메모리에만 둔다).
+    보존 파일이 있으면 서버나 이 프로세스가 멈춰도 남은 판단을 원래 session·seq 로 다시 보내고,
+    서버가 그 번호로 중복을 거른다. 파일을 못 쓰게 되면 메모리로 바꾸고 계속한다.
     """
 
-    def __init__(self, url=None, token=None, *, post=http_post, start=True,
-                 queue_max=QUEUE_MAX, clock=time.monotonic, wall=time.time):
+    def __init__(self, url=None, token=None, *, post=http_post, start=True, queue_max=None,
+                 spool=None, clock=time.monotonic, wall=time.time):
         """설정이 틀려도 예외 없이 만들어지고 전송만 끈다."""
         url = url if url is not None else os.environ.get('C_DECISION_URL', DEFAULT_URL)
         self._token = token if token is not None else os.environ.get('C_DECISION_TOKEN', '')
         self._post, self._clock, self._wall = post, clock, wall
-        self._queue = deque()
-        self._queue_max = max(1, queue_max)
+        self._memory_max = max(1, queue_max or QUEUE_MAX)
+        self._queue = _Memory(self._memory_max)
         self._lock = threading.Lock()
         self._wake = threading.Event()
         self._closed = False
@@ -171,6 +240,12 @@ class DecisionFeed:
                 self._target = parse_target(url.strip(), self._token)
             except ValueError as error:
                 log.warning('판단 전송을 끔: %s', error)
+        spool = str(os.environ.get('C_DECISION_SPOOL', '') if spool is None else spool).strip()
+        if spool and self._target:
+            try:
+                self._queue = _Spool(Path(spool).expanduser(), max(1, queue_max or SPOOL_MAX))
+            except (OSError, RuntimeError, sqlite3.Error) as error:
+                log.warning('판단 보존 파일을 열 수 없어 메모리에만 둠: %s', error)
         self._thread = None
         if start and self._target:
             self._thread = threading.Thread(target=self._run, name='decision-feed', daemon=True)
@@ -185,7 +260,18 @@ class DecisionFeed:
     def pending(self):
         """아직 못 보낸 판단 수."""
         with self._lock:
-            return len(self._queue)
+            return self._use('__len__') or 0
+
+    def _use(self, call, *args):
+        """큐를 쓴다(_lock 안에서). 파일이 고장 나면 메모리 큐로 바꾸고 None 을 돌려준다."""
+        try:
+            return getattr(self._queue, call)(*args)
+        except sqlite3.Error as error:
+            log.warning('판단 보존 파일 오류로 메모리에만 둠: %s', error)
+            self._queue = _Memory(self._memory_max)
+            # 파일에 남은 앞 번호를 다음 실행이 보낼 때 서버가 중복으로 버리지 않게 session 을 바꾼다
+            self.session, self.seq = uuid.uuid4().hex, 0
+            return None
 
     def submit(self, event):
         """바로 앞과 내용이 같으면 넣지 않는다. 넣었으면 True."""
@@ -198,12 +284,12 @@ class DecisionFeed:
                 if content == self._last_content:
                     return False
                 self._last_content = content
-                self.seq += 1
-                if len(self._queue) >= self._queue_max:
-                    self._queue.popleft()
-                    self.dropped += 1
-                self._queue.append({**content, 'session': self.session, 'seq': self.seq,
-                                    'time': self._wall()})
+                dropped = None
+                while dropped is None:      # 파일에 못 넣었으면 메모리 큐에 다시 넣는다
+                    self.seq += 1
+                    dropped = self._use('push', {**content, 'session': self.session,
+                                                 'seq': self.seq, 'time': self._wall()})
+                self.dropped += dropped
             self._wake.set()
             return True
         except Exception:   # noqa: BLE001 — 기록 실패가 임무 노드를 멈추면 안 된다
@@ -211,7 +297,7 @@ class DecisionFeed:
             return False
 
     def close(self):
-        """신호만 주고 바로 돌아온다. 아직 못 보낸 것은 사라질 수 있다."""
+        """신호만 주고 바로 돌아온다. 아직 못 보낸 것은 보존 파일에만 남는다."""
         self._closed = True
         self._wake.set()
 
@@ -221,7 +307,7 @@ class DecisionFeed:
         if now < self._not_before:
             return self._not_before - now
         with self._lock:
-            event = self._queue[0] if self._queue else None
+            event = self._use('first')
             age = None if self._last_submit is None else round(now - self._last_submit, 1)
             counts = {'dropped': self.dropped, 'rejected': self.rejected}
         if event is None:
@@ -257,8 +343,7 @@ class DecisionFeed:
 
     def _discard(self, event):
         with self._lock:
-            if self._queue and self._queue[0] is event:     # 그 사이 넘쳐서 밀려났을 수 있다
-                self._queue.popleft()
+            self._use('remove', event)
 
     def _run(self):
         while not self._closed:
@@ -269,6 +354,25 @@ class DecisionFeed:
             if wait > 0:
                 self._wake.wait(wait)
                 self._wake.clear()
+
+
+def journaled(root):
+    """이전 서버 실행들이 root/날짜/실행/events.jsonl 에 남긴 session 별 마지막 seq."""
+    seen = OrderedDict()
+    for path in sorted(root.glob('*/*/events.jsonl'))[-RUNS_MAX:]:
+        try:
+            lines = path.read_text(encoding='utf-8', errors='replace').splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                record = FeedStore._record(json.loads(line))
+            except (ValueError, RecursionError):    # 쓰다 만 줄은 받은 것으로 치지 않는다
+                continue
+            session = record['session']
+            seen[session] = max(record['seq'], seen.get(session, 0))
+            seen.move_to_end(session)
+    return seen
 
 
 class FeedStore:
@@ -299,35 +403,51 @@ class FeedStore:
             raise ValueError('time')
         return {**sanitize(data), 'session': session, 'seq': seq, 'time': stamp}
 
-    def _add(self, record):
+    def remember(self, seen):
+        """앞선 서버 실행이 이미 파일에 남긴 session 별 마지막 seq 를 알려 준다."""
+        with self._lock:
+            for session, seq in list(seen.items())[-SESSIONS_MAX:]:
+                self._last_seq[session] = max(seq, self._last_seq.get(session, 0))
+
+    def _add(self, record, strict):
         session = record['session']
         if record['seq'] <= self._last_seq.get(session, 0):
+            if self._latest is None:        # 서버 재시작: 파일에는 이미 있으니 화면에만 되살린다
+                self._latest = {**record, 'received': self._wall()}
+                self._history.append(self._latest)
             return False
+        received = {**record, 'received': self._wall()}
+        if self.journal is not None:
+            # Write only accepted, deduplicated payload fields. No headers or credentials.
+            safe = {key: SECRET.sub('[가림]', value) if isinstance(value, str) else value
+                    for key, value in received.items()}
+            try:
+                self.journal(safe)
+            except OSError:
+                # Keep the local preview available, but do not commit the sequence
+                # or acknowledge an HTTP submission until the write succeeds.
+                log.warning('판단 파일 기록 실패. 송신기의 재전송이 필요합니다.')
+                if strict:
+                    raise
+                self._latest = received
+                return True
         self._last_seq[session] = record['seq']
         self._last_seq.move_to_end(session)
         while len(self._last_seq) > SESSIONS_MAX:
             self._last_seq.popitem(last=False)
-        self._latest = {**record, 'received': self._wall()}
-        self._history.append(self._latest)
-        if self.journal is not None:
-            # Write only accepted, deduplicated payload fields. No headers or credentials.
-            safe = {key: SECRET.sub('[가림]', value) if isinstance(value, str) else value
-                    for key, value in self._latest.items()}
-            try:
-                self.journal(safe)
-            except OSError:
-                log.warning('판단 파일 기록 실패. 화면은 계속 갱신합니다.')
+        self._latest = received
+        self._history.append(received)
         return True
 
-    def event(self, data):
+    def event(self, data, *, strict=False):
         """판단 하나를 받는다. 새것이면 True."""
         record = self._record(data)
         with self._lock:
             self._heard = (self._clock(), self._wall())
             self._submit_at = self._clock()
-            return self._add(record)
+            return self._add(record, strict)
 
-    def heartbeat(self, data):
+    def heartbeat(self, data, *, strict=False):
         """생존 신호를 받는다."""
         if not isinstance(data, dict):
             raise ValueError('객체가 아님')
@@ -341,7 +461,7 @@ class FeedStore:
             self._dropped, self._rejected = [
                 c if type(c) is int and 0 <= c < 2 ** 53 else 0 for c in counts]
             if latest:
-                self._add(latest)
+                self._add(latest, strict)
 
     def state(self):
         """화면에 줄 상태."""
@@ -443,7 +563,6 @@ STYLE = """body{font-family:sans-serif;margin:16px}small{color:#666;font-weight:
 section{border:1px solid #ccc;border-radius:6px;padding:0 12px;flex:1 1 220px}
 .big{font-size:1.6em;margin:4px 0}table{border-collapse:collapse;width:100%;font-size:.9em}
 td,th{border:1px solid #ddd;padding:3px 6px;text-align:left;overflow-wrap:anywhere}
-iframe{width:100%;height:80vh;border:2px solid #c60}
 """
 
 
@@ -460,24 +579,21 @@ def make_server(host='127.0.0.1', port=DEFAULT_PORT, *, token='', view_token='',
     if not is_loopback(host):
         if min(len(token), len(view_token)) < TOKEN_MIN or token == view_token:
             raise ValueError(f'Tailscale 로 열 때는 서로 다른 {TOKEN_MIN}자 이상의 쓰기·보기 토큰이 필요함')
-    d_origin = ''
     if d_url:
         parts = urlsplit(d_url)
         if (parts.scheme not in ('http', 'https') or not parts.hostname or parts.username
                 or parts.password or not re.fullmatch(r'[\x21\x23-\x26\x28-\x3a\x3d\x3f-\x7e]+',
                                                       d_url)):
             raise ValueError('D 화면 주소는 http(s)://호스트[:포트][/경로] 형식이어야 함')
-        d_origin = f'{parts.scheme}://{parts.netloc}'
     store = store or FeedStore()
     names = {host, 'localhost', '127.0.0.1', '::1', *allow_hosts}
     dashboard = ''
     if d_url:
-        dashboard = ('<h2>D 관제 화면 — 제어 가능 (비상 정지·승인 버튼이 실제로 동작)</h2>'
-                     '<p>이 아래는 D의 화면이며 이 브라우저가 D에 직접 접속합니다.</p>'
-                     f'<iframe src="{d_url.replace("&", "&amp;")}" title="D 관제"></iframe>')
+        dashboard = (f'<p><a href="{d_url.replace("&", "&amp;")}" target="_blank" '
+                     'rel="noopener noreferrer">D 운영 대시보드 열기 (새 탭, 로봇 제어 가능)</a></p>')
     page = PAGE.replace('__DASHBOARD__', dashboard).encode()
     csp = ("default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; "
-           f"frame-src {d_origin or chr(39) + 'none' + chr(39)}; frame-ancestors 'none'; "
+           "frame-src 'none'; frame-ancestors 'none'; "
            "base-uri 'none'; form-action 'none'")
     slots = threading.BoundedSemaphore(CONNECTIONS_MAX)
 
@@ -551,9 +667,12 @@ def make_server(host='127.0.0.1', port=DEFAULT_PORT, *, token='', view_token='',
             if not 0 < length <= BODY_MAX:
                 return self._send(413)
             try:
-                take(json.loads(self.rfile.read(length)))
+                data = json.loads(self.rfile.read(length))
+                take(data, strict=True)
             except (ValueError, RecursionError):
                 return self._send(400)
+            except OSError:
+                return self._send(503)
             return self._send(204)
 
     class Server(ThreadingHTTPServer):
@@ -584,7 +703,7 @@ def main(argv=None):
     parser.add_argument('--port', type=int, default=DEFAULT_PORT)
     parser.add_argument('--allow-host', action='append', default=[],
                         help='브라우저가 쓰는 다른 이름 (예: MagicDNS 이름)')
-    parser.add_argument('--d-url', default='', help='함께 볼 D 관제 주소 (기본: 표시 안 함)')
+    parser.add_argument('--d-url', default='', help='새 탭에서 열 D 운영 화면 주소 (기본: 링크 없음)')
     parser.add_argument('--no-project-log', action='store_true', help='메모리에만 보관')
     args = parser.parse_args(argv)
     try:
@@ -598,10 +717,13 @@ def main(argv=None):
         from robot_mission import project_logs
         try:
             run = project_logs.new_run('real')
+            server.store.remember(journaled(run.parents[1]))
             server.store.journal = lambda row: project_logs.append_decision(run, row)
             print(f'C logs: {run}', flush=True)
         except (ValueError, OSError):
-            log.warning('프로젝트 기록을 열 수 없어 메모리만 사용합니다. 저장소에서 실행하세요.')
+            server.server_close()
+            parser.exit(2, '프로젝트 기록을 열 수 없습니다. 저장소에서 실행하거나 '
+                        '메모리 전용 실행 시 --no-project-log를 사용하세요.\n')
     shown = f'[{args.host}]' if ':' in args.host else args.host
     print(f'판단 기록 화면: http://{shown}:{server.server_address[1]}/  (Ctrl+C 로 종료)',
           flush=True)

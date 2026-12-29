@@ -215,6 +215,8 @@ def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
         goal = {'goal_id': c['goal'], 'x': x, 'y': y, 'yaw': yaw, 'frame': frame}
     reason = c.get('reason', '')
     target = c.get('target')
+    vetoes = list(dict.fromkeys(code for code in (
+        c.get('onboard_return'), c.get('onboard_block')) if code))
     out = {
         'ros_now_ns': now,
         # D snapshot names (mission_link.py snapshot)
@@ -224,10 +226,10 @@ def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
         'target_key': '/'.join(str(v) for v in target) if target else '',
         'ppe': 'helmet' if has else None,   # C dispatches for a missing helmet only
         'delivery_mode': _DELIVERY.get(c.get('delivery'), c.get('delivery')) if has else None,
-        # D reads these as why an approval waits; C has no approval queue yet (C-D1.2 #14),
-        # so they stay empty. The mission's own replace/stop/lock reason is 'reason'.
-        'hold_reason': '',
-        'hold_reasons': [],
+        # Existing D clients show this field even before an operator tries approval.
+        # Keep 'reason' for the mission and 'auto_hold_reasons' for automatic dispatch.
+        'hold_reason': vetoes[0] if vetoes else '',
+        'hold_reasons': vetoes,
         'assigned_robot': None,     # C has no robot IDs (C-D1.2 #16)
         'candidates': None,
         'goal': goal,
@@ -270,6 +272,11 @@ def d_state(c, *, goal_pose=None, sent_ms=None, offset_ms=None, ms_of=None):
         'auto_hold_reasons': c.get('auto_hold_reasons', []),
         'env': c.get('env', ''),
     }
+    # Optional diagnostics on the existing v1 state. None means no fresh decision.
+    for key in ('onboard_return', 'onboard_block', 'onboard_hold', 'onboard_reasons',
+                'onboard_decision', 'battery_mode'):
+        if key in c:
+            out[key] = c[key]
     # Locker option, C 임의, D 미합의: absent while it is off. The deadline is load_started_ms
     # plus load_timeout_ms on C's ROS clock, so in a slow simulation it comes later than the
     # wall clock says.

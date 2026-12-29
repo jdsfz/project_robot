@@ -237,6 +237,7 @@ class Controller:
         # until that wait is left once the grace ran out. Only in memory: a restart of C
         # locks the mission anyway.
         self._missed = None
+        self._stale_wait = None  # ((goal, receipt start), first STALE arrival)
         self._conflicts = {}  # newest stamp that came with two contents, by camera
         self.receive_refusal = []  # why the latest receive event was refused
         self.db = sqlite3.connect(path, isolation_level=None)
@@ -531,6 +532,54 @@ class Controller:
             return ''
         return seen.reason
 
+    def receipt_stale_pending(self, now):
+        """Only a previously checked STALE delay may defer the CCTV loss latch."""
+        if not self._stale_wait or self.alarm is not None or self._clock_fault:
+            return False
+        wait, first = self._stale_wait
+        m = self.current()
+        return bool(m and not m.recovering and m.phase == 'receipt'
+                    and wait == (m.goal, m.since_ns) and self._stopped(m, now)
+                    and self.settings.receipt_stale_grace_ns
+                    and 0 <= now - first < self.settings.receipt_stale_grace_ns)
+
+    def _receipt_loss(self, m, inputs, frame, now):
+        """An explicit short STALE report may keep a stationary receipt open.
+
+        No timer restart on repeated STALE, no chaining with TEMPORARILY_LOST.
+        Only a watch of a valid matching track can clear the interlock. Loss
+        of the link, stop evidence or robot status always takes precedence.
+        """
+        reason = self._loss(m, inputs, frame, now)
+        limit = self.settings.receipt_stale_grace_ns
+        wait = (m.goal, m.since_ns)
+        if self._stale_wait and (m.phase != 'receipt' or self._stale_wait[0] != wait):
+            self._stale_wait = None
+        stale = getattr(frame, 'source_status', None) == intake.SOURCE_STALE
+        if not limit or m.phase != 'receipt' or (not stale and not self._stale_wait):
+            return self._sit_out(m, frame, now, reason)
+
+        timeout = self.settings.frame_timeout_ns
+        if (inputs.onboard_return or inputs.source != m.target[:2]
+                or inputs.robot_session != m.session
+                or dispatch.robot_fault(inputs, m.session, now, self.freshness)
+                or not self._stopped(m, now) or not timeout
+                or now - self._rx_ns.get(m.target[0], now) >= timeout
+                or (self._missed and self._missed[0] == wait)
+                or (self._stale_wait and now - self._stale_wait[1] >= limit)):
+            return reason or follow.INPUT_LOST
+        seen = follow.check_target(frame, m.target, now_ns=now)
+        if stale:
+            if seen.detail != intake.STALE or frame.session_id != m.target[1]:
+                return reason or follow.INPUT_LOST
+            if not self._stale_wait:
+                self._stale_wait = (wait, now)
+            return ''
+        if reason or seen.action is not None or self._conflict(m.target[0]):
+            return reason or follow.INPUT_LOST
+        self._stale_wait = None
+        return ''
+
     def _sit_out(self, m, frame, now, reason):
         """
         Return reason as a receipt wait takes it: '' while it sits out a short target loss.
@@ -658,7 +707,7 @@ class Controller:
                             'loading')
                 or (m.phase == 'pending' and m.issued)):
             return False, None
-        reason = self._sit_out(m, frame, now, self._loss(m, inputs, frame, now))
+        reason = self._receipt_loss(m, inputs, frame, now)
         if m.phase in ('receipt', 'loading') and inputs.robot_session not in (None, m.session):
             # A restarted while the operator hands over: that A can take no return goal
             # of this mission. Ask the operator (cancel closes it) instead of waiting on.
@@ -1504,6 +1553,8 @@ class Controller:
         seen = follow.check_target(frame, m.target, now_ns=now)
         if seen.action is not None:
             return None, reasons + [seen.reason]
+        if self._stale_wait and self._stale_wait[0] == (m.goal, m.since_ns):
+            return None, reasons + [follow.INPUT_LOST]
         if self._overdue(m, now):
             # The target is back, but only after the grace of its loss ran out and before
             # any look could end the wait: the next watch asks the operator (_sit_out).

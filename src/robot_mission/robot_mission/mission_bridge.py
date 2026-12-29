@@ -100,6 +100,7 @@ class SimConfig:
     stop_timeout_ns: int = SIM_ONLY_STOP_TIMEOUT_NS
     redispatch_ns: int = SIM_ONLY_REDISPATCH_NS
     auto_cooldown_ns: int = SIM_ONLY_AUTO_COOLDOWN_NS
+    receipt_stale_grace_ns: int = 0
     receipt_grace_ns: int = 0  # 0: off. Set in the mock and Gazebo files only.
     # Gazebo demo only, see MissionBridge._receipt_ok. None: frame_timeout_ns on both clocks.
     frame_receipt_timeout_ns: int | None = None
@@ -250,6 +251,7 @@ class MissionBridge:
                 frame_timeout_ns=config.frame_timeout_ns,
                 redispatch_ns=config.redispatch_ns,
                 cooldown_ns=config.auto_cooldown_ns,
+                receipt_stale_grace_ns=config.receipt_stale_grace_ns or None,
                 receipt_grace_ns=config.receipt_grace_ns),
             limit_abort_retry=limit_abort_retry, env=env, run_id=run_id,
             config_version=config.config_version, locker_enabled=config.locker_enabled,
@@ -1512,6 +1514,11 @@ class MissionBridge:
         except sqlite3.Error as error:
             return data | {'storage_failure': str(error)}
         inputs = self.inputs(mono, ros_now=now)
+        # C-D extension. Never conflate an auto-only hold with a manual veto.
+        reasons = (inputs.onboard_return, inputs.onboard_block, inputs.onboard_hold)
+        data.update(onboard_return=inputs.onboard_return, onboard_block=inputs.onboard_block,
+                    onboard_hold=inputs.onboard_hold,
+                    onboard_reasons=list(dict.fromkeys(r for r in reasons if r)))
         # dock_*: [C proposal], not agreed with A or D; judged now, never from a cache.
         data |= {f'dock_{k}': v for k, v in self.dock(mono)[0].items()}
         data |= {'storage_alarm': (self.controller.alarm or {}).get('reason', ''),

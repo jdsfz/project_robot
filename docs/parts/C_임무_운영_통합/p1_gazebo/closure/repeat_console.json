@@ -1,0 +1,552 @@
+{
+  "passed": true,
+  "tcp": 19465,
+  "images": {
+    "map.png": 3470,
+    "camera.jpg?robot=r1": 15971,
+    "cctv.jpg": 31339
+  },
+  "samples": [
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [
+        "onboard_api_wait"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "unknown",
+      "hold_reason": "battery_unknown",
+      "onboard_block": "battery_unknown",
+      "onboard_reasons": [
+        "battery_unknown"
+      ],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "charging",
+      "hold_reason": "battery_charging",
+      "onboard_block": "battery_charging",
+      "onboard_reasons": [
+        "battery_charging"
+      ],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "insufficient_return",
+      "hold_reason": "battery_insufficient_return",
+      "onboard_block": "battery_insufficient_return",
+      "onboard_reasons": [
+        "battery_insufficient_return"
+      ],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [
+        "onboard_api_wait"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [
+        "onboard_hold"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "hold",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "alert_not_first",
+      "onboard_block": "alert_not_first",
+      "onboard_reasons": [
+        "alert_not_first",
+        "onboard_api_wait"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [
+        "onboard_api_wait"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [
+        "onboard_hold"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "hold",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [
+        "onboard_api_wait"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "",
+      "phase": "idle",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "moving",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "moving"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "moving",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "moving"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "await_stop",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "await_stop"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "receipt",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "await_stop"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "receipt",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "receipt"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "receipt",
+      "battery_mode": "ready",
+      "hold_reason": "onboard_checking",
+      "onboard_block": "onboard_checking",
+      "onboard_reasons": [
+        "onboard_checking"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": false,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "receipt"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "receipt",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "receipt"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "moving",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "moving"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "moving",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "moving"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "moving",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "moving"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "moving",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "proceed",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "moving"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "await_stop",
+      "battery_mode": "ready",
+      "hold_reason": "",
+      "onboard_block": "",
+      "onboard_reasons": [],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "await_stop"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "completed",
+      "battery_mode": "ready",
+      "hold_reason": "alert_not_first",
+      "onboard_block": "alert_not_first",
+      "onboard_reasons": [
+        "alert_not_first"
+      ],
+      "onboard_decision": {
+        "action": "proceed",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+        "phase": "await_stop"
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    },
+    {
+      "mission_id": "demo-d0805eeb6ee842abab4377f13dfa3ecc",
+      "phase": "completed",
+      "battery_mode": "ready",
+      "hold_reason": "alert_not_first",
+      "onboard_block": "alert_not_first",
+      "onboard_reasons": [
+        "alert_not_first",
+        "onboard_api_wait"
+      ],
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "local": "unavailable",
+        "internet_ok": true,
+        "cctv_ok": true,
+        "mission_id": "",
+        "phase": ""
+      },
+      "telemetry": "ok",
+      "cctv": "ok"
+    }
+  ]
+}
