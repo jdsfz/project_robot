@@ -93,7 +93,7 @@ ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴�
 - 로봇마다 `{접두어}/camera/image_raw`·`{접두어}/odom`·`{접두어}/robot/status`·`{접두어}/safety/stop_reason`을 구독합니다. 인식 결과(`/perception/observations`)·지도(`/map`)는 접두어 없는 공통 입력 하나입니다.
 - **`fake_observations:=false`를 붙입니다.** 가짜 관측 노드는 접두어 없는 `/perception/observations` 하나에만 내고 로봇 수와 관계없이 같은 가짜 대상을 냅니다. 로봇 2대 실행에서 빼지 않으면(기본 `true`) 공통 「인식 결과」에 가짜 대상이 그대로 보입니다(12-28 확인).
 - **머리줄의 「전체 비상 정지」 버튼은 설정된 모든 로봇의 `{접두어}/safety/estop`에 같은 값을 냅니다.** 위 예에서는 `/r1/safety/estop`과 `/r2/safety/estop` 둘 다입니다. **로봇을 골라 정지·해제할 수도 있습니다(작업 31, 사용자 결정 12-28 오후).** 로봇 카드 아래의 「R2 정지」·「R2 해제」는 `/r2/safety/estop`에만 냅니다. 모의 로봇 2대로 확인했습니다(12-28, 실물 미확인): R2만 켜면 `/r2/…`에만 True가 반복되고 `/r1/…`에는 아무것도 나가지 않았습니다.
-- 같은 자리(둘 다 odom 원점 등)에 있는 로봇은 지도 표식이 겹칩니다. 표식 위치는 받은 값 그대로 두고, 크게 본 지도에서는 이름표를 위로 쌓아 둘 다 보이게 하며 작은 지도 창에는 아래쪽에 「같은 자리 R1 R2」를 적습니다(작업 30). 떨어져 있으면 전과 같이 각자 표식에 이름표가 붙습니다.
+- 같은 자리(둘 다 odom 원점 등)에 있는 로봇은 지도 표식이 겹칩니다. 표식 위치는 받은 값 그대로 두고, 크게 본 지도에서는 이름표를 위로 쌓아 둘 다 보이게 하며 작은 지도 창에는 아래쪽에 「겹쳐 보임 R1 R2」를 적습니다(작업 30). 이름표가 겹칠 만큼만 가까워도 나오는 표시라 같은 위치라고 단정하지 않도록 「같은 자리」에서 문구를 바꿨습니다(작업 32). 떨어져 있으면 전과 같이 각자 표식에 이름표가 붙습니다.
 - 노드를 직접 띄울 때는 `ros2 run robot_console console_node --ros-args --params-file install/robot_console/share/robot_console/config/console.yaml -p "robots:=[r1,r2]" -p "robot_names:=[R1,R2]" -p "robot_prefixes:=[/r1,/r2]"`처럼 같은 값을 파라미터로 줍니다.
 
 설정값(포트, 단절 기한, 응답 기한)은 `config/console.yaml`에 있습니다. 기한 값은 모두 팀 합의 전 잠정값입니다.
@@ -212,6 +212,59 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
   -p use_sim_time:=true -p mission_link:=tcp -p mission_tcp_port:=<임무 포트> -p http_port:=<웹 포트>
 ```
 
+### 중계 2판 (CTM2) (작업 33)
+
+위 설명은 전문 1판(`telemetry_version: 1`, 기본) 기준입니다. `telemetry_version: 2`를 주면 임무 서버 중계의 새 판(CTM2)에 붙습니다. 정수 1·2만 받고, 다른 값이거나 `input_link: ros`와 2의 조합이면 노드가 시작하지 않습니다. 중계도 같은 판(`C_TELEMETRY_VERSION=2`)으로 떠 있어야 하며, 판이 다르면 「지원하지 않는 전문 판」으로 보이고 계속 다시 접속합니다. 1판으로 두면 동작은 전과 같습니다.
+
+```bash
+# 로봇 1대
+ros2 launch robot_console console.launch.py fake_observations:=false \
+  input_link:=telemetry telemetry_version:=2 telemetry_port:=18766
+# 로봇 2대 (중계도 C_TELEMETRY_ROBOTS=r1,r2 로 떠 있어야 함). 목록 셋의 길이는 같아야 하므로
+# robot_names·robot_prefixes도 2개를 준다 (robot_prefixes 값은 2판에서 쓰이지 않음)
+ros2 launch robot_console console.launch.py fake_observations:=false \
+  input_link:=telemetry telemetry_version:=2 robots:=[r1,r2] robot_names:=[R1,R2] robot_prefixes:=[/r1,/r2]
+# CCTV 영상·CCTV 인식 결과를 보이려면 (2판에서는 구독할 이름이 아니라 「켬」 표시. 빈 값이 아닌 문자열이면 됨)
+# on·true·1 같은 값은 bool·정수로 읽혀 노드가 시작하지 못하므로 토픽 이름처럼 문자열로 읽히는 값을 준다
+ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telemetry_version:=2 \
+  -p cctv_topic:=/cctv/image_raw/compressed -p cctv_observations_topic:=/perception/cctv/observations
+```
+
+launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_port`는 준 경우에만 노드에 넘기고, 안 주면 `console.yaml` 값이 쓰입니다.
+
+| | `ros` | `telemetry` 1판 (CTM1) | `telemetry` 2판 (CTM2) |
+|---|---|---|---|
+| 전문 머리 | — | `!4sBI` (표식·종류·길이) | `!4sBBI` (표식·종류·로봇 번호·길이) |
+| 로봇별 입력 다섯 가지 | ROS 직접 구독 | 중계 (종류 1~5) | 중계 (종류 1~5, 로봇 번호 1·2) |
+| 지도 | `/map` 직접 구독 | `/map` 직접 구독 | 중계 (종류 6) |
+| CCTV 영상·CCTV 인식 결과 | 직접 구독 | 직접 구독 | 중계 (종류 7·8) |
+| 비상 정지 | `{접두어}/safety/estop` 직접 발행 | 직접 발행 | 같은 TCP로 중계에 보냄 (종류 9), 중계가 로봇에 냄 |
+| 관제 노드의 ROS 구독·발행 | 있음 | 지도·CCTV·비상 정지만 | **없음** (`/parameter_events`·`/rosout`만) |
+| 로봇 구성 | `robots`·`robot_prefixes` | r1 하나·접두어 없음 | `[r1]` 또는 `[r1, r2]` (번호 1→r1, 2→r2) |
+| 연결 확인 전문 | — | 없음 | 종류 0 (중계가 보낼 것이 없을 때 1 s마다) |
+| 수신이 끊겼을 때 | 입력별 기한 | `silent` 뒤 `max(15, 5×silence)` s에 재접속 | `telemetry_silence_sec`(기본 3 s) 무수신이면 바로 끊고 재접속 |
+
+2판에서 알아 둘 것:
+
+- **로봇 번호.** 전문의 로봇 번호 1은 `r1`, 2는 `r2`로만 읽습니다. 설정(`robots`)에 없는 번호의 전문은 버리고 `/api/state.input_link.dropped`에 셉니다(형식 오류가 아니라 연결은 유지). `robot_prefixes`는 받고 형식 검사도 하지만 **쓰이지 않습니다**(토픽 접두어는 중계 쪽 설정이 정함). 빈 값이 아니면 시작할 때 로그로 알립니다.
+- **CCTV 켬.** `cctv_topic`·`cctv_observations_topic`은 구독할 토픽 이름이 아니라 「켬」 표시로만 쓰입니다. 빈 값이 아니면 중계가 준 값을 보이고, 빈 값이면 받은 전문을 버리고 셉니다. `cctv_transport`는 쓰이지 않습니다(늘 압축 영상).
+- **「연결됨」의 뜻.** TCP 접속만으로는 「연결됨」이 아닙니다. 이 연결에서 올바른 2판 머리를 한 번 받은 뒤부터 「연결됨」이고 그때부터 비상 정지를 보낼 수 있습니다(판이 다른 중계에 정지 요청을 보낸 것으로 세지 않기 위함).
+- **연결 확인 전문(종류 0)** 은 수신 시각만 갱신합니다. 입력 값이 아니므로 로봇·지도 칸은 「수신 전」 그대로입니다. 값이 계속 흐르면 중계는 이 전문을 보내지 않습니다.
+- **비상 정지 경로.** 「켬」은 누른 요청 처리 안에서 바로 1번 보내고 켠 동안 1 s마다 다시 보냅니다. 「해제」는 1번만 보냅니다. 대상은 늘 로봇 ID별로 보냅니다(전체 = 설정된 로봇마다 한 전문씩, 빈 대상 「모두」는 쓰지 않음 — 관제가 모르는 로봇을 켜거나 풀지 않게).
+  - **보낼 수 없으면 쌓아 두지 않습니다.** 중계가 끊겼거나 이 연결에서 아직 받은 것이 없으면 `POST /api/estop`이 503과 사유를 돌려주고 화면에 「정지 요청을 보낼 수 없음(중계 끊김)」을 보입니다. 이때 **현장의 정지 수단을 쓰세요.**
+  - 실패한 「켬」은 관제가 켬 상태로 기억합니다. 다시 연결되면 바로 보내고 1 s 반복을 이어갑니다(정지 쪽이 안전한 방향). 실패한 「해제」는 상태를 바꾸지 않고 **나중에 보내지도 않습니다.** 다시 연결된 뒤 로봇 주변을 확인하고 다시 눌러야 합니다.
+  - 「보냄」은 중계 소켓에 썼다는 뜻이지 로봇이 받았다는 뜻이 아닙니다. 확인은 로봇의 정지 사유(종류 5)로만 판정합니다. 중계가 끊겼거나 지금 연결에서 새 정지 사유를 못 받은 로봇은 옛 값으로 「확인」을 보이지 않고 「지금 정지 여부 모름」으로 보입니다.
+  - 해제 확인 창은 중계를 거쳐 **늦게 닿을 수 있음**과 로봇 주변 확인을 안내합니다.
+- **`/api/state`에 더한 키**(기존 키는 그대로): `input_link.version`, `version_mismatch`, `ready`, `packets`의 종류(연결 확인·지도·CCTV 포함), `dropped`·`dropped_by`, `estop_sent`, `estop_send_failures`, `last_estop{on, targets, wall, age_s(단조 경과)}`, `last_estop_failure`; `estop.path`(`ros`|`relay`), `estop.can_send`, `estop.reason_stale_robots`; `observations_by_robot`(2판만, 화면에는 아직 쓰지 않음).
+
+한계와 **확인하지 않은 것**:
+
+- 같은 PC의 실제 `telemetry_server`(2판)와 모의 로봇(`real.launch.py mock:=true`)으로 1대·2대를 한 번씩 확인했습니다. **SSH 터널 경유, 실물 로봇(Pi)에서는 확인하지 않았습니다.** 3 s 무수신 기한과 1 s 연결 확인 주기도 실물·터널에서 재지 않은 잠정값입니다.
+- **늦은 해제를 관제는 막지 않습니다.** 터널·망이 밀리면 해제가 누른 뒤 한참 지나 로봇에 닿을 수 있고, 관제는 얼마나 늦게 닿았는지 알 수 없습니다(전문에 보낸 시각이 없음. 해제 신선도 확인·원격 해제 제한은 이번 범위 밖). 중계 쪽에는 자기 프로세스가 멈췄다 돌 때 쌓인 해제를 버리는 장치가 있으나(임무 서버 `telemetry_server.py` 설명) 관제 쪽에서 이를 시험하지 않았습니다.
+- 켬의 1 s 반복도 중계가 받은 순서대로 로봇에 낼 뿐이므로, 중계가 멈춘 동안에는 로봇에 닿지 않습니다. 소프트웨어 정지 요청이며 하드웨어 정지와 같지 않습니다.
+- 로봇 2대일 때 인식 결과(종류 2) 공통 칸은 첫 로봇 것만 보입니다. 로봇별 값은 `/api/state.observations_by_robot`에만 있습니다.
+- 기본값은 여전히 1판이며 임무 서버의 시연 스크립트·어댑터는 이 경로를 쓰지 않습니다.
+
 ## CCTV 영상 (작업 19)
 
 설정 `cctv_topic`(기본 빈 값 = 꺼짐, 구독을 만들지 않음)에 토픽을 주면(예: `-p cctv_topic:=/cctv/image_raw`) 그 토픽 하나를 공통 입력으로 구독합니다. `cctv_transport`는 `raw`·`compressed`만 받고 다른 값이면 노드가 시작하지 않습니다. 신뢰성은 `camera_reliability`를 그대로 씁니다(auto면 reliable로 받다가 맞지 않으면 best_effort로 다시 구독). 화면은 가운데 카메라 칸 오른쪽 아래의 작은 영상이며, 눌러 탑재 카메라와 맞바꿔 크게 봅니다. 크게 볼 때 이름·해상도·**영상 헤더 stamp**(시뮬 시간일 수 있음)·마지막 수신·수신 Hz를 보입니다. 이번 범위는 영상뿐이며 CCTV 관측(박스)은 그리지 않습니다.
@@ -233,7 +286,7 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
 
 - 「인식 결과」 탭은 **탑재 카메라 쪽**과 **CCTV 쪽**을 따로 보입니다(묶음마다 받은 `camera_id` 그대로·`source`·`frame`·입력 상태 알약). 두 영상원의 대상은 합치거나 같은 사람으로 묶지 않으며, `track_id`는 영상원 안에서만 쓰는 번호라 서로 비교하는 표시가 없습니다. 꺼져 있으면 「꺼짐 (설정 없음)」, 받은 적이 없으면 「수신 전」(단절 아님)입니다.
 - 지도: CCTV 관측 중 위치가 유효한 대상을 ◆ 모양(탑재 카메라 쪽은 ▲ ●)에 「CCTV 번호」 꼬리표로 그리고, 지도 위 줄에 「◆ CCTV 인식 대상 n」을 둡니다. 프레임이 지도와 다르면 그리지 않고 「CCTV 대상 n개는 프레임(…)이 달라 그리지 않음」으로 알립니다. 단절이면 흐리게 보입니다.
-- 지도 위 줄 (작업 26): CCTV 쪽 미착용(확정) 수를 탑재 카메라 쪽 「▲ 미착용(확정) n」과 더하지 않고 「◆ CCTV 인식 대상 n · 미착용(확정) m」으로 따로 보입니다(두 영상원이 같은 사람을 볼 수 있음). 두 수 모두 위치가 유효한 확정 미착용만 셉니다.
+- 지도 위 줄 (작업 26): CCTV 쪽 미착용(확정) 수를 탑재 카메라 쪽 「▲ 미착용(확정) n」과 더하지 않고 「◆ CCTV 인식 대상 n · 미착용(확정) m」으로 따로 보입니다(두 영상원이 같은 사람을 볼 수 있음). 두 수 모두 위치가 유효한 확정 미착용만 셉니다. 확정 미착용인데 위치가 무효라 세지 않은 대상이 있으면 그 수 옆에 「· 위치 무효 N건 제외」를 덧붙입니다(작업 32. 예: 「▲ 미착용(확정) 1 · 위치 무효 1건 제외」). 0건이면 덧붙이지 않고, 관측이 「수신 전」이면 붙이지 않으며, 「단절」이면 마지막 값 기준으로 흐리게 보이고 단절 표시가 함께 붙습니다. 세는 규칙은 그대로라 인식 결과 목록의 확정 미착용 건수 = 지도 위 수 + 제외 건수입니다. 문구가 붙어 지도 위 줄이 두 줄이 되면(넓은 화면) 그 아래 프레임 줄을 둘째 줄 아래로 내립니다.
 - 관측이 단절이면 (작업 26) 그 영상원의 지도 표식을 흐리게·꼬리표를 점선으로 그리고(탑재 카메라 쪽도 CCTV 쪽과 같음), 지도 위 줄의 수를 흐리게 한 뒤 옆에 「단절」을 붙입니다. 그 수는 마지막으로 받은 값입니다.
 - 「입력 연결」 공통 입력에 「CCTV 인식 결과」 줄이 있습니다.
 - 이번 범위가 아닌 것: 영상 위 박스(박스 좌표와 영상 해상도의 관계 미확인), 구역 이벤트, CCTV 관측으로 승인·출동 요청 만들기.
@@ -282,7 +335,7 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
 | POST | `/api/request` | 요청 생성. 본문 `{"kind", "robot_id", "mission_id", "operator", "hold_id", "args"}` (아래 응답 코드) |
 | POST | `/api/estop` | 비상 정지. 본문 `{"on": true/false, "operator", "robot"}`. `robot`은 선택(작업 31): 없거나 `null`이면 설정된 모든 로봇, 설정된 로봇 ID면 그 로봇만. 모르는 ID·문자열이 아닌 값은 400이고 아무것도 내지 않음(전부로 바꿔 내지 않음). `on`이 bool이 아니면 400. 받은 처리 안에서 바로 대상 로봇의 `{접두어}/safety/estop`에 냄. 응답 `{on, operator, wall, latency_ms, robot, robots}`(`robot`은 받은 대상·전부면 `null`, `robots`는 값을 낸 로봇 ID 목록) |
 
-`/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`), `attention`(확인 필요 항목, 서버가 정렬), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `request_hints`(종류별 C 수락 조건 안내), `no_a_kinds`(C 수락에서 끝나는 종류, A 단계 없음), `mock`, `cctv`(`{enabled, topic, transport, name}`, 작업 19; `shared.cctv`에도 `enabled`·`rx_hz`가 붙음). 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
+`/api/state`의 주요 키: `shared`(공통 입력별 상태), `robots`(`{robot_id: {name, prefix, inputs}}`), `robot_order`, `requests`(최신순, 요청마다 `robot_id`, 단조 시계로 잰 경과 `sent_elapsed_s`·`c_elapsed_s`), `attention`(확인 필요 항목, 서버가 정렬, 관제가 잴 수 있는 항목은 `elapsed_s`), `reply_timeouts`, `request_kinds`, `fleet_kinds`, `request_hints`(종류별 C 수락 조건 안내), `no_a_kinds`(C 수락에서 끝나는 종류, A 단계 없음), `mock`, `cctv`(`{enabled, topic, transport, name}`, 작업 19; `shared.cctv`에도 `enabled`·`rx_hz`가 붙음). 입력마다 `status`(`ok`·`stale`·`never`), `last_received`, `age_s`, `timeout_s`, `value`가 있습니다.
 
 `/api/state`의 `estop` 키(작업 31에서 로봇별 값을 더함. 기존 키는 그대로이고 로봇이 1대면 값도 전과 같습니다):
 
@@ -324,7 +377,8 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
 - 시스템 시각이 뒤로 가도 타이머가 멈추지 않습니다. 개발 PC 환경에서 관찰: 이 PC(WSL2)는 벽시계가 약 32.5초마다 약 2.9초 뒤로 가고, 고치기 전에는 그때마다 세 타이머가 3.0~4.0초 멈췄습니다(130초 측정, 역행 4회). 비상 정지는 요청을 받은 스레드에서 바로 내므로 첫 True는 늦지 않았지만(1~16 ms), 1초마다 다시 내는 True가 그 구간에서 2.9~3.0초로 벌어졌습니다. 고친 뒤 같은 측정에서 타이머 최대 간격은 0.21·0.11·1.01초, 반복 간격은 1.0~1.1초입니다. 실물 PC·Pi에서 같은 역행이 있는지는 확인하지 않았습니다.
 - `use_sim_time:=true`여도 타이머는 실제 시간으로 돕니다. 세 타이머가 하는 일(요청 기한, 비상 정지 반복, 발행자 수)은 모두 단조 시계로 재며 시뮬레이션 시간에 맞출 것이 없습니다. 고치기 전에는 시뮬레이션 시계가 멈추면 비상 정지 반복도 멈췄습니다.
 - 기한·앞뒤 판정도 단조 시계로 합니다. 비상 정지 「로봇 확인 대기 → 확인 안 됨」 기한과 「자동 모드가 요청 없이 꺼짐」 판단을 벽시계 차이로 재던 것을 고쳤습니다. 화면에 보이는 시각(마지막 수신, 켠 시각 등)은 벽시계 그대로입니다.
-- 남은 것: 화면의 경과 표시(「응답 대기 N초」 「N초 전」)는 `/api/state`의 벽시계 값끼리 뺀 것이라, 벽시계가 뒤로 가는 순간 표시가 그만큼 줄어듭니다. 판정(기한 초과)은 서버가 단조 시계로 하므로 표시만 흔들립니다.
+- 화면의 경과 표시 가운데 관제가 직접 찍은 시각에서 재는 것(요청의 「임무 서버 응답 대기 N초」 「로봇 확인 대기 N초」, 확인 필요 목록의 요청·입력 단절 경과)은 서버가 단조 시계로 계산한 값을 씁니다(작업 32). `/api/state`의 `requests[]`에 `sent_elapsed_s`(보낸 뒤)·`c_elapsed_s`(임무 서버 수락 뒤, 그 단계에 들어간 적 없으면 `null`)가, `attention[]`에 `elapsed_s`가 추가됐습니다(초, 소수 둘째 자리). 벽시계가 뒤로 가도 줄어들지 않습니다. 벽시계 값(`sent_wall`·`c_wall`·`since`)은 그대로 두고 「몇 시 몇 분」 표시에 씁니다. 판정(기한 초과)은 전과 같이 서버가 단조 시계로 합니다.
+- 남은 것: 임무 서버가 준 시각에서 재는 경과(승인 대기 「임무 서버 승인 대기 N초」)는 관제가 단조 값으로 바꿀 수 없어 벽시계 차이 그대로입니다(`attention[].elapsed_s`는 `null`). 벽시계가 뒤로 가면 이 표시만 그만큼 줄어듭니다.
 
 **종료**: Ctrl+C(SIGINT)·SIGTERM·launch 종료에서 traceback 없이 종료 코드 0으로 끝납니다. 정리 순서는 중계 수신 → 임무 연결 → HTTP 서버 → 노드입니다. 종료 신호와 겹쳐 rclpy가 내는 `RCLError`(context is not valid)는 종료로 처리하고, 종료 중이 아닌 때의 `RCLError`는 그대로 오류로 드러납니다. 30 Hz 압축 영상을 받고 화면 클라이언트 3개가 붙은 상태에서 SIGINT 80회·SIGTERM 5회를 내려 traceback 0, 0이 아닌 종료 코드 0이었습니다(고치기 전: 같은 조건 SIGINT 20회 중 1회 traceback·종료 코드 1).
 
@@ -350,4 +404,4 @@ ros2 run robot_console console_node --ros-args -p input_link:=telemetry -p telem
     colcon test --packages-select robot_console
     colcon test-result --verbose --test-result-base build/robot_console
 
-`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를 시험합니다.
+`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를를, `test_display_fixes.py`는 미착용(확정) 수 옆 「위치 무효 N건 제외」 문구, 단조 시계 경과 값(벽시계가 뒤로 가도 줄지 않음), 「겹쳐 보임」 문구, 지도 위 줄이 두 줄일 때 프레임 줄 자리를 시험합니다.

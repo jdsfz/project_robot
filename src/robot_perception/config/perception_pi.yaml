@@ -1,0 +1,19 @@
+# Raspberry Pi 5에서 YOLO11n(NCNN)으로 인식할 때 perception.yaml,
+# perception_real.yaml 뒤에 덮어쓰는 값 (12-28, B 제안. 팀 합의 전).
+# weights의 NCNN 폴더는 git 밖이므로 Pi에 따로 옮긴다.
+# 사람 모델은 COCO yolo11n 416×320, 안전모 모델은 yolo11n_v1 640 (NCNN은 변환한 크기로 고정).
+# 클래스가 다르면 노드가 시작하지 않는다 (사람 person, 안전모 head·helmet).
+# Pi 5 10분 측정(12-29): 안전모 640 3.9 Hz·85 ℃, 416×320 5.0 Hz·81 ℃.
+# 416×320은 공개 자료 재현율이 낮고(88 % / 93 %) 실물 판정 비교 전이라 기본은 640.
+perception_node:
+  ros__parameters:
+    recognition:
+      person_detector:
+        backend: yolo
+        weights: ~/ppe_runs/pi/person_416x320_ncnn_model
+        person_class_id: 0
+        input_width: 416
+        input_height: 320
+      ppe_detector:
+        backend: yolo
+        weights: ~/ppe_runs/pi/helmet_640_ncnn_model

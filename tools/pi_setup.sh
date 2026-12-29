@@ -7,14 +7,22 @@
 #   --domain-id N     ~/.bashrc 에 ROS_DOMAIN_ID=N 을 넣음
 #   --no-auto-update  자동 업데이트(apt-daily) 끔. 시연 중 전송이 느려지는 것을 막음
 #   --no-powersave    Wi-Fi 절전 끔 (NetworkManager 설정, 재부팅 뒤 적용)
+#   --no-yolo         Pi 인식용 YOLO 환경(~/venvs/yolo)을 만들지 않음
 #   --dry-run         바꾸지 않고 실행할 명령만 보여 줌
 #
-# 여러 번 실행해도 됨. 모터·서보·카메라는 움직이거나 켜지 않음.
+# usb_cam 촬영 시각 수정판(tools/usb_cam_fix.sh)은 항상 빌드함. 인식 모델(NCNN)은 git 밖이라
+# ~/ppe_runs/pi/ 에 따로 복사해야 함. 여러 번 실행해도 됨. 모터·서보·카메라는 움직이거나 켜지 않음.
 # OS 굽기, Wi-Fi(5 GHz), SSH 는 먼저 해 두어야 함.
 set -euo pipefail
 
 ROS_APT_VER=1.3.0
 ROS_APT_SHA=f31d84adf5054c7d60ded0e82c0f776a77ea33af53d08f40b9ad7c94cca55296
+# Pi 인식용 YOLO 환경 (12-28 로봇 Pi 5 에서 동작한 판으로 고정). Ultralytics 는 AGPL-3.0
+YOLO_VENV=$HOME/venvs/yolo
+YOLO_TORCH=(torch==2.16.0 torchvision==0.29.2)
+YOLO_PKGS=(ultralytics==8.4.264 ncnn==1.0.20261020 numpy==1.26.4 opencv-python==4.10.0.84)
+YOLO_MODELS=(person_416x320_ncnn_model helmet_640_ncnn_model)  # config/perception_pi.yaml
+
 # Raspbot_Lib: 제3자 사본 (MIT). 12-22 에 실물에서 쓴 커밋으로 고정
 LIB_URL=https://github.com/nbourre/raspbotv2-lib
 LIB_COMMIT=6c78061e7fa770ee26602f90fcfde3b19e344ed3
@@ -30,16 +38,19 @@ PACKAGES=(
   ros-jazzy-nav2-lifecycle-manager ros-jazzy-nav2-navfn-planner
   ros-jazzy-nav2-regulated-pure-pursuit-controller ros-jazzy-nav2-costmap-2d
   python3-numpy python3-smbus i2c-tools v4l-utils iw git curl
+  # usb_cam 수정판 빌드, YOLO 가상환경
+  libavcodec-dev libavutil-dev libswscale-dev ffmpeg python3-venv
 )
 
-DRY=0 DOMAIN_ID='' NO_UPDATE=0 NO_POWERSAVE=0
+DRY=0 DOMAIN_ID='' NO_UPDATE=0 NO_POWERSAVE=0 YOLO=1
 while (($#)); do
   case $1 in
     --domain-id) DOMAIN_ID=${2:?--domain-id 뒤에 숫자}; shift ;;
     --no-auto-update) NO_UPDATE=1 ;;
     --no-powersave) NO_POWERSAVE=1 ;;
+    --no-yolo) YOLO=0 ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
     *) echo "모르는 옵션: $1" >&2; exit 2 ;;
   esac
   shift
@@ -113,15 +124,31 @@ fi
 step '장치 권한 (다음 로그인부터)'
 run sudo usermod -aG i2c,video,dialout "$(id -un)"
 
+step 'usb_cam 촬영 시각 수정판 (~/usb_cam_ws)'
+# apt 의 usb_cam 0.8.1 은 stamp 가 0~1초 과거 → B 인식이 STALE (12-28)
+run bash "$WS/tools/usb_cam_fix.sh"
+
+if ((YOLO)); then
+  step "YOLO 환경 ($YOLO_VENV, 내려받기가 큼)"
+  if ((!DRY)) && "$YOLO_VENV/bin/python" -c 'import torch, ultralytics, ncnn' 2>/dev/null; then
+    echo '이미 있음'
+  else
+    [[ -x $YOLO_VENV/bin/pip ]] || run python3 -m venv "$YOLO_VENV"
+    run "$YOLO_VENV/bin/pip" install -q "${YOLO_TORCH[@]}" \
+      --index-url https://download.pytorch.org/whl/cpu
+    run "$YOLO_VENV/bin/pip" install -q "${YOLO_PKGS[@]}"
+  fi
+fi
+
 step '작업공간 빌드'
 if ((DRY)); then
-  echo "+ colcon build --packages-select project_robot_interfaces raspbot_bringup  ($WS)"
+  echo "+ colcon build --packages-up-to raspbot_bringup robot_perception  ($WS)"
 else
   set +u
   # shellcheck source=/dev/null
   source /opt/ros/jazzy/setup.bash
   set -u
-  (cd "$WS" && colcon build --packages-select project_robot_interfaces raspbot_bringup)
+  (cd "$WS" && colcon build --packages-up-to raspbot_bringup robot_perception)
 fi
 
 step '~/.bashrc'
@@ -131,6 +158,8 @@ add_line() {
   fi
 }
 add_line 'source /opt/ros/jazzy/setup.bash'
+# 수정판 usb_cam 은 /opt/ros 뒤에 source 해야 적용됨
+add_line '[ -f ~/usb_cam_ws/install/setup.bash ] && source ~/usb_cam_ws/install/setup.bash  # usb_cam 촬영 시각 수정판 (12-28)'
 add_line "source \"$WS/install/setup.bash\""
 if [[ -n $DOMAIN_ID ]]; then
   ((DRY)) || sed -i '/^export ROS_DOMAIN_ID=/d' ~/.bashrc
@@ -164,8 +193,15 @@ check() {  # 이름, 명령
 check 'Raspbot_Lib import' 'python3 -c "from Raspbot_Lib import Raspbot"'
 check '빌드 결과 (real.launch.py)' "test -e '$WS/install/raspbot_bringup/share/raspbot_bringup/launch/real.launch.py'"
 check '카메라 /dev/video0' 'test -e /dev/video0'
-check '모터 보드 I2C 0x2b (i2c-1)' "sudo i2cdetect -y 1 | grep -qw 2b"
+check '모터 보드 I2C 0x2b (i2c-1)' 'grep -qw 2b <<<"$(sudo i2cdetect -y 1)"'
 check 'SD카드 오류 0줄' '[[ $(card_errors) == 0 ]]'
+check 'usb_cam 수정판' "test -e ~/usb_cam_ws/install/usb_cam && grep -q 'tv_usec;' ~/usb_cam_ws/src/usb_cam/include/usb_cam/utils.hpp"
+((YOLO)) && check 'YOLO import' "'$YOLO_VENV/bin/python' -c 'import torch, ultralytics, ncnn'"
+if ((YOLO)); then
+  for m in "${YOLO_MODELS[@]}"; do
+    [[ -d $HOME/ppe_runs/pi/$m ]] || echo "  없음  ~/ppe_runs/pi/$m  (git 밖. 다른 PC 에서 복사)"
+  done
+fi
 
 echo
 if ((fail)); then
@@ -173,4 +209,10 @@ if ((fail)); then
 fi
 echo '다음: sudo reboot → 다시 접속 → sudo dmesg | grep -ci "ext4-fs error" 가 0 인지'
 echo '      → ros2 launch raspbot_bringup real.launch.py mock:=true (모터 없이) → mock 없이'
+if ((YOLO)); then
+  echo '인식: export PYTHONPATH=$PYTHONPATH:~/venvs/yolo/lib/python3.12/site-packages'
+  echo '      C=$(ros2 pkg prefix --share robot_perception)/config'
+  echo '      ros2 run robot_perception perception_node --ros-args --params-file $C/perception.yaml \'
+  echo '        --params-file $C/perception_real.yaml --params-file $C/perception_pi.yaml -p use_sim_time:=false'
+fi
 exit "$fail"

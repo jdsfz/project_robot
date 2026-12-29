@@ -193,11 +193,13 @@
   .filters .info { background:#fff; color:var(--sub); }
   /* 단절인 영상원의 수 옆 표시 (작업 26 R4) */
   .info em { font-style:normal; font-weight:700; }
+  /* 수에서 뺀 건수 (작업 32): .filters span 꾸밈을 받지 않게 span이 아닌 요소로 둔다 */
+  .info i.excl { font-style:normal; white-space:nowrap; }
   .layer { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
-  .frame { position:absolute; left:12px; top:52px; font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
+  .frame { position:absolute; left:12px; top:var(--frame-top, 52px); font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
   .frame b { color:var(--ink); }
   .map-infos { display:none; }
-  /* 작은 지도 창에서만: 같은 자리에 겹친 로봇 이름 (지도 글자가 작아 읽을 수 없음, 작업 30 R3) */
+  /* 작은 지도 창에서만: 이름표가 겹쳐 보이는 로봇 이름 (지도 글자가 작아 읽을 수 없음, 작업 30 R3) */
   .map-near { display:none; }
   .stage .pane.mini .map-near { display:flex; flex-direction:column; align-items:flex-end; gap:2px; position:absolute; right:6px; bottom:5px; z-index:4; pointer-events:none; }
   .stage .pane.mini .map-near span { padding:1px 6px; border-radius:6px; background:rgba(255,255,255,.92); border:1px solid var(--line); font-size:11px; font-weight:700; white-space:nowrap; }
@@ -650,8 +652,15 @@ function requestCard(s, r, extra = '') {
 
 // ---- 확인 필요 (F7 결과를 보여 줄 뿐, 분기는 kind ID로만) ----
 const ATT_GROUP = {mission_hold: 'hold', mission_recovering: 'lock', request_unconfirmed: 'unconfirmed', request_waiting_a: 'unconfirmed', input_stale: 'stale'};
+// 확인 필요 항목의 경과 (작업 32 R4): 관제가 직접 찍은 시각에서 재는 것(요청·입력 단절)은 서버가 단조 시계로
+// 계산한 elapsed_s만 쓴다. 벽시계끼리 빼면 벽시계가 뒤로 갈 때 경과가 줄어든다.
+// 임무 서버가 준 보류 시작(since)은 관제가 단조 값으로 바꿀 수 없어 벽시계 차이 그대로 둔다
+function attentionAgo(s, it) {
+  if (it.kind !== 'mission_hold') return it.elapsed_s == null ? '시각 제공 안 됨' : secs(it.elapsed_s);
+  return it.since ? secs(s.server_time - it.since) : '시각 제공 안 됨';
+}
 function attentionCard(s, it) {
-  const ago = it.since ? secs(s.server_time - it.since) : '시각 제공 안 됨';
+  const ago = attentionAgo(s, it);
   if (it.kind === 'mission_hold') {
     const cand = it.candidates && it.candidates.length ? it.candidates.map((c) => badge(s, c)).join(' ') : '<span class="off-t">제공 안 됨</span>';
     const mock = it.source === 'mock' ? '<span class="pill p-mock">모의</span>' : '';
@@ -698,7 +707,9 @@ function attentionCard(s, it) {
 function relayAttentionNote(s, it) {
   const L = s.input_link;
   if (!L || L.mode !== 'telemetry' || L.status === 'ok') return '';
-  const relayed = it.robot_id == null ? ['observations'] : ['camera', 'odom', 'robot_status', 'battery', 'stop_reason'];
+  // 2판(작업 33)에서는 지도·CCTV·CCTV 관측도 중계로만 온다
+  const shared = L.version === 2 ? ['observations', 'map', 'cctv', 'cctv_observations'] : ['observations'];
+  const relayed = it.robot_id == null ? shared : ['camera', 'odom', 'robot_status', 'battery', 'stop_reason'];
   if (!it.inputs.some((n) => relayed.includes(n))) return '';
   if (L.status === 'connecting') return ' · 중계에 아직 연결되지 않음';
   if (L.status === 'silent') return ' · 중계에서 값이 오지 않음 (중계 멈춤 또는 입력이 모두 끊김)';
@@ -739,8 +750,8 @@ function renderLeft(s) {
   } else if (ui.leftTab === 'history') {
     $('att-seg').innerHTML = '';
     const estopLog = s.estop && s.estop.log.length
-      ? '<div class="nd"><div class="who"><b>비상 정지 기록 (로봇에 직접, 임무 서버를 거치지 않음)</b></div>' + s.estop.log.map((l) =>
-        `<div class="why">${esc(l.label)}${estopLogTarget(s, l)} · ${esc(l.operator)} · ${hms(l.wall)}${l.latency_ms == null ? '' : ` · 수신→publish ${l.latency_ms} ms`}</div>`).join('') + '</div>' : '';
+      ? `<div class="nd"><div class="who"><b>${estopRelay(s) ? '비상 정지 기록 (중계 경유)' : '비상 정지 기록 (로봇에 직접, 임무 서버를 거치지 않음)'}</b></div>` + s.estop.log.map((l) =>
+        `<div class="why">${esc(l.label)}${estopLogTarget(s, l)} · ${esc(l.operator)} · ${hms(l.wall)}${l.latency_ms == null ? '' : ` · ${estopRelay(s) ? '수신→송신' : '수신→publish'} ${l.latency_ms} ms`}${l.failed ? ` · <span class="bad-t">⚠ 보내지 못함: ${esc(l.failed)}</span>` : ''}</div>`).join('') + '</div>' : '';
     $('left-list').innerHTML = estopLog + (s.requests.map((r) => requestCard(s, r)).join('') || '<div class="empty">요청 없음</div>');
     $('left-desc').textContent = '모든 로봇의 요청입니다 (최신순). 요청 → 임무 서버 처리 → 로봇 확인. 비상 정지는 임무 서버 요청이 아니라 따로 적습니다.';
   } else if (ui.leftTab === 'missions') {
@@ -1444,6 +1455,18 @@ function obsCountHtml(ob, n) {
   if (!ob || ob.status === 'never') return '<b>수신 전</b>';
   return ob.status === 'stale' ? `<b class="old">${n}</b>` : `<b>${n}</b>`;
 }
+// 위치가 무효라 위 수에서 빠진 확정 미착용 대상 수 (작업 32 R1·R2). 세는 규칙은 그대로 두고 빠진 건수만 알린다.
+// 받은 적 없으면 null
+function notWornExcluded(ob) {
+  if (!ob || ob.status === 'never') return null;
+  return ob.value.observations.filter((o) => !o.position_valid && o.helmet_confirmed === 'NOT_WORN').length;
+}
+// 미착용(확정) 수 옆에 붙이는 「위치 무효 N건 제외」. 0건·수신 전이면 붙이지 않는다. 단절이면 마지막 값이라 흐리게 한다
+function notWornExcludedHtml(ob) {
+  const n = notWornExcluded(ob);
+  if (!n) return '';
+  return ` <i class="excl${ob.status === 'stale' ? ' old' : ''}" title="확정 미착용이지만 위치가 무효라 지도에 그리지 않고 수에서 뺀 대상입니다. 인식 결과 목록에는 보입니다.">· 위치 무효 ${n}건 제외</i>`;
+}
 // 단절인 영상원의 수 옆에 붙이는 표시: 수는 마지막으로 받은 값이다
 function obsLostMark(ob) {
   if (!ob || ob.status !== 'stale') return '';
@@ -1489,10 +1512,10 @@ function renderMap(s) {
   const lostRobots = s.robot_order.filter((rid) => robotLost(s, rid)).length;
   const layers = [['all', '전체', null], ['robots', '로봇', robots.length], ['targets', '대상', obs.length]];
   const infoSpans = `<span class="info">⨯ 단절 로봇 <b>${lostRobots}</b></span>` +
-    `<span class="info">▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}${obsLostMark(ob)}</span>` +
+    `<span class="info">▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}${notWornExcludedHtml(ob)}${obsLostMark(ob)}</span>` +
     // CCTV 쪽 미착용 수는 탑재 카메라 쪽 수와 더하지 않고 따로 보인다: 두 영상원이 같은 사람을 볼 수 있다 (작업 26 R3)
     (ccOn ? `<span class="info" title="◆ 모양은 CCTV 인식 대상입니다. 탑재 카메라 쪽 대상은 ▲ ●로 그립니다. 두 영상원의 번호는 서로 다른 번호입니다. 미착용(확정) 수는 탑재 카메라 쪽 수와 따로 셉니다.">◆ CCTV 인식 대상 ${obsCountHtml(cc, ccObs.length)}` +
-      (ccRecv ? ` · 미착용(확정) ${obsCountHtml(cc, notWornCount(cc))}${obsLostMark(cc)}` : '') + '</span>' : '');
+      (ccRecv ? ` · 미착용(확정) ${obsCountHtml(cc, notWornCount(cc))}${notWornExcludedHtml(cc)}${obsLostMark(cc)}` : '') + '</span>' : '');
   $('filters').innerHTML = layers.map(([k, l, n]) => `<button data-layer="${k}" class="${ui.mapLayer === k ? 'on' : ''}">${l}${n == null ? '' : ' <b>' + n + '</b>'}</button>`).join('') +
     infoSpans;
   // 좁은 화면의 큰 지도에서는 같은 요약을 지도 아래 오른쪽에 보인다 (CSS가 둘 중 하나만 보이게 함)
@@ -1622,7 +1645,7 @@ function renderMap(s) {
   const robotsShown = ui.mapLayer !== 'targets';
   const lifts = robotTagLifts(robotTags);
   $('map-near').innerHTML = robotsShown ? robotTagGroups(robotTags).map((g) =>
-    `<span>같은 자리 ${g.map((i) => badge(s, robots[i].rid)).join(' ')}</span>`).join('') : '';
+    `<span>겹쳐 보임 ${g.map((i) => badge(s, robots[i].rid)).join(' ')}</span>`).join('') : '';
   if (robotsShown) {
     for (const [i, v] of robots.entries()) {
       const rid = v.rid;
@@ -1677,6 +1700,21 @@ function fitKpis() {
   if (room != null) st.style.setProperty('--kpih', room + 'px');
 }
 window.addEventListener('resize', fitKpis);
+// 지도 위 줄(#filters)이 두 줄로 넘어가면 바로 아래 프레임 줄을 그만큼 내린다 (작업 32 R3: 미착용 수 옆 문구가 붙어
+// 줄이 길어지면 둘째 줄이 프레임 줄과 겹친다). 한 줄이면 null(스타일시트 값 52px 그대로)이다.
+// 위 여백 12px + 줄 높이 + 틈 11px. 한 줄(29px)이면 52px로 기본값과 같다
+const FRAME_BASE = 52, FRAME_PAD = 23;
+function frameTop(filtersHeight) {
+  const need = Math.ceil(filtersHeight) + FRAME_PAD;
+  return need > FRAME_BASE ? need : null;
+}
+function fitFrame() {
+  const top = frameTop($('filters').offsetHeight);
+  if (top == null) $('pane-map').style.removeProperty('--frame-top');
+  else $('pane-map').style.setProperty('--frame-top', top + 'px');
+}
+// 줄 높이는 내용(문구), 창 너비, 큰 화면 맞바꿈(작은 창에서는 줄이 숨어 0)으로 바뀐다. 줄 크기가 바뀔 때마다 다시 맞춘다
+new ResizeObserver(fitFrame).observe($('filters'));
 
 // ---- 임무 단계 줄 ----
 function renderSteps(s) {
@@ -1722,7 +1760,12 @@ function relayLine(s) {
   const L = s.input_link;
   if (!L || L.mode !== 'telemetry') return '';
   const bad = (L.format_errors || L.decode_errors) ? ` <span class="pill p-bad" title="${esc(L.last_error || '')}">오류 전문 ${L.format_errors} · 처리 실패 ${L.decode_errors}</span>` : '';
-  return `<div><b>입력 경로</b><span>중계 경유 ${relayPill(s)}${bad}</span></div>`;
+  // 작업 33: 판이 맞지 않는 전문을 받았으면 따로 알린다 (맞는 전문을 받을 때까지). 2판은 판·버린 전문 수도 적는다
+  const ver = L.version_mismatch ? ` <span class="pill p-bad" title="${esc(L.version_mismatch)}">⨯ 지원하지 않는 전문 판 (설정 ${esc(L.version)}판)</span>` : '';
+  const v2 = L.version === 2 ? ` <span class="pill p-off" title="전문 CTM2 · 지도·CCTV·비상 정지도 이 연결로 오간다">2판</span>` : '';
+  const dropped = L.dropped ? ` <span class="pill p-off" title="${esc(Object.entries(L.dropped_by || {}).map(([k, n]) => `${k} ${n}`).join(' · '))}">버린 전문 ${L.dropped}</span>` : '';
+  const sendFail = L.estop_send_failures ? ` <span class="pill p-bad" title="${esc(L.last_estop_failure ? L.last_estop_failure.reason : '')}">비상 정지 송신 실패 ${L.estop_send_failures}</span>` : '';
+  return `<div><b>입력 경로</b><span>중계 경유${v2} ${relayPill(s)}${ver}${bad}${dropped}${sendFail}</span></div>`;
 }
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
@@ -1841,9 +1884,10 @@ function renderDetail(s) {
 const BUTTON_NOTES = {cancel: '비상 정지 아님', pickup: '전달 뒤'};
 function stageNote(s, q) {
   // C 수락 뒤에는 A 기한, 그 전에는 C 기한 기준 (요청 카드와 같은 계산)
+  // 경과는 서버가 단조 시계로 잰 값이다 (작업 32 R4). 벽시계 값(sent_wall·c_wall)은 「몇 시」 표시에만 쓴다
   return q.stage === 'c_accepted'
-    ? `로봇 확인 대기 ${secs(s.server_time - q.c_wall)} / ${secs(s.reply_timeouts.a)}`
-    : `임무 서버 응답 대기 ${secs(s.server_time - q.sent_wall)} / ${secs(s.reply_timeouts.c)}`;
+    ? `로봇 확인 대기 ${secs(q.c_elapsed_s)} / ${secs(s.reply_timeouts.a)}`
+    : `임무 서버 응답 대기 ${secs(q.sent_elapsed_s)} / ${secs(s.reply_timeouts.c)}`;
 }
 // 큰 승인 버튼과 맨 위 줄이 같은 승인 대기를 보도록 한 곳에서 고른다 (J6, 06 r2)
 function currentHold(s) {
@@ -1968,6 +2012,10 @@ document.addEventListener('keydown', (e) => {
 
 // ---- 비상 정지 (작업 12) ----
 // D가 보낸 것과 A 확인을 나눠 보인다. 보냈다는 것만으로 정지됐다고 쓰지 않는다 (R5·R6).
+// 작업 33: 비상 정지가 나가는 경로. relay면 중계(2판)를 거쳐 가고, 아니면 로봇 안전 감시에 바로 낸다
+function estopRelay(s) {
+  return !!(s && s.estop && s.estop.path === 'relay');
+}
 function estopSentText(e) {
   if (e.sending) return `관제가 켬을 보내는 중 · 마지막 ${hms(e.last_on)}`;
   if (e.last_off) return `관제가 해제를 보냄 ${hms(e.last_off)}`;
@@ -1975,8 +2023,7 @@ function estopSentText(e) {
 }
 function estopAText(s, e) {
   const reasons = s.robot_order.map((rid) => {
-    const inp = s.robots[rid].inputs.stop_reason;
-    const v = inp.status === 'never' ? '수신 전' : esc(inp.value.label) + (inp.status === 'stale' ? ' (단절)' : '');
+    const v = estopReasonText(s, rid);
     return s.robot_order.length > 1 ? `${esc(robotName(s, rid))} ${v}` : v;
   }).join(' · ');
   switch (e.confirmation) {
@@ -2017,7 +2064,10 @@ function estopATextMulti(s, e) {
 // 로봇이 알린 정지 사유 (수신 전·단절 표시 포함). esc를 거친 문자열
 function estopReasonText(s, rid) {
   const inp = s.robots[rid].inputs.stop_reason;
-  return inp.status === 'never' ? '수신 전' : esc(inp.value.label) + (inp.status === 'stale' ? ' (단절)' : '');
+  if (inp.status === 'never') return '수신 전';
+  // 작업 33 R8: 지금 중계 연결에서 새 값을 받지 못했다. 옛 값은 지금 상태가 아니므로 「정지 아님」으로 읽히지 않게 적는다
+  if (inp.relay_stale) return `<span class="es-bad">지금 정지 여부 모름</span> (중계로 새 값을 받지 못함 · 마지막 값 ${esc(inp.value.label)})`;
+  return esc(inp.value.label) + (inp.status === 'stale' ? ' (단절)' : '');
 }
 // 로봇 카드 아래 줄: 관제가 보낸 것과 로봇이 알린 것을 나눠 적고, 그 로봇만 켜고 끄는 버튼을 둔다 (R7·R8)
 function robotEstopRow(s, rid) {
@@ -2052,7 +2102,13 @@ function renderEstop(s) {
   const cv = s.shared.mission.status === 'never' ? null : s.shared.mission.value;
   const cj = cv && ['active', 'released', 'unknown'].includes(cv.estop) ? ` · 임무 서버 판단 ${cEstopView(cv).text.split(' ')[0]}` : '';
   const sent = multi ? estopSentTextMulti(s, e) : estopSentText(e);
-  $('es-txt').innerHTML = `<b>${esc(sent)}</b><br>${multi ? estopATextMulti(s, e) : estopAText(s, e)}${cj}<br>임무 서버를 거치지 않고 로봇 안전 감시에 바로 보냄`;
+  // 경로 문구 (작업 33 R9). 중계 경유인데 지금 보낼 수 없으면 그 사실을 늘 보인다 (R7)
+  const relay = e.path === 'relay';
+  $('estop').ariaLabel = relay ? '비상 정지 (중계 경유)' : '비상 정지 (로봇에 직접)';
+  const path = !relay ? '임무 서버를 거치지 않고 로봇 안전 감시에 바로 보냄'
+    : e.can_send ? '중계를 거쳐 로봇 안전 감시에 보냄 (늦게 닿을 수 있음 · 보냄은 로봇이 받았다는 뜻이 아님)'
+      : '<span class="es-bad">⚠ 정지 요청을 보낼 수 없음(중계 끊김)</span> · 현장의 정지 수단을 쓰세요';
+  $('es-txt').innerHTML = `<b>${esc(sent)}</b><br>${multi ? estopATextMulti(s, e) : estopAText(s, e)}${cj}<br>${path}`;
 }
 // robot이 없으면 전체, 로봇 ID면 그 로봇에만 보낸다 (작업 31 R1)
 function estopBody(on, operator, robot) {
@@ -2071,6 +2127,30 @@ async function sendEstop(on, robot) {
 function estopOffDialogText(s, robot) {
   const common = '해제해도 이전 목표로 다시 출발하지 않습니다(로봇 안전 규칙). 다시 움직이려면 새 요청이 필요합니다.<br>' +
     '다른 곳(estop_key·명령줄)에서 켠 비상 정지도 이 해제로 풀릴 수 있습니다.';
+  // 중계 경유(2판)의 해제 확인 창 (작업 33 R9). 해제가 늦게 닿을 수 있다는 것과 로봇 주변 확인을 먼저 적는다
+  if (s && s.estop && s.estop.path === 'relay') {
+    const warn = '<b>이 해제는 중계를 거쳐 가며 늦게 닿을 수 있습니다.</b> 누른 뒤 상황이 바뀌어도 해제가 나중에 로봇에 닿아 정지가 풀릴 수 있으니, ' +
+      '누르기 전에 로봇 주변에 사람이 없는지 확인하세요. 보냈다는 표시는 로봇이 받았다는 뜻이 아닙니다.<br>' +
+      '중계가 끊겨 있으면 해제는 보내지 않고, 나중에 저절로 보내지도 않습니다.<br>';
+    if (!estopPerRobot(s)) {
+      return {title: '비상 정지 해제 (중계 경유)', body: warn + common,
+        note: '중계를 거쳐 로봇 안전 감시에 False를 한 번 보냅니다.', ok: '비상 정지 해제'};
+    }
+    const names = (rids) => rids.map((rid) => esc(robotName(s, rid))).join('·');
+    if (robot != null) {
+      const n = esc(robotName(s, robot));
+      return {title: `${n} 비상 정지 해제 (이 로봇에만, 중계 경유)`,
+        body: `<b>대상: ${n} 한 대.</b> 다른 로봇에는 아무것도 보내지 않습니다(다른 로봇의 비상 정지는 그대로).<br>` + warn + common,
+        note: `중계를 거쳐 ${n} 로봇 안전 감시에만 False를 한 번 보냅니다.`, ok: `${n} 비상 정지 해제`};
+    }
+    const on = s.robot_order.filter((rid) => s.estop.per_robot[rid] && s.estop.per_robot[rid].sending);
+    const off = s.robot_order.filter((rid) => !on.includes(rid));
+    const partial = on.length && off.length
+      ? `지금 관제가 켬을 보내는 로봇은 ${names(on)}뿐입니다. 전체 해제는 관제가 켜지 않은 ${names(off)}에도 해제를 보냅니다.<br>` : '';
+    return {title: `전체 비상 정지 해제 (로봇 ${s.robot_order.length}대, 중계 경유)`,
+      body: `<b>대상: 전체 (${names(s.robot_order)}).</b> ${partial}` + warn + common,
+      note: '중계를 거쳐 모든 로봇의 안전 감시에 False를 한 번씩 보냅니다.', ok: '전체 비상 정지 해제'};
+  }
   if (!s || !estopPerRobot(s)) {
     return {title: '비상 정지 해제 (로봇에 직접)', body: common,
       note: '임무 서버를 거치지 않고 로봇 안전 감시에 False를 한 번 보냅니다.', ok: '비상 정지 해제'};

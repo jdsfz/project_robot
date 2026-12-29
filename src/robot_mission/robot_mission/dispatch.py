@@ -73,7 +73,14 @@ class Inputs:
     robot_session: str | None = None
     robot_stamp_ns: int | None = None    # A 상태 생성 시각 (now와 같은 시계)
     robot_xy: tuple | None = None        # 로봇의 map 위치 (추종 목표의 기준)
+    # 온보드 판단 (실물 전용, onboard_control). C 임의, 다른 파트 미합의. 빈 문자열이면 막지 않는다.
+    onboard_hold: str = ''               # 자동 출동만 막는 사유 (모델이 proceed 가 아님)
+    onboard_block: str = ''              # 운영자 승인까지 모든 출동을 막는 사유 (시작 직후 확인 중)
+    onboard_return: str = ''             # 모든 출동을 막고 접근을 끝내는 사유 (인터넷·CCTV 상실)
 
+
+# onboard_return 에 오는 사유 (C 임의, 다른 파트 미합의). 임무가 이 사유로 멈췄으면 연결이 돌아와도 복귀한다.
+ONBOARD_LOST = ('internet_lost', 'cctv_lost', 'onboard_stale')
 
 # 자동 모드를 켠 시점과 같아야 하는 항목과, 바뀌었을 때의 해제 사유
 BASELINE = {'source': 'source_changed', 'map_version': 'map_changed',
@@ -95,6 +102,8 @@ def lost(inputs, frame, now, freshness_ns):
         out.append('source_lost')
     if not _robot_fresh(inputs, now, freshness_ns):
         out.append('robot_state_lost')
+    if inputs.onboard_return:   # 자동 모드도 끈다: 연결이 돌아와도 운영자가 다시 켜야 한다
+        out.append(inputs.onboard_return)
     return out
 
 
@@ -163,6 +172,9 @@ def unmet(ob, target, inputs, settings, *, now, freshness_ns, auto, delivery=FIX
             ('battery_floor_unset', floor is not None),
         ]
     reasons = [reason for reason, ok in checks if not ok]
+    # 온보드 판단: 상실과 확인 중은 운영자 승인도 막고, 모델의 보류는 자동 출동만 막는다.
+    reasons += [r for r in (inputs.onboard_return, inputs.onboard_block,
+                            auto and inputs.onboard_hold) if r]
     if delivery == FOLLOW:
         rejected = plan_follow(ob, inputs, settings)[1]
         if rejected and rejected not in reasons:

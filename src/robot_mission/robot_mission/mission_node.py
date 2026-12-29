@@ -96,11 +96,15 @@ import rclpy
 from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
-from robot_mission import a_link, d_link, d_outage, dock_evidence, obs_interval
+from robot_mission import (
+    a_link, d_link, d_outage, dock_evidence, obs_interval, onboard_control)
+from robot_mission.fixed_mission import CLOSED
 from robot_mission.mission_bridge import (
     locker_problem, MissionBridge, one_line, receipt_timeout_problem, SimConfig)
 from robot_mission.observation_reader import OBSERVATION_QOS
+from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
 
@@ -152,6 +156,13 @@ def given_parameters(node):
     counts as set: mock still starts and the other envs refuse to start.
     """
     return set(getattr(node, '_parameter_overrides', None) or ())
+
+
+def onboard_parts():
+    """Return the onboard judge and the decision feed of a real run; tests replace it."""
+    from robot_mission.decision_feed import DecisionFeed
+    from robot_mission.onboard_inference import OnboardInference
+    return OnboardInference(), DecisionFeed()
 
 
 class StartRefused(Exception):
@@ -305,6 +316,11 @@ class MissionNode(Node):
                 **d_policy)
         # Newest dispatch_log row about auto mode already told or older than this run.
         self._d_off_seq = self.bridge.controller.auto['seq']
+        # Real: ROS services other than cancel and auto_off run only while this ROS
+        # graph cannot be reached from another machine (onboard_control.ros_local_only).
+        self.onboard, self._onboard_told, self.ros_local = None, None, True
+        if env == 'real':
+            self._start_onboard(points, tcp)
         # 진단 전용 (obs_interval): 판정·한도·명령에 쓰지 않는다.
         self.obs_diag = obs_interval.ObsIntervalDiag(
             receipt_limit_ns=config.frame_receipt_timeout_ns)
@@ -373,8 +389,11 @@ class MissionNode(Node):
             xyz = points.get(point)
             return (float(xyz[0]), float(xyz[1]), float(xyz[2]), map_frame) if xyz else None
 
+        # Real, not bound to loopback: requests over TCP may only stop (cancel, auto_off).
+        remote = self.onboard is not None and not onboard_control.loopback(tcp['host'])
+        bridge = onboard_control.RemoteGuard(self.bridge) if remote else self.bridge
         self.console = d_link.Console(
-            self.bridge, protocol, self.d_server.send, snapshot=self._state_data,
+            bridge, protocol, self.d_server.send, snapshot=self._state_data,
             goal_pose=goal_pose, log=self.log, perf=self.perf)
         # The server thread triggers this guard condition when a line arrives, so the
         # executor runs it at once instead of at the next 0.1 s tick. Triggering is
@@ -387,6 +406,62 @@ class MissionNode(Node):
             f'D console TCP link listening on {host}:{port}: line JSON v'
             f'{d_link.PROTOCOL_VERSION}, C proposal, not agreed with D (C-D1.6); '
             'no authentication, no encryption')
+
+    def _start_onboard(self, points, tcp):
+        """
+        Real only: the onboard decision (onboard_control) and its CCTV subscription.
+
+        The robot decides by itself to refuse dispatches and to go back to base when the
+        internet or the CCTV image is lost; the server only gets a record. All of it is C
+        provisional (C 임의, 다른 파트 미합의) and unverified on the real robot.
+        """
+        judge, feed = onboard_parts()
+        base = points.get('base') or ()
+        self.onboard = onboard_control.OnboardControl(
+            judge, feed, base_xy=tuple(base[:2]) if len(base) >= 2 else None,
+            start_mono=time.monotonic_ns())
+        self.bridge.onboard = self.onboard.block
+        self.create_subscription(CompressedImage, onboard_control.CCTV_TOPIC, self.on_cctv,
+                                 qos_profile_sensor_data)
+        self.ros_local = onboard_control.ros_local_only(os.environ)
+        tcp_local = bool(tcp['enable']) and onboard_control.loopback(tcp['host'])
+        self.log('warn',
+                 'onboard decision on (real only, C provisional, not agreed with A, B or D, '
+                 f'unverified on the robot): CCTV {onboard_control.CCTV_TOPIC}; a lost '
+                 'internet or CCTV link refuses every dispatch, switches auto mode off and '
+                 'returns to base. Requests other than cancel and auto_off are run only from '
+                 f'the robot itself: ROS services {"yes" if self.ros_local else "refused"} '
+                 '(ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST needed), D TCP '
+                 f'{"yes (loopback)" if tcp_local else "refused or off"}')
+
+    def on_cctv(self, msg):
+        stamp = msg.header.stamp
+        self.onboard.on_image(stamp.sec * NS_PER_SEC + stamp.nanosec, msg.data,
+                              time.monotonic_ns())
+
+    def _onboard_tick(self):
+        """One onboard decision per tick, before the bridge acts on it; real only."""
+        if self.onboard is None:
+            return
+        now, mono = self.now(), time.monotonic_ns()
+        try:
+            m = self.bridge.controller.current()
+            candidate = self.bridge.candidate_id(now)
+        except sqlite3.Error:
+            m, candidate = None, ''
+        active = m is not None and m.phase not in CLOSED
+        event = self.onboard.update(
+            mono, mission_id=m.mid if active else '', phase=m.phase if active else '',
+            robot_xy=self.link.readiness(mono)['robot_xy'],
+            candidate_id='' if active else candidate)
+        told = (event['action'], event['reason'])
+        if told != self._onboard_told:
+            self._onboard_told = told
+            self.log('warn', f'onboard decision action={told[0]} reason={told[1]}')
+
+    def close_onboard(self):
+        if self.onboard is not None:
+            self.onboard.close()
 
     def _start_local_requests(self):
         """
@@ -914,6 +989,7 @@ class MissionNode(Node):
             self._run(requests)
             self.events.extend(events)
             self._send_cancel_all()
+        self._onboard_tick()
         self.bridge.tick(self.now(), time.monotonic_ns())
         self._drain()
         self._serve_d_link()
@@ -978,7 +1054,7 @@ class MissionNode(Node):
         return response
 
     def on_cancel(self, request, response):
-        if self._shutting_down(response):
+        if self._shutting_down(response, stops=True):
             return response
         response.success, response.message = self.bridge.cancel(
             self.now(), time.monotonic_ns())
@@ -992,15 +1068,24 @@ class MissionNode(Node):
     def _auto_allowed(self):
         return not (self.closing or self.stop_requested())
 
-    def _shutting_down(self, response):
-        """Refuse an operator request during the shutdown cleanup: never a false accept."""
+    def _shutting_down(self, response, stops=False):
+        """
+        Refuse an operator request during the shutdown cleanup: never a false accept.
+
+        Real: also refuse a request that is not a stop (stops False) while the ROS
+        services can be called from another machine, so no server or remote screen
+        decides a dispatch, an approval or a resume of the real robot.
+        """
         stopping = self.closing or self.stop_requested()
         if stopping:
             response.success, response.message = False, 'refused: shutting_down'
+        elif not (stops or self.ros_local):
+            response.success, response.message = False, onboard_control.REFUSED
+            return True
         return stopping
 
-    def _operator(self, call, response, *args):
-        if self._shutting_down(response):
+    def _operator(self, call, response, *args, stops=False):
+        if self._shutting_down(response, stops):
             return response
         response.success, response.message = call(*args, self.now(), time.monotonic_ns())
         self._drain()
@@ -1021,7 +1106,7 @@ class MissionNode(Node):
         return self._operator(self.bridge.auto_on, response)
 
     def on_auto_off(self, request, response):
-        return self._operator(self.bridge.auto_off, response)
+        return self._operator(self.bridge.auto_off, response, stops=True)
 
     def on_close_on_site(self, request, response):
         return self._operator(self.bridge.close_on_site, response, request.data is True)
@@ -1125,6 +1210,9 @@ def main(args=None):
                 node.get_logger().info(
                     f'{stopper.extra} more stop signal(s) during the shutdown cleanup; '
                     'the cleanup was finished first')
+            onboard = getattr(node, 'onboard', None)
+            if onboard is not None:
+                onboard.close()   # only signals its threads; never waits or raises
             try:
                 node.log_obs_diag('final')
             except Exception as error:  # noqa: B902 - never block shutdown

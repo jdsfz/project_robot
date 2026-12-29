@@ -16,6 +16,8 @@ C 임의, 다른 파트 미합의. 이 도구가 통과시켜도 실물 구동 �
      PyYAML 과 ROS 가 다르게 읽어 노드가 시작하지 못하는 값도 막는다: null(ROS 는 문자열
      'null' 로 넘긴다), 정수와 실수가 섞인 배열(ROS 는 파일 해석에서 거부), bool 이 아닌 sim_loaded 등.
   4) 경고: [C 임의] 표시가 붙은 잠정 값, D TCP를 로컬 밖으로 열기, cancel_all 켜기 등.
+     실물 노드는 로봇 밖에서 오는 요청 가운데 cancel·auto_off 만 실행한다 (onboard_control).
+     D TCP 를 로컬 밖으로 열어도 그 경로로는 출동·승인·재개를 시킬 수 없다는 것을 경고에 적는다.
   5) 외부 입력(담당 A·B·D·팀)은 YAML로 확인할 수 없으므로 목록으로만 낸다.
 
 현장 확인 기록 (--verified-points FILE, 선택. C 제안, 다른 파트 미합의)
@@ -65,7 +67,7 @@ NODE_SOURCE = PKG / 'robot_mission' / 'mission_node.py'
 if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
-from robot_mission import a_link, dock_evidence  # noqa: E402,I100  (ROS 없이 import 됨)
+from robot_mission import a_link, dock_evidence, onboard_control  # noqa: E402,I100  (ROS 없음)
 from robot_mission.mission_bridge import (  # noqa: E402
     locker_problem, receipt_timeout_problem, SimConfig)
 import yaml  # noqa: E402,I100
@@ -112,6 +114,15 @@ EXTERNAL = (
     ('A', '다른 노드가 goal을 보내지 않는다는 확인(cancel_all_on_unknown_goal)', 'C-A1 #9'),
     ('B', '실물 카메라 B 관측 주기·지연 측정 → sim_frame_timeout_ns', 'C-B1 #4'),
     ('B', 'CCTV 연동: 현재 미연동(로봇 카메라만). 연동 전에는 CCTV 기반 출동 시험 없음', '—'),
+    ('B·팀',
+     f'온보드 판단: {onboard_control.CCTV_TOPIC} 영상이 '
+     f'{onboard_control.CCTV_TIMEOUT_NS / 1e9:g} s 끊기거나 인터넷이 끊기면 모든 출동을 막고 '
+     '대기점으로 돌아간다. 영상이 오지 않으면 출동하지 않는다. 토픽 이름·시간·대기점 반경은 '
+     '코드 상수([C 임의], 다른 파트 미합의)이고 실물 주기를 재지 않았다', '—'),
+    ('팀',
+     '실물 명령 경로: cancel·auto_off 외 요청은 로봇 안에서만 실행된다 '
+     '(ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST 인 ROS 서비스, loopback 에 연 d_tcp). '
+     '운영 망 구성과 로봇 옆 조작 방법 확인 ([C 임의], 다른 파트 미합의)', '—'),
     ('D', 'D 화면 위치·망 구성과 TCP 전문 합의(d_tcp_*), 인증 없음 확인', 'C-D1.6'),
     ('팀', '출동 배터리 하한 sim_min_battery', 'OPEN-08'),
     ('팀', '적재 확인 수단 → sim_loaded', '협업요청'),
@@ -380,7 +391,9 @@ def check(params, lines=(), *, gazebo_paths=GAZEBO_YAMLS, known=None, verified=(
     host = params.get('d_tcp_host', '127.0.0.1')
     if params.get('d_tcp_enable') is True and host not in LOOPBACK:
         warnings.append(
-            f"d_tcp 를 {params.get('d_tcp_host')} 로 연다: 인증·암호화 없음, 시험망만")
+            f"d_tcp 를 {params.get('d_tcp_host')} 로 연다: 인증·암호화 없음, 시험망만. "
+            '실물에서는 이 경로의 요청 가운데 cancel·auto_off 만 실행한다 '
+            '(출동·승인·재개 등은 remote_blocked 로 거부, [C 임의])')
     if params.get('dock_point') is None:
         warnings.append('dock_point 미설정: 도킹 도착은 unset 으로만 보인다 (C-A6)')
     for key in provisional_keys(lines):

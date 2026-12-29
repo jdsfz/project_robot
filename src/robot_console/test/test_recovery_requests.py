@@ -216,7 +216,7 @@ def test_recovering_attention_item():
     items = build_attention([], shared, {}, [])
     assert items == [{'kind': 'mission_recovering', 'robot_id': None, 'since': None,
                       'request_id': None, 'mission_id': 'M1', 'phase': 'RECOVERING',
-                      'reason': 'a_lost', 'stale': False}]
+                      'reason': 'a_lost', 'stale': False, 'elapsed_s': None}]
 
 
 @pytest.mark.parametrize('value', [

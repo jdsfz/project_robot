@@ -108,19 +108,19 @@ def test_tag_width_matches_drawn_tag(result):
 
 
 def test_map_draws_robot_tags_with_lift_and_lists_same_place_robots():
-    """지도 그리기가 올린 양을 이름표에 넘기고, 작은 창용 「같은 자리」 목록 요소를 채운다."""
+    """지도 그리기가 올린 양을 이름표에 넘기고, 작은 창용 「겹쳐 보임」 목록 요소를 채운다."""
     src = HTML.read_text(encoding='utf-8')
     assert 'id="map-near"' in src
     assert re.search(r'robotTagLifts\(robotTags\)', src)
     assert re.search(r"\$\('map-near'\)\.innerHTML = .*robotTagGroups\(robotTags\)", src)
     assert re.search(r'out\.push\(tag\(v\.x, v\.y, [^)]*lifts\[i\]\)\)', src)
-    assert '같은 자리' in src
+    assert '겹쳐 보임' in src   # 작업 32 R7: 「같은 자리」에서 바꿈
     # 표식 위치는 받은 값 그대로: 올린 양은 이름표 쪽에만 쓴다
     assert not re.search(r'(v\.x|v\.y)\s*[-+]\s*lift', src)
 
 
 def test_same_place_list_is_shown_only_in_small_map():
-    """「같은 자리」 목록은 지도 글자가 읽히지 않는 작은 창에서만 보인다 (크게 본 지도는 쌓인 이름표)."""
+    """「겹쳐 보임」 목록은 지도 글자가 읽히지 않는 작은 창에서만 보인다 (크게 본 지도는 쌓인 이름표)."""
     src = HTML.read_text(encoding='utf-8')
     assert re.search(r'^\s*\.map-near \{ display:none; \}', src, re.M)
     assert re.search(r'\.stage \.pane\.mini \.map-near \{ display:flex;', src)
