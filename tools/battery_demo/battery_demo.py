@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-배터리 상황 시연: CCTV 알림 → 배터리를 보고 로봇 고르기 → 선반 → 미착용자 → 집 (모의 로봇 2대 + Nav2).
+배터리 상황 시연: CCTV 알림 → 배터리를 보고 로봇 고르기 → 선반 → 미착용자 → 집 (로봇 2대 + Nav2).
 
 실행: python3 tools/battery_demo/battery_demo.py [상황 번호 ...] [--gui]
 로봇 고르기·충전 규칙은 C 에 요청한 것을 보여 주는 시연용이고 C 의 robot_mission 을 대신하지 않는다.
-상황 1~5 의 CCTV 알림은 모의(작업자 좌표를 그대로 씀). 상황 6(1대)·9(2대)는 Gazebo 이고 B 의 CCTV 인식
-(/perception/cctv/observations)이 확정한 미착용자에게 간다. 화면: 1~5 는 --gui 면 RViz, 6·9 는 Gazebo.
+모두 Gazebo 에서 돌고(6 만 로봇 1대) --mock 이면 1~5 를 모의 로봇과 RViz 로 돌린다.
+상황 1~5 의 CCTV 알림은 모의(작업자 좌표를 그대로 씀). 상황 6·9 는 B 의 CCTV 인식
+(/perception/cctv/observations)이 확정한 미착용자에게 간다.
 적재·수령 확인은 2 초 기다리는 것으로 대신한다.
 """
 import argparse
@@ -25,8 +26,11 @@ import make_classroom as room  # noqa: E402
 JOB, BACK = 25.0, 12.0          # 이번 일 + 돌아갈 양 % (사용자 결정 12-24)
 FULL = 80.0                     # 충전을 끝내는 % (제안값, C 와 미합의)
 SPEED = 8.0                     # 배터리 배속: 이동 24 %/분 → 일 한 번이 위의 값과 비슷해짐
+PAIR_SPEED = 6.0                # 상황 1~5 를 Gazebo 로 돌릴 때. 일 한 번이 JOB + BACK 과 비슷해짐
 GAZEBO_SPEED = 3.0              # Gazebo 는 실제 시간보다 느린데 배터리는 벽시계로 닳아서 더 낮게
 WAIT = 0.5 * SPEED              # 앞에 일이 하나 있을 때 기다리며(약 1 분) 쓰는 %
+CLEAR = 1.0                     # 선반·충전 자리에서 다른 로봇이 이만큼(m) 떨어져야 들어감
+APART = 0.6                     # 두 로봇의 갈 길이 이보다(m) 가까우면 나중 로봇은 출발을 미룸
 AISLE_X = (-1.225, 1.225)       # 세로 통로 가운데 (make_classroom.py 랙 배치)
 AISLE_Y = [room.FIRST_ROW_Y - room.ROW_GAP * (i + 0.5) for i in range(3)]   # 랙 줄 사이 가운데
 RECORD = Path(__file__).with_name('record.py')
@@ -43,7 +47,6 @@ SCENES = {
     4: ('둘 다 부족, 충전 자리 1개', True, {'r1': 30, 'r2': 14}, [W2]),
     5: ('알림 2건, 한 대만 충분', True, {'r1': 60, 'r2': 14}, [W2, W4]),
     6: ('Gazebo 1대: CCTV 인식 → 충전 → 전달', True, {'r1': 30}, None),    # None = CCTV 인식으로 받음
-    # shortcut: Nav2 가 상대 로봇을 못 봄 → 길이 안 겹치게 충전소 쪽 r1 을 부족하게 둠. 서로 피하게 되면 바꿔도 됨
     9: ('Gazebo 2대: CCTV 인식 → 로봇 고르기 → 전달, 다른 로봇은 충전', True,
         {'r1': 30, 'r2': 80}, None),        # 7·8 은 작업자 이동 시연용으로 비워 둠
 }
@@ -71,6 +74,15 @@ def can_take(plan):
     return [r for r, steps in plan.items() if all(name == '집' for name, _ in steps)]
 
 
+def paths_meet(a, b):
+    """두 (출발, 도착) 직선이 APART 안으로 가까워지나. 마주 보고 가면 둘 다 멈춰 못 움직임 (12-28)."""
+    # shortcut: 실제 경로가 아닌 직선으로 봄. 랙을 돌아가는 길끼리 마주치면 Nav2 계획 경로로 바꿀 것
+    def points(path):
+        (x0, y0), (x1, y1) = path
+        return [(x0 + (x1 - x0) * i / 20, y0 + (y1 - y0) * i / 20) for i in range(21)]
+    return any(math.dist(p, q) < APART for p in points(a) for q in points(b))
+
+
 def stop_pose(x, y):
     """사람 옆 통로에서 사람을 보고 서는 자리."""
     ax = min(AISLE_X, key=lambda a: abs(a - x))
@@ -78,9 +90,9 @@ def stop_pose(x, y):
     return ax, ay, 0.0 if x > ax else math.pi
 
 
-def commands(number, gui, start, out, record=False):
+def commands(number, gui, start, out, record=False, mock=False):
     """이 상황에 띄울 (명령, 추가 환경 변수) 목록."""
-    if SCENES[number][3] is not None:
+    if mock:
         return [(['ros2', 'launch', 'raspbot_bringup', 'two_robots.launch.py',
                   f'rviz:={str(gui).lower()}', f'battery_speed:={SPEED}',
                   *(f'{r}_battery:={float(b)}' for r, b in start.items())], {})]
@@ -90,8 +102,9 @@ def commands(number, gui, start, out, record=False):
     if len(start) > 1:
         return [(['ros2', 'launch', 'raspbot_bringup', 'two_robots_gazebo.launch.py',
                   f'gui:={str(gui).lower()}', 'rviz:=false',
-                  f'battery_speed:={GAZEBO_SPEED}',
-                  *(f'{r}_battery:={float(b)}' for r, b in start.items())], {}), cctv]
+                  f'battery_speed:={GAZEBO_SPEED if SCENES[number][3] is None else PAIR_SPEED}',
+                  *(f'{r}_battery:={float(b)}' for r, b in start.items())], {}),
+                *([cctv] if SCENES[number][3] is None else [])]
     from record import make_world       # 장면 카메라와 씌워 줄 안전모를 넣은 월드 사본
     extra = [(['ros2', 'run', 'ros_gz_image', 'image_bridge', '/rec/main'], {}),
              (['python3', str(RECORD), '--live', str(out)], {})] if record else []
@@ -115,7 +128,8 @@ def run_scene(number, args):
     from visualization_msgs.msg import Marker, MarkerArray
 
     title, use_rule, start, alerts = SCENES[number]
-    if alerts is None and len(start) > 1:       # 이 노드와 CCTV 인식도 launch 와 같은 통신 설정으로
+    gazebo = not args.mock
+    if gazebo and len(start) > 1:               # 이 노드와 CCTV 인식도 launch 와 같은 통신 설정으로
         os.environ['FASTRTPS_DEFAULT_PROFILES_FILE'] = str(
             REPO / 'src' / 'raspbot_bringup' / 'config' / 'fastdds_udp.xml')
     log = open(args.out / f'scene{number}_launch.log', 'w')
@@ -123,7 +137,7 @@ def run_scene(number, args):
         command, env={**os.environ, **env}, stdout=log, stderr=subprocess.STDOUT,
         start_new_session=True,
         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
-        for command, env in commands(number, args.gui, start, args.out, args.record)]
+        for command, env in commands(number, args.gui, start, args.out, args.record, args.mock)]
     rclpy.init()
     node = rclpy.create_node('battery_demo')
     result = {'scene': number, 'title': title, 'rule': use_rule, 'start': start, 'events': []}
@@ -330,6 +344,16 @@ def run_scene(number, args):
                         if shelf:
                             continue    # 앞 로봇이 선반을 비울 때까지 집에서 기다림
                         shelf.append(r)
+                    if gazebo and name in ('선반', '충전') and any(
+                            math.dist(position(o), pose[:2]) < CLEAR
+                            for o in homes if o != r and o not in dead):
+                        continue        # 앞 로봇이 자리에서 충분히 비킬 때까지 기다림
+                    if gazebo and any(
+                            paths_meet((position(r), pose[:2]),
+                                       (position(o), plan[o][0][1][:2]))
+                            for o in homes if o != r and o not in dead
+                            and goal[o] not in (None, 'charging')):
+                        continue        # 움직이는 로봇이 지나갈 때까지 서 있음 (상대가 피해 감)
                     send(r, pose)
                     continue
                 if name == '충전' and goal[r] == 'charging':
@@ -354,13 +378,13 @@ def run_scene(number, args):
                         continue
                     say(f'{r} {name} 도착')
                     if name == '선반':
-                        if alerts is None:
+                        if gazebo:
                             move_helmet('load', model(r))
                             say(f'{r} 안전모 실음')
                         shelf.remove(r)
                     if name == '미착용자':
-                        if alerts is None:
-                            move_helmet('give', model(r), worker[job[r]])
+                        if gazebo:       # 모의 알림(1~5)은 알림 이름이 곧 작업자 이름
+                            move_helmet('give', model(r), worker.get(job[r], job[r]))
                         done.append(job[r])
                         say(f'{r} 안전모 전달 ({job[r]})')
                 ready_at[r] = time.monotonic() + 2.0    # 적재·수령 확인 자리
@@ -402,7 +426,9 @@ def run_scene(number, args):
 def main():
     parser = argparse.ArgumentParser(description='배터리 상황 시연')
     parser.add_argument('scenes', nargs='*', type=int, default=[1, 2, 3, 4, 5])
-    parser.add_argument('--gui', action='store_true', help='화면 (1~5 RViz, 6·9 Gazebo)')
+    parser.add_argument('--gui', action='store_true', help='화면 (Gazebo, --mock 이면 RViz)')
+    parser.add_argument('--mock', action='store_true',
+                        help='상황 1~5 를 Gazebo 없이 모의 로봇으로 (빠름, 서로 통과함)')
     parser.add_argument('--record', action='store_true',
                         help='상황 6 을 장면 카메라로 녹화 (부탁받았을 때만)')
     parser.add_argument('--limit', type=float, default=600.0, help='상황 하나의 시한 (초)')
@@ -412,6 +438,8 @@ def main():
     args = parser.parse_args()
     if set(args.scenes) - set(SCENES):
         parser.error(f'상황 번호는 {list(SCENES)} 중에서')
+    if args.mock and any(SCENES[n][3] is None for n in args.scenes):
+        parser.error('--mock 은 상황 1~5 만')
     if args.record and args.scenes != [6]:
         parser.error('--record 는 상황 6 하나만')
     signal.signal(signal.SIGINT, signal.default_int_handler)    # 백그라운드 실행도 끌 수 있게

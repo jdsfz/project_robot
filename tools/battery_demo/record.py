@@ -2,7 +2,7 @@
 """
 상황 6(Gazebo)의 연출과 녹화: 장면마다 자리를 옮기는 카메라, 안전모 싣기·씌우기, 자막. battery_demo.py 가 부른다.
 
-원본 월드는 안 바꾸고 카메라와 '씌워 줄 안전모'를 넣은 사본을 쓴다. 영상 시간은 시뮬 시간이다.
+원본 월드는 안 바꾸고 카메라를 넣은 사본을 쓴다. 영상 시간은 시뮬 시간이다.
 따로 실행: record.py <폴더>  → 이미 녹화한 폴더의 demo.mp4 만 다시 만듦
 """
 import json
@@ -21,7 +21,6 @@ FPS = 10
 VIEWS = {'main': ('/rec/main', 1280, 720), 'cctv': ('/cctv/image_raw', 640, 480)}
 HFOV = 1.25
 FONT = '/mnt/c/Windows/Fonts/malgunbd.ttf'
-GIVEN = 'given_helmet'          # 사람에게 씌워 줄 원래 크기 안전모 (처음에는 방 밖)
 # 카메라 자리: (눈 x y z), (보는 곳 x y z). 랙(높이 0.8 m)에 로봇이 안 가리는 통로·뒤쪽 공간에 둠
 SHOTS = {
     'dock': ((-0.55, -2.70, 0.70), (-1.95, -3.50, 0.10)),       # 충전 자리
@@ -58,18 +57,18 @@ def look(eye, target):
     return -math.atan2(dz, math.hypot(dx, dy)), math.atan2(dy, dx)
 
 
-def given_model():
-    """사람에게 씌워 줄 안전모 모델 글 (처음에는 방 밖)."""
+def given_model(name):
+    """사람에게 씌워 줄 원래 크기 안전모 모델 글."""
     from raspbot_bringup.sim_helmet import MESH
-    return f"""<model name="{GIVEN}"><static>true</static><pose>20 21 0 0 0 0</pose>
+    return f"""<sdf version="1.9"><model name="{name}"><static>true</static>
       <link name="link"><visual name="v">
         <geometry><mesh><uri>file://{MESH}</uri></mesh></geometry>
         <material><ambient>1 0.75 0 1</ambient><diffuse>1 0.75 0 1</diffuse>
-          <specular>0.4 0.4 0.4 1</specular></material></visual></link></model>"""
+          <specular>0.4 0.4 0.4 1</specular></material></visual></link></model></sdf>"""
 
 
 def make_world(dest):
-    """움직이는 카메라와 씌워 줄 안전모를 넣은 월드 사본."""
+    """움직이는 카메라를 넣은 월드 사본."""
     from camera_world import _resolve_uris
     text, _ = _resolve_uris((CLASSROOM / 'classroom.sdf').read_text(), CLASSROOM)
     topic, w, h = VIEWS['main']
@@ -84,7 +83,6 @@ def make_world(dest):
           <image><width>{w}</width><height>{h}</height><format>R8G8B8</format></image>
           <clip><near>0.05</near><far>20</far></clip></camera>
       </sensor></link></model>
-    {given_model()}
   </world>"""
     head, tail = text.rsplit('</world>', 1)
     dest.write_text(head + extra + tail)
@@ -102,11 +100,9 @@ def helmet(action, robot, worker=None):
     w = next(w for w in room.WORKERS if w['name'] == worker)
     hx, hy, hz = room.PERSON_MODELS[w['model']]
     c, s = math.cos(w['yaw']), math.sin(w['yaw'])
-    if gz.pose(GIVEN) is None:          # 2대 월드에는 미리 넣어 두지 않음
-        gz.create(f'<sdf version="1.9">{given_model()}</sdf>', 20, 21, 0, 0)
     sim_helmet.unload(gz, robot)
-    gz.set_pose(GIVEN, w['x'] + c * hx - s * hy, w['y'] + s * hx + c * hy, hz,
-                w['yaw'] - math.pi / 2)
+    gz.create(given_model(f'given_helmet_{worker}'), w['x'] + c * hx - s * hy,
+              w['y'] + s * hx + c * hy, hz, w['yaw'] - math.pi / 2)
 
 
 class Camera:
@@ -294,5 +290,7 @@ if __name__ == '__main__':
         record(Path(sys.argv[2]))
     elif sys.argv[1] == '--helmet':
         helmet(*sys.argv[2:])
+        from raspbot_bringup import sim_helmet
+        sim_helmet.finish()
     else:
         compose(Path(sys.argv[1]))

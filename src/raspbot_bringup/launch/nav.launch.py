@@ -21,9 +21,9 @@ NAV_NODES = ['map_server', 'planner_server', 'controller_server', 'behavior_serv
              'velocity_smoother', 'bt_navigator']
 
 
-def params_of(name, rewrites=None):
+def params_of(name, rewrites=None, source=None):
     """config/<name>.yaml 을 이름 붙은 노드(/r1/…)에도 맞게 씀 (파일 키만으로는 안 맞음)."""
-    return RewrittenYaml(source_file=str(PKG / 'config' / f'{name}.yaml'),
+    return RewrittenYaml(source_file=source or str(PKG / 'config' / f'{name}.yaml'),
                          root_key=LaunchConfiguration('namespace'),
                          param_rewrites=rewrites or {}, convert_types=True)
 
@@ -34,7 +34,7 @@ def generate_launch_description():
     ns = ["'", LaunchConfiguration('namespace'), "'.strip('/')"]
     ultrasonic = PythonExpression(["'/' + ", *ns, " + '/ultrasonic' if ", *ns,
                                    " else '/ultrasonic'"])
-    params = params_of('nav2', {'topic': ultrasonic})
+    params = params_of('nav2', {'topic': ultrasonic}, LaunchConfiguration('nav2_params'))
 
     def nav2(pkg, exe, remap=()):
         return Node(package=pkg, executable=exe, name=exe, output='screen',
@@ -44,6 +44,7 @@ def generate_launch_description():
         DeclareLaunchArgument('use_sim_time', default_value='true'),
         DeclareLaunchArgument('namespace', default_value='',
                               description='로봇 이름 (real.launch.py 와 같은 값, D-A2)'),
+        DeclareLaunchArgument('nav2_params', default_value=str(PKG / 'config' / 'nav2.yaml')),
         DeclareLaunchArgument('map', default_value=str(PKG / 'maps' / 'classroom.yaml')),
         # 로봇 시작 위치 (make_classroom.py 의 ROBOT). odom 원점 = 시작 위치
         DeclareLaunchArgument('start_x', default_value='0.0'),
