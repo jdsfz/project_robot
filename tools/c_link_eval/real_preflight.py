@@ -15,6 +15,10 @@ C 임의, 다른 파트 미합의. 이 도구가 통과시켜도 실물 구동 �
      노드가 모르는 키(오타), 비었거나 공백이 든 토픽·액션 이름.
      PyYAML 과 ROS 가 다르게 읽어 노드가 시작하지 못하는 값도 막는다: null(ROS 는 문자열
      'null' 로 넘긴다), 정수와 실수가 섞인 배열(ROS 는 파일 해석에서 거부), bool 이 아닌 sim_loaded 등.
+     P3-1 (C 임의, 다른 파트 미합의): 시뮬 전용 스위치·모의 입력·자동 승인은 노드와 launch 가 쓰는 것과
+     같은 규칙(robot_mission.real_guard.problems)으로 막는다. 값이 false 여도 넣으면 안 되는 모의 입력
+     (sim_battery, sim_sensors_ok, point_locker)도 오류다. --check-env 를 주면 이 셸의 시뮬 전환
+     환경 변수(P2_GAZEBO 등)도 같은 규칙으로 본다 (기본은 보지 않는다: 점검하는 셸과 로봇의 셸이 다를 수 있다).
   4) 경고: [C 임의] 표시가 붙은 잠정 값, D TCP를 로컬 밖으로 열기, cancel_all 켜기 등.
      실물 노드는 로봇 밖에서 오는 요청 가운데 cancel·auto_off 만 실행한다 (onboard_control).
      D TCP 를 로컬 밖으로 열어도 그 경로로는 출동·승인·재개를 시킬 수 없다는 것을 경고에 적는다.
@@ -46,13 +50,14 @@ ROS 가 이 파일을 읽을 수 있는지, 노드가 실제로 시작하는지�
 ns 값 자리에서는 FAIL 이 된다. 1500000000 이나 1.5e+9 로 적는다.
 
 사용: python3 tools/c_link_eval/real_preflight.py [--yaml 경로] [--json] [--strict]
-                                                   [--verified-points 기록.json]
+                                                   [--verified-points 기록.json] [--check-env]
 """
 
 import argparse
 from dataclasses import asdict
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -67,7 +72,8 @@ NODE_SOURCE = PKG / 'robot_mission' / 'mission_node.py'
 if str(PKG) not in sys.path:
     sys.path.insert(0, str(PKG))
 
-from robot_mission import a_link, dock_evidence, onboard_control  # noqa: E402,I100  (ROS 없음)
+from robot_mission import (  # noqa: E402,I100  (ROS 없음)
+    a_link, dock_evidence, onboard_control, real_guard)
 from robot_mission.mission_bridge import (  # noqa: E402
     locker_problem, receipt_timeout_problem, SimConfig)
 import yaml  # noqa: E402,I100
@@ -281,11 +287,13 @@ def verified_points_problems(path, params):
     return out, ([] if out else sorted(points))
 
 
-def check(params, lines=(), *, gazebo_paths=GAZEBO_YAMLS, known=None, verified=()):
+def check(params, lines=(), *, gazebo_paths=GAZEBO_YAMLS, known=None, verified=(),
+          environ=None):
     """
     오류·경고 목록을 돌려준다. 아무것도 쓰거나 보내지 않는다.
 
     verified: 현장 확인 기록과 맞은 지점 이름. 그 지점의 Gazebo 좌표 중복 오류만 내지 않는다.
+    environ: 시뮬 전환 환경 변수를 볼 환경(예: os.environ). None 이면 보지 않는다.
     """
     errors, warnings = [], []
     known = node_parameter_names() if known is None else known
@@ -369,11 +377,17 @@ def check(params, lines=(), *, gazebo_paths=GAZEBO_YAMLS, known=None, verified=(
         use_sim_time=params.get('use_sim_time', False),
         demo_approve_once=params.get('demo_approve_once', False))
 
+    if 'db_path' not in params:
+        warnings.append('db_path 미지정. 실물 실행 시 영구 DB 절대 경로 인자 필요')
     # 실물에서 더 막는 것.
     lb = config['min_battery']
     if 'sim_min_battery' in params and not (isinstance(lb, (int, float))
                                             and not isinstance(lb, bool) and 0 < lb <= 1):
         errors.append(f'sim_min_battery 는 0 초과 1 이하여야 한다: {lb!r}')
+    # P3-1: 시뮬 전용 스위치·모의 입력·자동 승인. 노드(MissionNode.__init__)와 launch 가 부르는
+    #   함수를 그대로 부른다. 위에서 같은 키로 이미 낸 오류는 다시 내지 않는다.
+    errors += real_guard.unseen(real_guard.problems(real_guard.REAL, params, environ), errors)
+
     for name in ('frame_timeout_ns', 'response_timeout_ns', 'stop_timeout_ns'):
         v = config[name]
         if 'sim_' + name in params and (isinstance(v, bool) or not isinstance(v, int) or v <= 0):
@@ -383,9 +397,6 @@ def check(params, lines=(), *, gazebo_paths=GAZEBO_YAMLS, known=None, verified=(
             errors.append(f'{key} 가 {source} 의 Gazebo 값과 같다 (실물 입력 금지, C 상세설계서 3.3)')
 
     # 경고: 막지는 않지만 실물 전에 정해야 하는 것.
-    for name in FROM_A:
-        if 'sim_' + name in params:
-            warnings.append(f'sim_{name} 는 실물에서 쓰이지 않는다 (RobotStatus 값을 씀)')
     if params.get('cancel_all_on_unknown_goal') is True:
         warnings.append('cancel_all_on_unknown_goal=true: A 동의(C-A1 #9) 확인 필요')
     host = params.get('d_tcp_host', '127.0.0.1')
@@ -402,11 +413,12 @@ def check(params, lines=(), *, gazebo_paths=GAZEBO_YAMLS, known=None, verified=(
     return errors, warnings
 
 
-def report(path, *, strict=False, verified_points=None):
+def report(path, *, strict=False, verified_points=None, environ=None):
     """
     점검 결과를 dict 로 돌려준다.
 
     verified_points: 현장 확인 기록 JSON 경로(선택). 주지 않으면 결과의 모양과 내용이 전과 같다.
+    environ: 시뮬 전환 환경 변수를 볼 환경(선택, check 참고). 주지 않으면 보지 않는다.
     """
     record = None
     try:
@@ -419,7 +431,7 @@ def report(path, *, strict=False, verified_points=None):
     else:
         problems, matched = ([], []) if verified_points is None else \
             verified_points_problems(verified_points, params)
-        errors, warnings = check(params, lines, verified=matched)
+        errors, warnings = check(params, lines, verified=matched, environ=environ)
         errors += [f'현장 확인 기록: {problem}' for problem in problems]
         if verified_points is not None:
             exempted = sorted({key for key, _ in gazebo_duplicates(params)} & set(matched))
@@ -472,8 +484,12 @@ def main(argv=None):
                     help='현장 확인 기록 JSON(선택, C 제안). 기록과 설정이 정확히 맞는 지점만 '
                          "'Gazebo 값과 같다' 오류를 면제한다. 기록에 문제가 있으면 FAIL. "
                          '형식은 파일 머리말 참고. 현장 인증이나 구동 허가가 아니다')
+    ap.add_argument('--check-env', action='store_true',
+                    help='이 셸의 시뮬 전환 환경 변수('
+                         + ', '.join(real_guard.SIM_ENVIRON) + ')도 오류로 본다 (P3-1, C 임의)')
     args = ap.parse_args(argv)
-    result = report(args.yaml, strict=args.strict, verified_points=args.verified_points)
+    result = report(args.yaml, strict=args.strict, verified_points=args.verified_points,
+                    environ=os.environ if args.check_env else None)
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:

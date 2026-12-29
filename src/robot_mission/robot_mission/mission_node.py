@@ -75,6 +75,9 @@ when the named collaboration request is answered (docs/parts/C_임무_운영_통
 - Heartbeat, /nav/stalled and /safety/stop_reason follow A's implementation (A reply
   fdbfb6ff C-A3.3 #1, C-A8 #3, C-A9 #4), not a team-agreed message; the e-stop reading
   (status or direct value 2, direct value fresh 0.5 s) is C provisional.
+- env=real refuses every simulation switch, simulated input and automatic approval that
+  was given on purpose, in a file, a launch argument, an override or the process
+  environment (real_guard, P3-1; the list and the reason texts are C's own choice).
 Follows A's current implementation (A proposal v0.1), not yet agreed (OPEN-07):
 /navigate_to_pose, /robot/status (RobotStatus.msg A v0.1), the map frame and /odom (A
 bridge.yaml); docs/interfaces/ros_interfaces.md 4장 is still unagreed.
@@ -99,7 +102,7 @@ from rclpy.node import Node
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from robot_mission import (
-    a_link, d_link, d_outage, dock_evidence, obs_interval, onboard_control)
+    a_link, d_link, d_outage, dock_evidence, obs_interval, onboard_control, real_guard)
 from robot_mission.fixed_mission import CLOSED
 from robot_mission.mission_bridge import (
     locker_problem, MissionBridge, one_line, receipt_timeout_problem, SimConfig)
@@ -274,6 +277,14 @@ class MissionNode(Node):
             use_sim_time=self.get_parameter('use_sim_time').value,
             demo_approve_once=once)
         problems = type_problems + problems
+        # P3-1: nothing of a simulation may reach the robot, whatever file, launch
+        # argument or --ros-args override it came from (real_guard, shared with the launch
+        # file and real_preflight). Only values given on purpose count, never a default.
+        if env == 'real' and not real_guard.persistent_path(db_path):
+            problems.append('db_path must be an absolute SQLite file path for env=real')
+        problems += real_guard.unseen(real_guard.problems(
+            env, {name: self.get_parameter(name).value
+                  for name in given if self.has_parameter(name)}, os.environ), problems)
         if problems:
             for reason in problems:
                 self.log('error', f'start refused: {reason}')
