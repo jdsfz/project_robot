@@ -1,6 +1,8 @@
 """CTM2 ROS 연결부 시험 (telemetry_ros2). 가짜 hub, 이 PC 안 전용 ROS 도메인."""
 import os
 import time
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 os.environ['ROS_AUTOMATIC_DISCOVERY_RANGE'] = 'LOCALHOST'
 os.environ['ROS_DOMAIN_ID'] = '89'
@@ -14,6 +16,7 @@ from rclpy.executors import SingleThreadedExecutor  # noqa: E402
 from rclpy.qos import DurabilityPolicy, ReliabilityPolicy  # noqa: E402
 from rclpy.serialization import deserialize_message  # noqa: E402
 from robot_mission import telemetry_ros2 as ros2  # noqa: E402
+from robot_mission import telemetry_server as server  # noqa: E402
 from robot_mission import telemetry_wire as wire  # noqa: E402
 from sensor_msgs.msg import CompressedImage, Image  # noqa: E402
 from std_msgs.msg import Bool, UInt8  # noqa: E402
@@ -262,3 +265,112 @@ def test_close_publishes_nothing_and_later_requests_are_ignored(make):
     rig.spin(0.3)
     assert got == []
     assert all(not w._thread.is_alive() for w in rig.binding.workers.values())
+
+
+# ---- 실제 TelemetryHub._estop + 실제 Binding.on_estop. ROS 쪽은 가짜 node 라 토픽을 내지 않는다 ----
+
+ESTOP_COUNTS = ('received', 'delivered', 'rejected', 'undelivered', 'failed', 'late')
+CLIENT = SimpleNamespace(addr=('127.0.0.1', 0))     # hub 로그가 읽는 손님 주소만 있는 가짜 손님
+
+
+class FakePublisher:
+
+    def __init__(self):
+        self.fail = None        # 예외를 넣으면 publish 가 그 예외를 낸다
+        self.attempts = 0
+        self.sent = []
+
+    def publish(self, msg):
+        self.attempts += 1
+        if self.fail is not None:
+            raise self.fail
+        self.sent.append(msg.data)
+
+
+class FakeNode:
+    camera_transport = 'compressed'
+
+    def __init__(self):
+        self.pubs = {}          # 토픽 → FakePublisher
+        self.logger = Mock()
+
+    def create_publisher(self, msg_type, topic, *args, **kwargs):
+        assert msg_type is Bool, topic
+        self.pubs[topic] = FakePublisher()
+        return self.pubs[topic]
+
+    def create_subscription(self, *args, **kwargs):
+        return None
+
+    def get_logger(self):
+        return self.logger
+
+
+@pytest.fixture
+def relay():
+    """실제 CTM2 hub(127.0.0.1 임의 포트, 접속 없음)에 가짜 node 로 Binding 을 잇는 함수."""
+    made = []
+
+    def build(robots=('r1',)):
+        hub = server.TelemetryHub(port=0, version=2, robots=robots)
+        node = FakeNode()
+        binding = ros2.install(node, hub, encoder=FakeEncoder(), rate_hz=100.0)
+        made.append((hub, binding))
+        return hub, node, binding
+
+    yield build
+    for hub, binding in made:
+        binding.close()
+        hub.close()
+
+
+def tally(**counted):
+    return {**dict.fromkeys(ESTOP_COUNTS, 0), **counted}
+
+
+def counts(hub):
+    return {name: hub.estops[name] for name in ESTOP_COUNTS}
+
+
+@pytest.mark.parametrize('target', ['', 'r1'])
+def test_a_failed_estop_publish_is_counted_as_failed_not_delivered(relay, target):
+    hub, node, _ = relay()
+    pub = node.pubs['/safety/estop']
+    pub.fail = RuntimeError('publisher gone')
+    hub._estop(CLIENT, True, target)
+    assert pub.attempts == 1 and pub.sent == []
+    assert counts(hub) == tally(received=1, failed=1)       # 못 냈으면 전달로 세지 않는다
+    pub.fail = None
+    hub._estop(CLIENT, True, target)                        # 같은 요청을 다시 받으면 다시 낸다
+    assert pub.sent == [True]
+    assert counts(hub) == tally(received=2, failed=1, delivered=1)
+
+
+@pytest.mark.parametrize('broken, on', [('r1', True), ('r2', True), ('r1', False)])
+def test_a_request_for_all_reaches_the_other_robot_when_one_publish_fails(relay, broken, on):
+    hub, node, _ = relay(robots=('r1', 'r2'))
+    other = 'r2' if broken == 'r1' else 'r1'
+    bad, good = node.pubs[f'/{broken}/safety/estop'], node.pubs[f'/{other}/safety/estop']
+    bad.fail = RuntimeError('publisher gone')
+    hub._estop(CLIENT, on, '')
+    assert bad.attempts == 1 and bad.sent == []
+    assert good.sent == [on]                                # 한 로봇이 실패해도 나머지에는 낸다
+    assert counts(hub) == tally(received=1, failed=1)       # 하나라도 못 냈으면 전달이 아니다
+    hub._estop(CLIENT, on, other)                           # 멀쩡한 로봇만 고른 요청은 전달
+    assert good.sent == [on, on] and bad.attempts == 1
+    assert counts(hub) == tally(received=2, failed=1, delivered=1)
+
+
+def test_after_close_the_hub_counts_estop_as_undelivered(relay):
+    hub, node, binding = relay(robots=('r1', 'r2'))
+    r1, r2 = node.pubs['/r1/safety/estop'], node.pubs['/r2/safety/estop']
+    hub._estop(CLIENT, True, 'r1')
+    assert r1.sent == [True] and counts(hub) == tally(received=1, delivered=1)
+    callback = hub.on_estop
+    binding.close()
+    # 종료 직전에 읽어 둔 콜백도 발행 성공으로 집계하지 않는다.
+    assert callback(True, 'r1') == server.ESTOP_UNDELIVERED
+    for on, target in ((True, ''), (False, 'r1')):
+        hub._estop(CLIENT, on, target)
+    assert counts(hub) == tally(received=3, delivered=1, undelivered=2)
+    assert (r1.attempts, r2.attempts) == (1, 0)             # close 뒤에는 켬도 해제도 내지 않는다

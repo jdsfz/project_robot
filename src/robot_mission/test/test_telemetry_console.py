@@ -11,6 +11,7 @@ from copy import deepcopy
 from http.client import HTTPConnection
 import json
 import os
+import signal
 import socket
 import threading
 import time
@@ -422,7 +423,9 @@ def test_cctv_setting_does_not_open_other_guarded_subscriptions(server):
 def test_main_rejects_bad_port_env(monkeypatch):
     monkeypatch.setenv('C_TELEMETRY_PORT', 'abc')
     args, _ = ros_args()
+    previous = signal.getsignal(signal.SIGINT)
     assert tc.main(args) == 2
+    assert signal.getsignal(signal.SIGINT) == previous
     assert not rclpy.ok()
 
 

@@ -608,6 +608,7 @@ class TelemetryConsoleNode(ConsoleNode):
 
 
 def main(args=None):
+    previous_sigint = signal.getsignal(signal.SIGINT)
     rclpy.init(args=args)
     node = None
     code = 0
@@ -622,9 +623,15 @@ def main(args=None):
     finally:
         # launch가 SIGINT를 한 번 더 보내도 정리 도중 끊기지 않게 한다 (D main과 같음).
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        if node is not None:
-            node.close()
-        rclpy.try_shutdown()
+        try:
+            if node is not None:
+                node.close()
+        finally:
+            try:
+                rclpy.try_shutdown()
+            finally:
+                # 호출자와 이후 시작할 자식 프로세스에 SIG_IGN을 남기지 않는다.
+                signal.signal(signal.SIGINT, previous_sigint)
     return code
 
 

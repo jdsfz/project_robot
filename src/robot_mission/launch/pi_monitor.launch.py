@@ -1,7 +1,7 @@
 """
 PC 한 대에서 로봇(Pi 5)과 고정 CCTV(Pi 4)를 보는 관제 실행.
 
-PC에 C 중계(telemetry_server)와 D 화면(console_node) 두 개만 띄운다. Pi 쪽은 띄우지 않는다.
+기본은 PC에 C 중계(telemetry_server)와 D 화면(console_node) 두 개만 띄운다. Pi 쪽은 띄우지 않는다.
 로봇 입력 다섯 가지는 C 중계를 거치고, CCTV 영상과 CCTV 인식 결과는 D가 직접 구독한다.
 
 [주의] C 임의, 다른 파트 미합의. 실물에서 확인한 것이 아니다.
@@ -13,11 +13,16 @@ PC에 C 중계(telemetry_server)와 D 화면(console_node) 두 개만 띄운다.
 
 띄우지 않는 것: 가짜 입력, 모터·주행, C 임무 노드(mission_node), B 인식. 필요하면 따로 띄운다 (TELEMETRY.md).
 
+전문 판과 로봇 (고정)
+  C 중계는 늘 CTM1, 로봇 r1 하나로 띄운다. D 기본 수신 설정과 맞춘다. 셸에 C_TELEMETRY_VERSION=2 나
+  C_TELEMETRY_ROBOTS=r1,r2 가 남아 있어도 이 launch의 중계에는 쓰이지 않는다. CTM2·2대는 이 launch로 띄울 수 없다.
+
 인자
   http_port       D 화면 포트 (127.0.0.1, 기본 8080)
   telemetry_port  C 중계 포트 (127.0.0.1, 기본 18766)
   mission_port    따로 띄운 C 임무 노드의 TCP 포트 (127.0.0.1, 기본 8765). 없으면 D 임무 칸은 「수신 전」
   cctv            true면 D가 CCTV 압축 영상과 CCTV 인식 결과를 직접 구독한다 (기본 true)
+  devices         true면 중계 준비 후 C 장비 조회를 함께 시작한다 (기본 false, Pi 응답기는 별도)
 
 시작·종료 순서
   D는 이 launch가 띄운 중계가 포트를 연 뒤에만 뜬다. 포트가 이미 쓰이면 중계가 끝나고 launch도 실패(종료 코드 1)로
@@ -32,6 +37,9 @@ import re
 
 LOCALHOST = '127.0.0.1'
 READY_TIMEOUT_SEC = 20.0        # C 임의: 중계가 이 시간 안에 준비되지 않으면 실패
+# D 정식 수신기의 기본 설정은 CTM1이고, CTM1은 r1 하나만 나른다. 셸 값보다 우선한다.
+TELEMETRY_VERSION = '1'
+TELEMETRY_ROBOTS = 'r1'
 CCTV_TOPIC = '/cctv/image_raw/compressed'
 CCTV_OBSERVATIONS_TOPIC = '/perception/cctv/observations'
 
@@ -60,7 +68,10 @@ def plan(console_yaml, *, http_port='8080', telemetry_port='18766', mission_port
     server = {
         'package': 'robot_mission', 'executable': 'telemetry_server',
         'parameters': [{'use_sim_time': False, 'camera_transport': 'compressed'}],
-        'additional_env': {'C_TELEMETRY_PORT': str(ports['telemetry_port'])},
+        # additional_env wins over the inherited environment, so leftovers have no effect.
+        'additional_env': {'C_TELEMETRY_PORT': str(ports['telemetry_port']),
+                           'C_TELEMETRY_VERSION': TELEMETRY_VERSION,
+                           'C_TELEMETRY_ROBOTS': TELEMETRY_ROBOTS},
     }
     console = {
         'package': 'robot_console', 'executable': 'console_node',
@@ -130,13 +141,21 @@ def _launch(context):
     watch = ReadyWatch(int(args['telemetry_port']))
 
     def on_stdout(event):
-        return [console] if watch.feed(event.text) else None
+        if not watch.feed(event.text):
+            return None
+        actions = [console]
+        if context.launch_configurations.get('devices') == 'true':
+            actions.append(Node(package='robot_mission', executable='device_monitor',
+                                output='screen'))
+        return actions
 
     def check_ready(_context):
         if not watch.ready:
             raise PiMonitorFailed(f'telemetry_server not ready in {READY_TIMEOUT_SEC:g} s '
                                   '(old robot_mission install?)')
 
+    print(f'[pi_monitor] C 중계 CTM{TELEMETRY_VERSION}, 로봇 {TELEMETRY_ROBOTS} 고정 '
+          '(셸의 C_TELEMETRY_VERSION·C_TELEMETRY_ROBOTS는 쓰지 않음)', flush=True)
     print(f'[pi_monitor] {args} — 화면 http://{LOCALHOST}:{args["http_port"]}/ '
           '(비상 정지 켬·해제는 A로 바로 나감)', flush=True)
     return [
@@ -163,5 +182,7 @@ def generate_launch_description():
                               description='따로 띄운 C 임무 노드의 TCP 포트 (127.0.0.1)'),
         DeclareLaunchArgument('cctv', default_value='true', choices=['true', 'false'],
                               description='D가 CCTV 압축 영상·인식 결과를 직접 구독할지'),
+        DeclareLaunchArgument('devices', default_value='false', choices=['true', 'false'],
+                              description='C 장비 조회를 함께 실행할지'),
         OpaqueFunction(function=_launch),
     ])

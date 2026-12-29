@@ -2,12 +2,29 @@
 
 > C 임의, 다른 파트 미합의 — 통합 시연용 잠정 구성입니다. A·B·D 코드는 고치지 않습니다.
 
+장비 기종과 상태를 확인하려면 [장비 식별과 상태 조회](DEVICE_IDENTITY.md)를 참고하세요. C 조회기를 직접 실행하거나 관제 시작 시 `devices:=true`를 지정합니다.
+
+## 로컬 설치본 점검
+
+워크스페이스 루트에서 ROS 환경과 `install/setup.bash`를 불러온 뒤 아래 명령을 실행합니다.
+
+```bash
+python3 src/robot_mission/tools/check_install.py
+```
+
+현재 Python에서 불러오는 C 모듈과 ROS가 찾은 C launch·YAML·JSON을 소스와 비교합니다. 누락·불일치 시 경로를 출력하고 종료 코드 1을 반환합니다.
+이때 `colcon build --packages-select robot_mission && source install/setup.bash` 후 다시 확인합니다.
+점검은 노드나 소켓을 열지 않으며 다른 패키지 버전과 실제 통신은 검사하지 않습니다.
+
+별도 임무 노드의 `env=real` 설정에서 `d_tcp_enable=true`이면 YAML의 `d_tcp_port`도 1~65535여야 합니다.
+기본 실물 설정은 임무 TCP가 꺼져 있습니다. 모의 노드에서 시험용 포트 0은 계속 사용할 수 있습니다.
+
 ## 판 두 가지
 
 **기본은 CTM1**입니다. `C_TELEMETRY_VERSION=2`를 명시한 때만 **CTM2**(지도·CCTV·비상 정지·heartbeat)로 뜹니다.
 아래에서 [CTM2 절](#ctm2-원격-pc용-확장-c_telemetry_version2) 밖의 「5종류」, 「r1 하나」, 「C를 거치지 않는 지도·비상 정지·CCTV」 설명은
-**CTM1 기준**입니다. CTM2를 받는 것은 지금 **C 소유 임시 어댑터 `telemetry_console`(r1 1대)**뿐입니다. D 정식 수신기
-(`console_node`의 `input_link: telemetry`)는 CTM2를 받지 못하며 D의 병합은 아직입니다.
+**CTM1 기준**입니다. D 정식 수신기는 `input_link:=telemetry`와 `telemetry_version:=2`로 CTM2를 선택할 수 있습니다.
+C 어댑터 `telemetry_console`은 r1 한 대를 지원합니다.
 
 ## 무엇인가
 
@@ -64,7 +81,7 @@
 
 ## CTM2 (원격 PC용 확장, `C_TELEMETRY_VERSION=2`)
 
-> C 임의. D-C4·D-C5 요청에 맞춘 C 구현이며 **D 정식 클라이언트는 아직 병합되지 않았습니다**(D 몫). 그 전에는 C 어댑터로만 봅니다. PC 격리 모의만 했고
+> C 임의. D-C4·D-C5 요청에 맞춘 C 구현이며 D 정식 수신기는 PR #146에서 CTM2 지원을 추가했습니다. PC 격리 모의만 했고
 > 실물·SSH 터널은 확인하지 않았습니다.
 
 | 환경 변수 | 기본 | 뜻 |
@@ -85,6 +102,10 @@
 
 - 9의 본문: 1바이트(0 해제, 1 켬) + ASCII 대상(빈 값 전체, `r1`, `r2`). 설정에 없는 대상은 내지 않습니다.
 - 중계는 **받을 때마다 받은 값 그대로** 냅니다. 반복, 자동 해제, 시작·종료·끊김 때 발행은 하지 않습니다.
+- 정지 요청 통계는 요청 단위입니다. 모든 대상에서 ROS 발행 호출이 성공하면 `delivered`, 하나라도 실패하면 `failed`를 한 번 셉니다.
+  전체 요청에서 한 대상이 실패해도 남은 대상에 계속 발행하고 실패한 로봇 ID를 로그에 남깁니다.
+  발행 연결부가 없거나 닫혔으면 `undelivered`, 잘못된 대상은 `rejected`, 중계 멈춤으로 폐기한 해제는 `late`입니다.
+  **`delivered`만으로 정지를 확인할 수 없습니다.** D에서는 현재 연결에서 새로 받은 로봇별 `/safety/stop_reason`을 확인합니다.
 - heartbeat는 보낼 것이 없을 때의 연결 확인입니다. D 제안 값(1 s 보냄, 3 s 무수신이면 끊김)은 잠정값입니다.
 - 2대 구성의 관측은 `/r1`·`/r2` 접두어 토픽을 구독합니다. **B 인식 노드는 기본으로 접두어 없는 `/perception/observations`에
   냅니다.** 로봇별 `output_topic`을 주지 않으면 2대의 종류 2는 비어 있습니다.
@@ -139,7 +160,7 @@ C_TELEMETRY_VERSION=2 python3 -m robot_mission.telemetry_console --ros-args \
   Tailscale·LAN 주소에 직접 열지 않습니다.
 - 원격 정지는 **보조 수단**입니다. 망·터널·중계에 기대며, 연결이 끊겨도 중계는 해제를 보내지 않습니다. A는 받은 마지막
   값을 기억하고 A를 재시작하면 False로 돌아갑니다. 현장 정지 수단과 `safety_monitor`가 우선입니다.
-- 적용 순서: D가 CTM2 수신을 먼저 병합합니다. 그 전까지 C는 기본값(CTM1)으로 둡니다.
+- C와 D의 기본값은 CTM1입니다. CTM2를 사용할 때 양쪽 설정을 함께 변경합니다.
 
 ## 빌드·실행 (예시)
 
@@ -168,8 +189,13 @@ C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_console --ros-args \
 
 > C 임의, 다른 파트 미합의. **실물 Pi에서는 아직 확인하지 않았습니다.** 통과해도 구동 허가가 아닙니다.
 
-PC 한 대에서 로봇(Pi 5)과 고정 CCTV(Pi 4)를 봅니다. 이 launch는 PC에 **C 중계와 D 화면 두 개만** 띄웁니다. 가짜 입력, 모터·주행,
-C 임무 노드, B 인식은 띄우지 않습니다. D는 어댑터(`telemetry_console`)가 아니라 D 자체의 `input_link: telemetry`를 씁니다.
+[DEC-012](../../docs/decisions/decision_log.md#L104)의 실물 구성은 AMR 한 대와 별도 CCTV입니다. `robot-pi`(Pi 5)는 센서·모터·비상 정지를, `sub-pi`(Pi 4)는 이동 연산을 맡습니다. 두 보드는 UTP로 연결되며 **같은 로봇 r1**에 속합니다. `cctv-pi`(Pi 4)는 고정 CCTV 영상을 발행합니다. CTM2의 가상 로봇 r2와 sub-pi는 서로 다른 개념입니다.
+
+세 Pi 각각의 Tailscale 연결은 사용자가 시험했습니다. [장비별 검증 현황](DEVICE_IDENTITY.md#연결-및-검증-현황)에 기록한 대로 Tailscale을 통한 ROS 2 장비 보고와 실물 CTM2 수신은 미검증입니다.
+
+`pi_monitor.launch.py`는 PC에서 기본적으로 C 중계와 D 화면을 띄웁니다. `devices:=true`를 지정하면 중계가 준비된 후 C 장비 조회기도 실행합니다. Pi 응답기, 모터·주행, 임무 노드, B 인식은 별도로 실행합니다. 장비 상태만 확인할 때는 `ros2 run robot_mission device_monitor`를 사용합니다.
+
+이 launch의 C 중계는 **CTM1·r1**으로 고정되므로 셸의 `C_TELEMETRY_VERSION`과 `C_TELEMETRY_ROBOTS`를 무시합니다. D 설정은 기본 `telemetry_version: 1`을 유지하세요. CTM2를 쓰려면 C 중계를 별도로 실행하고 [D 정식 수신기](../robot_console/README.md#L215)에 `input_link:=telemetry telemetry_version:=2`를 지정합니다. 위 SSH 예시의 C 어댑터는 r1 비교용입니다.
 
 | 입력 | 경로 |
 |---|---|
@@ -187,10 +213,9 @@ source install/setup.bash
 
 **2. 시작 전 확인**
 
-- Pi 5, Pi 4, PC의 모든 터미널에서 `ROS_DOMAIN_ID`가 같아야 합니다. 값은 A와 정합니다.
-- 시험할 때 쓰던 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`가 남아 있으면 Pi가 보이지 않습니다. 실물에서는 세 장비 모두 `SUBNET`(기본)이어야 합니다.
-- 세 장비가 같은 LAN에 있어야 합니다. WSL2 기본 NAT에서는 Pi에서 WSL로 들어오지 못해 토픽이 안 보일 수 있습니다(12-22에 Pi → WSL ping 실패).
-  네이티브 Ubuntu나 WSL `networkingMode=mirrored`가 후보이며, 어느 쪽도 이 구성으로는 확인하지 않았습니다.
+- 직접 ROS 2 데이터를 주고받는 C PC와 각 Pi의 `ROS_DOMAIN_ID` 및 탐색 설정을 확인합니다. AMR 두 보드에서 사용한 도메인 40은 [B의 UTP 시험 기록](../../docs/parts/B_영상인식_대상관리/작업계획_및_진행기록.md#L568)입니다.
+- 같은 LAN에서 직접 탐색하는 예시는 `SUBNET`을 전제로 합니다. `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST`로 제한한 조회기는 다른 장비를 직접 탐색하지 못합니다. Tailscale 접속 여부와 별개로 각 Pi의 ROS 2 응답이 C에 도착하는지 확인합니다.
+- 장비 상태 조회는 전용 ROS 토픽을 사용합니다. CTM 포트 18766의 SSH 터널만으로는 이 토픽을 전달할 수 없습니다. 조회를 위해 임무 제어 포트나 승인 범위를 변경하지 않습니다.
 - Pi의 카메라·로봇 노드는 각 담당(A·B) 문서대로 먼저 띄웁니다.
 - **Pi 5의 `raspbot_bringup real.launch.py`는 카메라를 기본으로 켭니다**(12-23 A 변경 #121, Pi에 `usb_cam` 필요). `mock:=true`이거나
   `camera:=false`이면 꺼지고 `/camera/image_raw/compressed`가 나오지 않습니다.
@@ -226,9 +251,10 @@ ros2 launch robot_mission pi_monitor.launch.py        # http://127.0.0.1:8080/
 | `telemetry_port` | 18766 | C 중계 |
 | `mission_port` | 8765 | 따로 띄운 C 임무 노드의 TCP 포트 |
 | `cctv` | true | CCTV 영상·인식 결과 구독 |
+| `devices` | false | 중계 준비 후 PC에서 C 장비 조회기 실행. Pi 응답기는 별도 |
 
 주소는 모두 `127.0.0.1`이고 세 포트는 서로 달라야 합니다. D는 이 launch가 띄운 중계가 준비된 뒤에만 뜹니다. 포트가 이미 쓰이거나
-둘 중 하나가 먼저 끝나면 나머지도 끄고 종료 코드 1로 끝납니다.
+중계 또는 D 화면이 먼저 끝나면 나머지도 끄고 종료 코드 1로 끝납니다.
 
 끌 때는 launch 터미널에서 **Ctrl+C**를 씁니다. launch만 `kill`(SIGTERM)하면 중계와 화면이 남을 수 있습니다(12-23 PC 시험에서 확인).
 남았으면 다음 실행이 포트 충돌로 실패하니 `ss -ltnp`로 찾아 끕니다.

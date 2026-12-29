@@ -195,6 +195,10 @@ class MissionNode(Node):
         if (not isinstance(tcp['port'], int) or isinstance(tcp['port'], bool)
                 or not 0 <= tcp['port'] <= 65535):
             type_problems.append(f'd_tcp_port must be 0..65535, got {tcp["port"]!r}')
+        elif env == 'real' and tcp['enable'] is True and tcp['port'] == 0:
+            # Port 0 binds a random port, which D cannot know (mock tests rely on it).
+            type_problems.append('d_tcp_port must be 1..65535 when env=real and '
+                                 'd_tcp_enable is true, got 0')
         defaults = asdict(SimConfig())
         given = given_parameters(self)
         config = SimConfig(**{name: declare('sim_' + name, default)

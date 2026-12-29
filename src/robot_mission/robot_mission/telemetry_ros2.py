@@ -17,6 +17,8 @@ C 임의, 다른 파트 미합의 (D-C4·D-C5 회신 초안 기준). 실물에�
 
 비상 정지는 받은 값을 그대로, 받을 때마다 낸다. 시작·종료·연결 끊김에 스스로 내지 않고, 반복하거나
 풀지도 않는다. hub 의 손님 읽기 스레드에서 바로 낸다(타이머로 미루지 않음).
+발행 결과는 on_estop 이 돌려주고 hub 가 센다: 하나라도 내지 못하면 failed, 닫힌 뒤면 undelivered
+(다시 내지 않는다. 결과 이름은 C 임의, 다른 파트 미합의).
 """
 import threading
 
@@ -140,24 +142,36 @@ class Binding:
         return submit
 
     def on_estop(self, on, target):
-        """관제의 정지 요청. target '' 는 설정된 모든 로봇, 모르는 대상은 내지 않는다."""
+        """
+        관제의 정지 요청. target '' 는 설정된 모든 로봇, 모르는 대상은 내지 않는다.
+
+        예외를 내지 않고 결과를 돌려준다 (hub 가 집계):
+        모두 냈으면 ESTOP_DELIVERED, 닫힌 뒤면 ESTOP_UNDELIVERED, 모르는 대상이면 ESTOP_REJECTED,
+        하나라도 내지 못했으면 ESTOP_FAILED. 전체 요청은 한 로봇이 실패해도 나머지에 계속 낸다.
+        """
         with self._lock:
             if self._closed:
-                return
+                return server.ESTOP_UNDELIVERED
             log = self.node.get_logger()
             if target and target not in self.estop_pubs:
                 log.error(f'telemetry estop ignored: unknown target {target!r} (on={on})')
-                return
+                return server.ESTOP_REJECTED
             msg = Bool()
             msg.data = bool(on)
-            for rid in ([target] if target else list(self.estop_pubs)):
+            targets = [target] if target else list(self.estop_pubs)
+            failed = False
+            for rid in targets:
                 try:
                     self.estop_pubs[rid].publish(msg)
-                    if self._last_estop.get(rid) != msg.data:   # 해제도 빠짐없이 남긴다
-                        self._last_estop[rid] = msg.data
-                        log.warning(f'telemetry estop {rid} -> {msg.data}')
                 except Exception as exc:  # noqa: B902 - 한 로봇이 실패해도 나머지에는 낸다
+                    failed = True
+                    self._last_estop.pop(rid, None)     # 나간 값을 모른다: 다음에 내면 다시 적는다
                     log.error(f'telemetry estop publish failed for {rid}: {exc!r}')
+                    continue
+                if self._last_estop.get(rid) != msg.data:   # 해제도 빠짐없이 남긴다
+                    self._last_estop[rid] = msg.data
+                    log.warning(f'telemetry estop {rid} -> {msg.data}')
+            return server.ESTOP_FAILED if failed else server.ESTOP_DELIVERED
 
     def close(self):
         """정지 콜백을 떼고 영상 작업자를 끝낸다. 여러 번 불러도 된다. node 를 없애기 전에 부른다."""
@@ -165,7 +179,8 @@ class Binding:
             if self._closed:
                 return
             self._closed = True
-            self.hub.on_estop = None
+            if self.hub.on_estop == self.on_estop:      # 다른 콜백으로 바뀌어 있으면 건드리지 않는다
+                self.hub.on_estop = None
         for worker in self.workers.values():
             worker.close()
 

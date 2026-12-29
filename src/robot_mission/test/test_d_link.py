@@ -1028,6 +1028,30 @@ def test_node_refuses_to_start_when_the_port_is_taken(tmp_path):
     assert 'start refused: d_tcp 127.0.0.1:' in out.stdout + out.stderr
 
 
+@pytest.mark.parametrize('env, enable, refused', [
+    ('real', 'true', True), ('real', 'false', False), ('mock', 'true', False)])
+def test_port_zero_is_refused_only_for_a_real_node_with_the_link_on(env, enable, refused):
+    rclpy = pytest.importorskip('rclpy')
+    pytest.importorskip('project_robot_interfaces.msg')
+    from robot_mission import mission_node
+    rclpy.try_shutdown()
+    rclpy.init(args=['--ros-args', '-p', f'env:={env}', '-p', f'd_tcp_enable:={enable}',
+                     '-p', 'd_tcp_port:=0'])
+    node, reason = None, ''
+    try:
+        node = mission_node.MissionNode()
+    except mission_node.StartRefused as error:
+        reason = str(error)   # real is refused anyway here: its yaml values are not given
+    finally:
+        if node is not None:
+            node.close_d_link()
+            node.bridge.close()
+            node.destroy_node()
+        rclpy.try_shutdown()
+    assert ('d_tcp_port' in reason) is refused, reason
+    assert env != 'mock' or node is not None, reason
+
+
 def test_server_loop_survives_an_error_and_never_calls_a_logger(echo, monkeypatch):
     real = echo.server._flush
     calls = [0]

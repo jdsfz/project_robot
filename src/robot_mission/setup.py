@@ -14,6 +14,7 @@ setup(
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
         ('share/' + package_name + '/config', glob('config/*.yaml')),
+        ('share/' + package_name + '/config', ['config/devices.json']),
     ],
     install_requires=['setuptools'],
     zip_safe=True,
@@ -28,6 +29,8 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'device_agent = robot_mission.device_monitor:agent_main',
+            'device_monitor = robot_mission.device_monitor:monitor_main',
             'observation_reader = robot_mission.observation_reader:main',
             'mission_node = robot_mission.mission_node:main',
             'mock_a = robot_mission.mock_a:main',
