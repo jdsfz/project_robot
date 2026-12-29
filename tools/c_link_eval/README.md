@@ -93,8 +93,58 @@ python3 tools/c_link_eval/onboard_demo.py --loop --port 18770   # http://127.0.0
 
 - 순서: 기지 대기 → 대상 후보 → 임무 이동 중 → CCTV 단절·복구 → 인터넷 단절·복구 → 로컬의 모순된 답 버리기 → API 만 오류. 단계마다 판단이 기록 화면 서버까지 도착했는지 봅니다.
 - 모델과 인터넷 상태는 가짜입니다. **판단 품질·응답 시간·실제 통신·로봇 동작은 확인하지 못합니다.** `action` 은 항상 `record_only` 이고 복귀 정책은 부르지 않습니다.
-- 실제 로컬 모델 시작은 `start_local_model.sh`, 기록 화면 설정은 [DECISION_FEED.md](../../src/robot_mission/DECISION_FEED.md) 를 봅니다.
+- 이 데모는 두 모의 서버에 병렬로 요청합니다. 운영 모드에서는 [예외 발생 시에만 EXAONE을 실행](../../docs/parts/C_임무_운영_통합/p0_gazebo/local/demand/README.md)합니다. 기록 화면 설정은 [DECISION_FEED.md](../../src/robot_mission/DECISION_FEED.md)를 봅니다.
 
 ### 실물 노드(`env=real`)와 다른 점
 
 이 데모는 `mission_node` 를 띄우지 않으므로 통과해도 `env=real` 이 준비됐다는 뜻이 아닙니다. `mission.real.yaml` 은 대기점·인계점, 지도 버전, 배터리 하한, 시간 한도 같은 실물 값이 비어 있어 노드가 시작을 거부합니다. 현장에서 확인한 값만 채우고(Gazebo 값을 확인 없이 옮기지 않음) `python3 tools/c_link_eval/real_preflight.py` 로 먼저 점검합니다. 값을 채운 `env=real` 노드는 **PC 에서도 실제 인터넷 점검(1.1.1.1·8.8.8.8 의 443 연결)을 하고, `ANTHROPIC_API_KEY` 가 있으면 실제 API 를 불러 요금이 나올 수 있습니다.** PC 모의 시험은 노드를 만들기 전에 `mission_node.onboard_parts` 를 가짜 판단기·기록기로 바꿉니다(예: `src/robot_mission/test/test_onboard_control.py` 의 `test_real_node_decides_onboard_and_runs_changes_only_locally`). 이때도 비어 있는 `ROS_DOMAIN_ID` 와 `ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST` 를 씁니다. 실물 설정은 D 화면용 TCP(`d_tcp_enable`)가 기본으로 꺼져 있습니다. 여러 기기로 나눈 ROS 구성(탐색 범위가 `LOCALHOST` 가 아니거나 `ROS_STATIC_PEERS`·DDS 설정 환경 변수가 있음)에서는 승인·재개·자동 모드 켜기·수령·미수령 복귀·복구·현장 종료 확인 서비스가 `refused: remote_blocked` 로 거부되고 취소와 자동 모드 끄기만 됩니다. D TCP 를 `127.0.0.1` 같은 로컬 주소 밖으로 열어도 마찬가지입니다. **모두 C 임의, 다른 파트 미합의이고 실물에서는 확인하지 않았습니다.**
+
+## VS Code에서 C파트 로그 확인하기
+
+저장소 루트에서 P0 실행 환경을 준비한 뒤 출력 위치를 생략하면 `log/C/<종류>/YYYY-MM-DD/HHMMSS-실행ID/`가 생성된다. 콘솔의 `C logs`에서 절대 경로를 확인한다. `log/`는 Git에서 제외된다. VS Code 검색에서 결과가 안 보이면 탐색기에서 해당 파일을 직접 연다.
+
+| 실행 | 기본 위치 및 동작 |
+|---|---|
+| `bash tools/c_link_eval/p0_repeat.sh normal-1 internet-moving` | gazebo 아래 live, ros, suite. 실제 Haiku 사용 |
+| `bash tools/c_link_eval/p0_local.sh normal-1` | gazebo 아래 llama.log, ros 및 test/suite. 로컬 모델 비교 시험 |
+| `bash tools/c_link_eval/p0_suite.sh normal-1` | 기존 격리 스택에서만 사용. gazebo 실행 폴더 바로 아래에 시나리오 생성 |
+| `python3 tools/c_link_eval/p0_benchmark.py` | llm 아래 모델별 JSON과 서버 로그 |
+| `PYTHONPATH=src/robot_mission python3 -m robot_mission.decision_feed` | real 아래 events.jsonl. 서버에 수신된 새 판단만 저장 |
+
+P0는 기존처럼 첫 인자에 새 출력 폴더를 명시할 수도 있다. 시나리오와 같은 이름을 경로로 쓸 때는 `./normal-1`처럼 입력한다. 시나리오를 생략하면 스크립트별 기존 기본 묶음이 실행된다. 모델 비교 시험은 서버가 미리 실행되는 별도 구성이다.
+
+### 시험 파일
+
+- 시나리오마다 실행 중 `mission.log`, `events.jsonl`, `mission.db`, `performance.csv`와 주요 시점의 PNG가 생성된다. CSV는 시험 PC 전체의 CPU 사용률과 사용 RAM(MiB)을 1초마다 기록한다. 온도 센서가 없으면 빈칸이다. 과거 실행의 성능 수치는 복원하지 않는다.
+- 종료 후 `llm.log`는 모델 의견 변화, `network.log`는 인터넷·카메라·차체 링크 변화, `errors.log`는 임무 로그의 경고와 오류를 담는다. 시험기와 성능 수집기의 별도 오류 출력은 `trial.stderr`, `metrics.stderr`에서 확인한다. `python3 tools/c_link_eval/p0_log_views.py <시나리오_폴더>`로 원본을 유지하며 다시 생성할 수 있다.
+- 묶음 결과는 `report.json`에서 확인한다. 강제 종료 시 일부 결과가 없을 수 있다. 실물 판단 서버 로그는 수신한 사건만 담으며 기기에서 보내지 않은 기록은 포함하지 않는다.
+- 원본 로그와 화면에는 위치, 임무 ID, 카메라 장면이 포함될 수 있다. 공유 전 내용을 확인한다. API 키나 토큰을 명령행과 로그에 넣지 않는다.
+
+### 보존 및 정리
+
+저장소 루트에서 `python3 src/robot_mission/robot_mission/project_logs.py expired`로 종료 표시 후 30일이 지난 폴더 목록을 확인한다. 같은 명령에 `--delete`를 붙인 경우에만 해당 실행 폴더 전체를 삭제한다. 수동 지정 경로, 진행 중이거나 종료 표시가 없는 실행, 다른 파트의 로그는 대상에서 제외한다. 보존해야 하는 기록은 관리 폴더 밖에 복사한다.
+
+## P0 장애 시험 재현
+
+Gazebo 교실 월드와 ROS 2 Jazzy, A·B·C 패키지, 인식 모델, Haiku 인증 및 [EXAONE 파일](../../docs/parts/C_임무_운영_통합/p0_gazebo/local/demand/README.md)을 먼저 준비한다. 아래 명령은 외부 Haiku 호출을 포함한다. 저장소 루트에서 실행한다. 제어 토픽은 실제 장비가 없는 전용 ROS 도메인과 Gazebo 파티션에서만 사용한다. 다른 데모 또는 임무 노드와 같은 그래프에 연결하지 않는다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source /tmp/c-p0/install/setup.bash
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=193
+export GZ_IP=127.0.0.1 GZ_PARTITION=c_p0_single_exercise
+unset ROS_STATIC_PEERS ROS_LOCALHOST_ONLY FASTRTPS_DEFAULT_PROFILES_FILE CYCLONEDDS_URI P0_LOCAL_LLM
+export PYTHONPATH="$PWD/src/robot_mission:$PWD/tools/c_link_eval:$PYTHONPATH"
+export ONBOARD_MODEL_FILE="$PWD/build/onboard-llm/EXAONE-4.0-1.2B-Q4_K_M.gguf"
+export LLAMA_SERVER="$PWD/build/onboard-llm/llama-b13800/llama-server"
+
+P0_ROUNDS=5 bash tools/c_link_eval/p0_repeat.sh internet-moving camera_up-moving internet-receipt camera_up-receipt
+python3 tools/c_link_eval/p0_resilience.py clock-pause clock-speed both-moving both-receipt audit-moving demand-receipt
+bash tools/c_link_eval/p0_fault_suite.sh
+```
+
+- 위 설치 위치는 시험 PC 기준이다. 시험 묶음은 한 번에 하나씩 실행해 렌더링 경합을 줄인다. `P0_ROUNDS`는 스택을 유지하고 회차별로 임무 노드와 DB를 새로 시작한다. 기본값 1은 기존 suite 경로를 유지한다.
+- `python3 tools/c_link_eval/p0_matrix.py <5회_실행폴더>`로 매 회차의 DB와 이벤트를 다시 대조한다. 별도로 재시험했으면 `--retry <재시험_실행폴더>/round-1`처럼 회차 폴더별로 추가한다. 과거 실패가 하나라도 있으면 명령은 1을 반환한다. 집계의 successes는 조합별 성공 수다.
+- `p0_resilience.py` 안의 각 사례는 독립된 임무 노드와 DB를 사용한다. 첫 실패에서 해당 월드를 정리한다. `p0_fault_suite.sh`는 새 월드에서 다음 묶음을 시작한다. 특정 사례만 실행하려면 예를 들어 `python3 tools/c_link_eval/p0_resilience.py estop-return`을 사용한다. `idle-away`는 대기점 밖에서 멈춘 직전 사례가 필요하다. `rearm-only`는 시험자가 명시적으로 재무장하는 별도 사례다.
+- `audit-moving`은 같은 PC의 별도 판단 기록 서버만 내린다. `demand-receipt`는 수령 지점에서 새 목표 준비 신호를 막아 실제 EXAONE 응답을 확인한다. `nav-moving`은 시험기가 시작한 Nav2 실행 그룹을 종료한다. `restart-moving`은 같은 임무 DB로 임무 노드를 재시작한다. `clock-reset`은 월드 초기화로 시작 위치가 달라지므로 해당 월드에서 마지막으로 실행한다.
+- 실제 비상정지 회로나 물리 케이블, 전원 장애를 검증하지 않는다. `p0_estop_checks.py`와 `p0_recovery_checks.py`는 ROS와 별개로 C 제어 로직을 검증한다.

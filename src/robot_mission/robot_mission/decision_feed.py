@@ -272,10 +272,10 @@ class DecisionFeed:
 
 
 class FeedStore:
-    """서버의 메모리 상태. 소켓 없이 시험할 수 있다."""
+    """서버의 최근 상태와 선택적 프로젝트 기록."""
 
-    def __init__(self, clock=time.monotonic, wall=time.time):
-        """빈 상태로 시작한다. 저장하지 않는다."""
+    def __init__(self, clock=time.monotonic, wall=time.time, *, journal=None):
+        self.journal = journal
         self._clock, self._wall = clock, wall
         self._lock = threading.Lock()
         self._history = deque(maxlen=HISTORY_MAX)
@@ -309,6 +309,14 @@ class FeedStore:
             self._last_seq.popitem(last=False)
         self._latest = {**record, 'received': self._wall()}
         self._history.append(self._latest)
+        if self.journal is not None:
+            # Write only accepted, deduplicated payload fields. No headers or credentials.
+            safe = {key: SECRET.sub('[가림]', value) if isinstance(value, str) else value
+                    for key, value in self._latest.items()}
+            try:
+                self.journal(safe)
+            except OSError:
+                log.warning('판단 파일 기록 실패. 화면은 계속 갱신합니다.')
         return True
 
     def event(self, data):
@@ -577,6 +585,7 @@ def main(argv=None):
     parser.add_argument('--allow-host', action='append', default=[],
                         help='브라우저가 쓰는 다른 이름 (예: MagicDNS 이름)')
     parser.add_argument('--d-url', default='', help='함께 볼 D 관제 주소 (기본: 표시 안 함)')
+    parser.add_argument('--no-project-log', action='store_true', help='메모리에만 보관')
     args = parser.parse_args(argv)
     try:
         server = make_server(args.host, args.port, token=os.environ.get('C_DECISION_TOKEN', ''),
@@ -584,6 +593,15 @@ def main(argv=None):
                              d_url=args.d_url, allow_hosts=args.allow_host)
     except (ValueError, OSError) as error:
         parser.exit(2, f'시작할 수 없음: {error}\n')
+    run = None
+    if not args.no_project_log:
+        from robot_mission import project_logs
+        try:
+            run = project_logs.new_run('real')
+            server.store.journal = lambda row: project_logs.append_decision(run, row)
+            print(f'C logs: {run}', flush=True)
+        except (ValueError, OSError):
+            log.warning('프로젝트 기록을 열 수 없어 메모리만 사용합니다. 저장소에서 실행하세요.')
     shown = f'[{args.host}]' if ':' in args.host else args.host
     print(f'판단 기록 화면: http://{shown}:{server.server_address[1]}/  (Ctrl+C 로 종료)',
           flush=True)
@@ -593,6 +611,11 @@ def main(argv=None):
         pass
     finally:
         server.server_close()
+        if run is not None:
+            try:
+                project_logs.finish(run)
+            except OSError:
+                log.warning('판단 기록 종료 표시 실패')
 
 
 if __name__ == '__main__':

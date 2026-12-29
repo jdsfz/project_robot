@@ -40,7 +40,7 @@ def make():
     def build(api=None, local=None, probe=lambda: True, key=KEY, **environ):
         def answer(facts, call):
             return 'hold', '시험'
-        made.append(oi.OnboardInference(
+        made.append(oi.OnboardInference(benchmark=True,
             environ={'ANTHROPIC_API_KEY': key, **environ}, probe=probe,
             api=api or answer, local=local or answer))
         return made[-1]
@@ -503,7 +503,7 @@ def test_the_whole_path_with_both_servers(server, capfd):
         body = server.seen[-1][2]
         says(200, local_reply() if 'response_format' in body else api_reply())(handler)
     server.answer = answer
-    judge = oi.OnboardInference(
+    judge = oi.OnboardInference(benchmark=True,
         environ={'ANTHROPIC_API_KEY': KEY, 'ONBOARD_LOCAL_PORT': str(server.port)},
         probe=lambda: True,
         api=lambda facts, call: oi.ask_api(

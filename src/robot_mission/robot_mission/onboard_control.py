@@ -2,7 +2,7 @@
 실물(real) 임무의 온보드 판단: CCTV 신선도, 통신 상실, 모델 의견 적용, 원격 요청 차단. ROS 의존 없음.
 
 C 임의, 다른 파트 미합의 (시간·반경·사유 이름·차단 범위 모두). 실물에서 확인하지 않았다.
-mission_node 가 env=real 에서만 만든다. 모의·Gazebo 는 이 모듈을 쓰지 않는다.
+실물 구성과 Gazebo P0에서 같은 규칙을 적용한다.
 
     control = OnboardControl(OnboardInference(), DecisionFeed(), base_xy=(x, y),
                              start_mono=mono)
@@ -20,10 +20,9 @@ mission_node 가 env=real 에서만 만든다. 모의·Gazebo 는 이 모듈을 
 - 시작 직후 START_GRACE_NS 동안 아직 한 번도 확인되지 않은 것은 상실이 아니라 '확인 중'으로 보고
   출동만 모두 막는다, 운영자 승인도 (OnboardInference 는 첫 점검 전에도 internet_ok=False 를 준다).
   그 시간이 지나도 확인되지 않으면 상실이다.
-- 둘 다 정상이면 모델 의견을 본다: API 가 답했으면 API 만 쓴다. 로컬은 기록만 되고, 같은 상황에서
-  API 가 API_WAIT_NS 동안 답하지 않은 뒤에야 대신 쓴다 (API 를 기다리는 동안 로컬 proceed 로 먼저
-  나가지 않는다). 의견이 'proceed' 일 때만 자동 출동을 막지 않는다. 그래도 기존 출동 조건은 그대로
-  적용된다. 모델 의견은 로봇을 움직이지 못하고, 열린 임무와 운영자 승인에는 영향이 없다.
+- 정상 시 API가 proceed를 내고 기존 출동 조건까지 충족해야 자동 출동할 수 있다.
+  API만 실패하면 운영 모드에서는 자동 출동을 보류한다. 병렬 비교 시험에서만 API_WAIT_NS 후
+  로컬 의견을 대신 쓸 수 있다. 운영 모드의 로컬 모델은 단절 중 점검 의견만 제시한다.
 
 남은 한계: 임무가 없는데 로봇이 대기점에 있다고 확인되지 않으면 (밖에 있거나 위치를 모름) 돌아갈
 방법이 없다 (임무 없는 복귀 경로 없음). at_base 는 위치를 모를 때도 False 다.
@@ -133,14 +132,18 @@ class OnboardControl:
             return '', '', STALE    # update 가 멎었다: 상실로 본다
         return self._block
 
-    def update(self, mono, *, mission_id='', phase='', robot_xy=None, candidate_id=''):
+    def update(self, mono, *, mission_id='', phase='', robot_xy=None, candidate_id='',
+               advice_allowed=False):
         """판단을 새로 하고 feed 에 넘긴다. 기다리지 않고 예외도 내지 않는다. 넘긴 판단을 돌려준다."""
         cctv = self.cctv.state(mono)
         context = {'mission_id': mission_id or '', 'phase': phase or '',
                    'at_base': at_base(robot_xy, self.base_xy), 'cctv_ok': cctv == 'ok',
                    'candidate_id': candidate_id or ''}
         try:
-            result = {**UNKNOWN, **self.judge.update(dict(context))}
+            request = dict(context)
+            if advice_allowed and self.lost == INTERNET_LOST and robot_xy is not None:
+                request['advice_allowed'] = True
+            result = {**UNKNOWN, **self.judge.update(request)}
         except Exception:   # noqa: B902 - 판단 모듈이 임무 노드를 멈추면 안 된다
             result = dict(UNKNOWN)
         net = result['internet_ok'] is True

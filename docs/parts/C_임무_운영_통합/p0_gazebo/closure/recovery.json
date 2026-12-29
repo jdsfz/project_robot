@@ -1,0 +1,293 @@
+{
+  "passed": true,
+  "network": "none",
+  "ros": "none",
+  "note": "C 임의 기준, 다른 파트 미합의. Gazebo·실물 시험을 대신하지 않음",
+  "checks": [
+    {
+      "name": "restart.open_mission_restored",
+      "passed": true,
+      "evidence": {
+        "before": {
+          "mid": "demo-9100382dfc024cf1a989835b0aa3150d",
+          "phase": "moving",
+          "goal": "demo-9100382dfc024cf1a989835b0aa3150d/handover",
+          "recovering": false,
+          "reason": "",
+          "result": ""
+        },
+        "after": {
+          "mid": "demo-9100382dfc024cf1a989835b0aa3150d",
+          "phase": "moving",
+          "goal": "demo-9100382dfc024cf1a989835b0aa3150d/handover",
+          "recovering": true,
+          "reason": "restart",
+          "result": ""
+        },
+        "tables": {
+          "approvals": 1,
+          "d_replies": 0,
+          "dispatch_log": 0,
+          "events": 4,
+          "hold_inputs": 0,
+          "runs": 2,
+          "sqlite_sequence": 0
+        }
+      }
+    },
+    {
+      "name": "restart.locked_for_operator",
+      "passed": true,
+      "evidence": {
+        "after": {
+          "mid": "demo-9100382dfc024cf1a989835b0aa3150d",
+          "phase": "moving",
+          "goal": "demo-9100382dfc024cf1a989835b0aa3150d/handover",
+          "recovering": true,
+          "reason": "restart",
+          "result": ""
+        }
+      }
+    },
+    {
+      "name": "restart.unconfirmed_goal_not_republished",
+      "passed": true,
+      "evidence": {
+        "moves_before": [
+          "demo-9100382dfc024cf1a989835b0aa3150d/handover"
+        ],
+        "moves_after": [
+          "demo-9100382dfc024cf1a989835b0aa3150d/handover"
+        ],
+        "sent_after_restart": [
+          "cancel",
+          "cancel"
+        ],
+        "state": {
+          "mid": "demo-9100382dfc024cf1a989835b0aa3150d",
+          "phase": "cancelling",
+          "goal": "demo-9100382dfc024cf1a989835b0aa3150d/handover",
+          "recovering": true,
+          "reason": "restart",
+          "result": ""
+        }
+      }
+    },
+    {
+      "name": "restart.dispatch_requests_refused",
+      "passed": true,
+      "evidence": {
+        "replies": {
+          "approve": [
+            false,
+            "active_mission"
+          ],
+          "resume": [
+            false,
+            "refused: not_waiting"
+          ]
+        }
+      }
+    },
+    {
+      "name": "restart.second_restart_same_mission",
+      "passed": true,
+      "evidence": {
+        "after": {
+          "mid": "demo-9100382dfc024cf1a989835b0aa3150d",
+          "phase": "cancelling",
+          "goal": "demo-9100382dfc024cf1a989835b0aa3150d/handover",
+          "recovering": true,
+          "reason": "restart",
+          "result": ""
+        }
+      }
+    },
+    {
+      "name": "restart.cancel_request_survives",
+      "passed": true,
+      "evidence": {
+        "cancel_reply": [
+          true,
+          "requested"
+        ],
+        "before": {
+          "mid": "demo-fb53e800de0a4e61825f49912399284b",
+          "phase": "cancelling",
+          "goal": "demo-fb53e800de0a4e61825f49912399284b/handover",
+          "recovering": false,
+          "reason": "",
+          "result": ""
+        },
+        "after": {
+          "mid": "demo-fb53e800de0a4e61825f49912399284b",
+          "phase": "cancelling",
+          "goal": "demo-fb53e800de0a4e61825f49912399284b/handover",
+          "recovering": true,
+          "reason": "restart",
+          "result": ""
+        },
+        "later": {
+          "mid": "demo-fb53e800de0a4e61825f49912399284b",
+          "phase": "cancelling",
+          "goal": "demo-fb53e800de0a4e61825f49912399284b/handover",
+          "recovering": true,
+          "reason": "restart",
+          "result": ""
+        },
+        "sent": [
+          "move",
+          "cancel",
+          "cancel"
+        ]
+      }
+    },
+    {
+      "name": "restart.closed_cancel_stays_closed",
+      "passed": true,
+      "evidence": {
+        "before": {
+          "mid": "demo-bd78db9a7066416d9bb8b6b35ec3b079",
+          "phase": "cancelled",
+          "goal": "demo-bd78db9a7066416d9bb8b6b35ec3b079/handover",
+          "recovering": false,
+          "reason": "",
+          "result": "canceled"
+        },
+        "after": {
+          "mid": "demo-bd78db9a7066416d9bb8b6b35ec3b079",
+          "phase": "cancelled",
+          "goal": "demo-bd78db9a7066416d9bb8b6b35ec3b079/handover",
+          "recovering": false,
+          "reason": "",
+          "result": "canceled"
+        },
+        "moves": [
+          "demo-bd78db9a7066416d9bb8b6b35ec3b079/handover"
+        ],
+        "tables": {
+          "approvals": 1,
+          "d_replies": 0,
+          "dispatch_log": 1,
+          "events": 6,
+          "hold_inputs": 0,
+          "runs": 2,
+          "sqlite_sequence": 0
+        }
+      }
+    },
+    {
+      "name": "server_outage.mission_continues",
+      "passed": true,
+      "evidence": {
+        "state": {
+          "mid": "demo-7ecc6eb9b6d04721a23dcbe9ca519309",
+          "phase": "moving",
+          "goal": "demo-7ecc6eb9b6d04721a23dcbe9ca519309/handover",
+          "recovering": false,
+          "reason": "",
+          "result": ""
+        },
+        "block": [
+          "",
+          "",
+          ""
+        ],
+        "sent": [
+          "move"
+        ],
+        "lost": ""
+      }
+    },
+    {
+      "name": "server_outage.feed_fails_without_blocking",
+      "passed": true,
+      "evidence": {
+        "pending": 3,
+        "queue_max": 200,
+        "dropped": 0,
+        "post_attempts": 6,
+        "delivered_before_outage": 1
+      }
+    },
+    {
+      "name": "server_outage.backlog_delivered_in_order_after_recovery",
+      "passed": true,
+      "evidence": {
+        "pending": 0,
+        "delivered": 4,
+        "last_seq": [
+          4
+        ],
+        "feed_seq": 4,
+        "rejected": 0
+      }
+    },
+    {
+      "name": "server_outage.mission_unchanged_after_recovery",
+      "passed": true,
+      "evidence": {
+        "state": {
+          "mid": "demo-7ecc6eb9b6d04721a23dcbe9ca519309",
+          "phase": "moving",
+          "goal": "demo-7ecc6eb9b6d04721a23dcbe9ca519309/handover",
+          "recovering": false,
+          "reason": "",
+          "result": ""
+        }
+      }
+    },
+    {
+      "name": "contrast.cctv_loss_cancels_the_goal",
+      "passed": true,
+      "evidence": {
+        "block": [
+          "",
+          "",
+          "cctv_lost"
+        ],
+        "sent": [
+          "move",
+          "cancel"
+        ],
+        "state": {
+          "mid": "demo-0de69b42890740f0bd223ed522065a7f",
+          "phase": "operator_wait",
+          "goal": "demo-0de69b42890740f0bd223ed522065a7f/handover",
+          "recovering": false,
+          "reason": "cctv_lost",
+          "result": "canceled"
+        },
+        "cancel_after_sec": 2.02,
+        "server_events": 3,
+        "feed_pending": 0
+      }
+    },
+    {
+      "name": "contrast.internet_loss_cancels_the_goal",
+      "passed": true,
+      "evidence": {
+        "block": [
+          "",
+          "",
+          "internet_lost"
+        ],
+        "sent": [
+          "move",
+          "cancel"
+        ],
+        "state": {
+          "mid": "demo-5901fda88582421aa8bfdf50eddca819",
+          "phase": "operator_wait",
+          "goal": "demo-5901fda88582421aa8bfdf50eddca819/handover",
+          "recovering": false,
+          "reason": "internet_lost",
+          "result": "canceled"
+        },
+        "cancel_after_sec": 0.12,
+        "server_events": 2,
+        "feed_pending": 0
+      }
+    }
+  ]
+}

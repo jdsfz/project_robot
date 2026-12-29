@@ -1,0 +1,8 @@
+.....Online / offline moving / at base   starts = 0
+mission 0 pid 347137 reaped after 4.5 s incl debounce 인터넷 연결 확인 필요
+mission 1 pid 347353 reaped after 4.48 s incl debounce 인터넷과 CCTV 입력 확인 필요
+mission 2 pid 347398 reaped after 4.54 s incl debounce 인터넷 연결 확인 필요
+mission 3 pid 347476 reaped after 4.52 s incl debounce 인터넷과 CCTV 입력 확인 필요
+mission 4 pid 347592 reaped after 3.06 s incl debounce cancel on recovery
+.
+6 passed in 24.82s

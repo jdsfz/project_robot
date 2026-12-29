@@ -192,6 +192,18 @@ class MissionNode(Node):
         tcp = {'enable': declare('d_tcp_enable', False),
                'host': declare('d_tcp_host', '127.0.0.1'),
                'port': declare('d_tcp_port', 8765)}
+        p0 = declare('p0_enabled', False)
+        haiku = declare('p0_haiku', False)
+        locker = declare('p0_locker', False)
+        dispatch = declare('cctv_dispatch', False)
+        if (haiku or locker) and not p0:
+            type_problems.append('simulation options require p0_enabled')
+        if p0 and (env != 'gazebo' or not self.get_parameter('use_sim_time').value
+                   or not onboard_control.ros_local_only(os.environ)
+                   or (tcp['enable'] and not onboard_control.loopback(tcp['host']))):
+            type_problems.append('P0 requires local Gazebo with simulation time')
+        if dispatch and env != 'real':
+            type_problems.append('cctv_dispatch requires real profile')
         if (not isinstance(tcp['port'], int) or isinstance(tcp['port'], bool)
                 or not 0 <= tcp['port'] <= 65535):
             type_problems.append(f'd_tcp_port must be 0..65535, got {tcp["port"]!r}')
@@ -323,7 +335,14 @@ class MissionNode(Node):
         # Real: ROS services other than cancel and auto_off run only while this ROS
         # graph cannot be reached from another machine (onboard_control.ros_local_only).
         self.onboard, self._onboard_told, self.ros_local = None, None, True
-        if env == 'real':
+        self.p0 = self.dual = None
+        if p0 or dispatch:
+            from robot_mission.p0_observations import P0Observations
+            self.dual = P0Observations()
+            if p0:
+                from robot_mission.p0_runtime import Simulation
+                self.p0 = Simulation(haiku, local_llm=os.getenv('P0_LOCAL_LLM') == '1')
+        if env == 'real' or p0:
             self._start_onboard(points, tcp)
         # 진단 전용 (obs_interval): 판정·한도·명령에 쓰지 않는다.
         self.obs_diag = obs_interval.ObsIntervalDiag(
@@ -333,7 +352,8 @@ class MissionNode(Node):
         self._obs_diag_suppressed = 0
         self._obs_diag_failed = False
         self.create_subscription(
-            TargetObservationArray, '/perception/observations', self.on_frame,
+            TargetObservationArray, '/perception/observations',
+            self._robot_frame if self.dual else self.on_frame,
             OBSERVATION_QOS)
         # Operator console endpoints: C provisional, not agreed with D (C-D1).
         self.create_service(Trigger, '/mission_demo/approve', self.on_approve)
@@ -413,18 +433,31 @@ class MissionNode(Node):
 
     def _start_onboard(self, points, tcp):
         """
-        Real only: the onboard decision (onboard_control) and its CCTV subscription.
+        Onboard decision and CCTV input for real runs and the opt-in Gazebo profile.
 
         The robot decides by itself to refuse dispatches and to go back to base when the
-        internet or the CCTV image is lost; the server only gets a record. All of it is C
+        internet or the configured CCTV stream is lost; the server only gets a record. All of it is C
         provisional (C 임의, 다른 파트 미합의) and unverified on the real robot.
         """
-        judge, feed = onboard_parts()
+        if self.p0:
+            from robot_mission.p0_runtime import Diagnostics
+            judge, feed = self.p0, Diagnostics(self, self.p0)
+        else:
+            judge, feed = onboard_parts()
         base = points.get('base') or ()
         self.onboard = onboard_control.OnboardControl(
             judge, feed, base_xy=tuple(base[:2]) if len(base) >= 2 else None,
             start_mono=time.monotonic_ns())
         self.bridge.onboard = self.onboard.block
+        if self.dual:
+            self.ros_local = onboard_control.ros_local_only(os.environ)
+            self.bridge.p0_idle_return = True
+            self.bridge.p0_base_xy = tuple(base[:2]) if len(base) >= 2 else None
+            self.bridge.p0_target = self.dual.receipt_target
+            self.onboard.cctv = self
+            self.create_subscription(TargetObservationArray, '/perception/cctv/observations',
+                                     self._fixed_frame, OBSERVATION_QOS)
+            return
         self.create_subscription(CompressedImage, onboard_control.CCTV_TOPIC, self.on_cctv,
                                  qos_profile_sensor_data)
         self.ros_local = onboard_control.ros_local_only(os.environ)
@@ -443,8 +476,25 @@ class MissionNode(Node):
         self.onboard.on_image(stamp.sec * NS_PER_SEC + stamp.nanosec, msg.data,
                               time.monotonic_ns())
 
+    def state(self, mono):
+        health = self.dual.health(self.now(), mono)
+        return {'never': 'none', 'ok': 'ok'}.get(health, 'silent')
+
+    def _robot_frame(self, msg):
+        now = self.now()
+        mono = time.monotonic_ns()
+        self.dual.onboard(msg, now, mono)
+        if self.bridge.p0_bound and self.dual.latest_onboard(msg, now, mono):
+            self.bridge._recheck_ppe(msg, now, self.bridge.p0_bound)
+
+    def _fixed_frame(self, msg):
+        if self.p0 and not self.p0.camera_up:
+            return
+        if self.dual.cctv(msg, self.now(), time.monotonic_ns()):
+            self.on_frame(msg)
+
     def _onboard_tick(self):
-        """One onboard decision per tick, before the bridge acts on it; real only."""
+        """One onboard decision per tick, before the bridge acts on it."""
         if self.onboard is None:
             return
         now, mono = self.now(), time.monotonic_ns()
@@ -454,9 +504,14 @@ class MissionNode(Node):
         except sqlite3.Error:
             m, candidate = None, ''
         active = m is not None and m.phase not in CLOSED
+        if self.p0:
+            self.p0.check_link(self.bridge, now, mono)
         event = self.onboard.update(
             mono, mission_id=m.mid if active else '', phase=m.phase if active else '',
             robot_xy=self.link.readiness(mono)['robot_xy'],
+            advice_allowed=bool(active and m.phase == 'operator_wait' and not m.recovering
+                                and m.point != 'base' and m.reason != 'estop'
+                                and self.bridge.estop_state(mono)[0] == 'released'),
             candidate_id='' if active else candidate)
         told = (event['action'], event['reason'])
         if told != self._onboard_told:
@@ -633,12 +688,14 @@ class MissionNode(Node):
 
     def send_heartbeat(self):
         """Publish one liveness signal; none once the shutdown cleanup has started."""
-        if self.heartbeat is None or self.closing:
+        if self.heartbeat is None or self.closing or (self.p0 and not self.p0.heartbeat_up):
             return
         self.heartbeat_pub.publish(String(data=self.heartbeat.beat()))
 
     def _a_ready(self):
         """Nav2 action server up and /nav/stalled not true."""
+        if self.p0 and (not self.p0.nav_ready or not self.p0.link_ok(time.monotonic_ns())):
+            return False
         return self.link.ready(self.nav.server_is_ready())
 
     def on_stalled(self, msg):
@@ -1216,7 +1273,7 @@ def main(args=None):
                     'the cleanup was finished first')
             onboard = getattr(node, 'onboard', None)
             if onboard is not None:
-                onboard.close()   # only signals its threads; never waits or raises
+                onboard.close()
             try:
                 node.log_obs_diag('final')
             except Exception as error:  # noqa: B902 - never block shutdown

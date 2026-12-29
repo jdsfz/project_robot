@@ -20,6 +20,7 @@ import uuid
 from . import dispatch, dock_evidence, hold_inputs, mission_db, ppe_recheck
 from .fixed_mission import candidate, CLOSED, Command, Controller, Mission, RESULTS
 from .observation_intake import DEFAULT_MAX_FUTURE_NS, SOURCE_CAMERA_OK, time_to_ns
+from .onboard_control import at_base
 
 WARN_EVERY_NS = 10_000_000_000  # a repeated warning is logged at most this often
 # SIM_ONLY_*: C provisional values for the mock test, not agreed with A, B or D (see the
@@ -68,7 +69,7 @@ DOCK_RECORD_NS = 1_000_000_000
 # mission ID: each call gets a fresh request ID and this placeholder operator.
 # C provisional, not agreed with D (C-D1).
 CONSOLE_OPERATOR = 'console_no_identity'
-# Onboard return (real only, see onboard_return). C provisional (C 임의, 다른 파트 미합의):
+# Onboard return (real and P0, see onboard_return). C provisional (C 임의, 다른 파트 미합의):
 # the name recorded as the operator, and how often a refused return is tried again.
 ONBOARD_OPERATOR = 'onboard'
 ONBOARD_RETRY_NS = 5_000_000_000
@@ -184,6 +185,14 @@ _IDLE_UNSET = object()
 class MissionBridge:
     """Keeps a Controller, the newest B frame and the newest mock A heartbeat."""
 
+    # P0 opt-ins, set on the instance by the node; all off by default. C provisional
+    # (C 임의, 다른 파트 미합의).
+    p0_idle_return = False   # go back to base on a lost link with no open mission
+    p0_base_xy = None        # base (x, y) in the map frame; unset: no idle return
+    p0_target = None
+    p0_bound = None
+    p0_receipt_ok = None     # p0_receipt_ok(now, mono): only True lets receive go on
+
     def __init__(self, db_path, *, publish, log, command_ready, config=SimConfig(),
                  demo_approve_once=False, robot_inputs=None, on_close=None,
                  robot_moving=None, auto_allowed=None, dock=None, limit_abort_retry=False,
@@ -207,7 +216,7 @@ class MissionBridge:
         d_auto_blocked(mono), if given, returns True while D has been gone too long for
         auto mode (user decision 12-22: 10 s, timed by the node); auto mode is then
         switched off, cannot be switched on, and opens no mission.
-        onboard(mono), if given (real only), returns (hold, block, lost) reasons, '' for
+        onboard(mono), if given (real and P0), returns (hold, block, lost) reasons, '' for
         none: hold keeps auto mode from opening a mission, block refuses every dispatch,
         lost (internet or CCTV) also ends an approach and sends the robot back to base
         (onboard_return).
@@ -223,6 +232,8 @@ class MissionBridge:
         self.d_auto_blocked = d_auto_blocked or (lambda mono: False)
         self.onboard = onboard or (lambda mono: ('', '', ''))
         self._onboard_tried = None   # (mono, number) of the newest onboard return request
+        self._p0_returned = False    # an idle return was opened in this loss of the link
+        self._p0_estop_ns = 0        # ROS ns of the newest active e-stop report
         self.dock = dock or (lambda mono: (dock_evidence.NOTHING, {}))
         self._dock_last = dict(dock_evidence.NOTHING)   # newest recorded judgement
         self._dock_mono = None   # when it was recorded by this process
@@ -336,6 +347,8 @@ class MissionBridge:
         if not isinstance(active, bool):
             self.log('warn', f'emergency stop report ignored: {active!r}')
             return
+        if active:
+            self._p0_estop_ns = now
         old = self._estop
         fresh = old is not None and 0 <= mono - old[1] < self.config.heartbeat_freshness_ns
         same = fresh and old[0] == active
@@ -541,8 +554,8 @@ class MissionBridge:
                 # into an operator wait (or drops a first goal never issued).
                 self._send(self.controller.estop(True, now=now))
                 return
-            if self.frame is None:
-                return
+            if self.frame is None and 'idle_return' not in m.basis:
+                return   # An idle return needs no B frame: the CCTV may be what was lost.
             inputs = self.inputs(mono, now, ros_now=now)
             # Only the return goal to base (after a receipt or an unreceived return)
             # takes A's readiness here; the Controller still checks robot_unmet and the
@@ -733,7 +746,8 @@ class MissionBridge:
             return
         self.frame, self.frame_mono, self._frame_ns = frame, mono, now
         self._step(now, mono, frame)
-        self._recheck_ppe(frame, now)
+        if self.p0_target is None:
+            self._recheck_ppe(frame, now)
 
     def _load_recheck(self):
         db = self.controller.db
@@ -744,7 +758,7 @@ class MissionBridge:
         if row:
             self._recheck = dict(zip(('mission', 'observation', 'captured_ns', 'result'), row))
 
-    def _recheck_ppe(self, frame, now):
+    def _recheck_ppe(self, frame, now, bound=None):
         """
         Record the helmet state seen after the receipt, once per change of the result.
 
@@ -758,8 +772,10 @@ class MissionBridge:
                 return
             last = self._recheck if (self._recheck or {}).get('mission') == m.mid else None
             after = m.basis['receipt']['received_ns']
+            if bound and bound[0] != m.mid:
+                return
             found = ppe_recheck.judge(
-                frame, m.target, now_ns=now,
+                frame, bound[1] if bound else m.target, now_ns=now,
                 after_ns=max(after, last['captured_ns']) if last else after)
             if found is None or (last and found[0] == last['result']):
                 return
@@ -820,14 +836,15 @@ class MissionBridge:
         if now > 0:
             self._step(now, mono)
             self.onboard_return(now, mono)
+            self._p0_idle(now, mono)
             self._record_dock(now, mono)
 
     def onboard_return(self, now, mono):
         """
         Send a robot that waits away from base back on a lost internet or CCTV link.
 
-        Real only (onboard is unset elsewhere); decided here, without the server or a
-        model. It is the operator's return_unreceived with every check of that path (A
+        Real and P0 runs decide here without the server or a model.
+        It is the operator's return_unreceived with every check of that path (A
         ready under the mission's session, fresh stop evidence, then the base claim), and
         stricter before it: only from operator_wait away from base, never out of a
         recovery lock or an emergency stop wait, only with A's emergency stop reported
@@ -867,6 +884,53 @@ class MissionBridge:
         except sqlite3.Error as error:
             self._warn_every(('onboard',), mono, f'storage_failure in onboard return: {error}')
             return False, f'refused: storage_failure {error}'
+
+    def _p0_idle(self, now, mono):
+        """
+        P0-6: with no open mission, go back to base once per loss of internet or CCTV.
+
+        Only with p0_idle_return. Needs A's emergency stop reported released, a valid
+        pose away from p0_base_xy, sensors ok, C's own evidence that the robot stands
+        (robot_moving False; unknown waits) and A ready. Nothing is queued: the mission
+        is opened only when all hold and its goal is claimed at once. The rest of the
+        rules are in Controller.open_idle_return. C provisional (C 임의, 다른 파트 미합의).
+        """
+        if self.p0_idle_return is not True:
+            return
+        try:
+            lost = self.onboard(mono)[2]
+            if not lost:
+                self._p0_returned = False
+                return
+            m = self.controller.current()
+            if self._p0_returned or (m and m.phase not in CLOSED):
+                return
+            inputs = self.inputs(mono, ros_now=now)
+            estop = self.estop_state(mono)[0]
+            reasons = [] if estop == 'released' else ['estop_' + estop]
+            if self.p0_base_xy is None:
+                reasons.append('base_unset')
+            elif inputs.robot_xy is None:
+                reasons.append('robot_position')
+            elif at_base(inputs.robot_xy, self.p0_base_xy):
+                return
+            if inputs.sensors_ok is not True:
+                reasons.append('sensors')
+            if not self.robot_moving or self.robot_moving(mono) is not False:
+                reasons.append('stop_evidence')
+            if not reasons:
+                mid = 'onboard-idle-' + uuid.uuid4().hex
+                reasons = self.controller.open_idle_return(
+                    mid, inputs, now=now, lost=lost, estop_ns=self._p0_estop_ns)
+            if reasons:
+                self._note(f'idle return waiting reasons={",".join(reasons)}')
+                return
+            self._p0_returned = True
+            self.log('warn', f'idle return to base: {lost}, mission_id={mid}')
+            self._claim(now, mono)
+            self._report()
+        except sqlite3.Error as error:
+            self._warn_every(('p0_idle',), mono, f'storage_failure in idle return: {error}')
 
     def on_status(self, text, now, mono):
         if now <= 0:
@@ -1214,6 +1278,9 @@ class MissionBridge:
             return False, 'refused: clock_unset'
         try:
             inputs, m = self._start(now, mono)
+            # Before every branch: no receipt is recorded unless the interlock agrees.
+            if self.p0_receipt_ok is not None and self.p0_receipt_ok(now, mono) is not True:
+                return self._refused('receive', ['p0_receipt_interlock'])
             if not m or m.phase in CLOSED:
                 return self._refused('receive', ['no_open_mission'])
             if m.phase != 'receipt' or m.recovering:
@@ -1230,6 +1297,10 @@ class MissionBridge:
                 reasons.append('no_frame')
             if reasons:
                 return self._refused('receive', reasons)
+            if self.p0_target:
+                track = self.p0_target(now, mono, m.since_ns)
+                if track is None:
+                    return self._refused('receive', ['p0_post_stop_observation'])
             self.controller.receive_refusal = []
             self._send(self.controller.handle(
                 'receive', m.goal, m.session, now=now, ready=True, frame=self.frame,
@@ -1238,6 +1309,8 @@ class MissionBridge:
             if not (m and m.received):
                 return self._refused('receive', self.controller.receive_refusal
                                      or ['refused_by_controller'])
+            if self.p0_target:
+                self.p0_bound = (m.mid, track)
             self.log('info', f'receipt recorded by the operator mission_id={m.mid}; '
                              'return goal to base next')
             self._report()
