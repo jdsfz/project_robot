@@ -62,15 +62,16 @@ from robot_console.camera_image import (
 from robot_console.console_state import (
     all_reason_labels, apply_link_event, AutoOffWatch, build_state, CCTV_OBSERVATIONS,
     check_request_target, check_string_list, ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor,
-    KIND_HINTS, KIND_LABELS, NO_A_KINDS, odom_value, parse_robots, RequestTracker, ROBOT_INPUTS,
-    SHARED_INPUTS_ALL)
-from robot_console.estop import EstopFleet, REPEAT_SEC
+    KIND_HINTS, KIND_LABELS, LINK_LABELS, NO_A_KINDS, odom_value, parse_robots, RequestTracker,
+    ROBOT_INPUTS, SHARED_INPUTS_ALL)
+from robot_console.estop import (
+    CONF_NONE, CONF_UNCONFIRMED, EstopFleet, KIND_LABELS_RELAY, overall_confirmation, REPEAT_SEC)
 from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
 from robot_console.mission_link import MockMissionLink
 from robot_console.mission_protocol import check_args, check_id_text, NO_MISSION_KINDS
 from robot_console.mission_tcp import TcpMissionLink
 from robot_console.robot_status import SessionWatch, status_value, stop_reason_value
-from robot_console.web_api import make_handler, render_page
+from robot_console.web_api import HttpError, make_handler, render_page
 from robot_perception.video_input import image_msg_to_array, stamp_to_sec
 from sensor_msgs.msg import CompressedImage, Image
 from std_msgs.msg import Bool, UInt8
@@ -91,6 +92,8 @@ TELEMETRY_TYPES = {
     telemetry_link.KIND_ROBOT_STATUS: RobotStatus,
     telemetry_link.KIND_STOP_REASON: UInt8,
 }
+# 2판에서 쓸 수 있는 로봇 구성 (머리의 로봇 번호 1·2가 r1·r2다)
+TELEMETRY_V2_ROBOTS = (['r1'], ['r1', 'r2'])
 
 PPE_NAMES = {PpeState.UNKNOWN: 'UNKNOWN', PpeState.WORN: 'WORN', PpeState.NOT_WORN: 'NOT_WORN'}
 TRACK_NAMES = {
@@ -165,9 +168,18 @@ class ConsoleNode(Node):
         self.telemetry_host = p('telemetry_host', telemetry_link.DEFAULT_HOST).value
         self.telemetry_port = p('telemetry_port', telemetry_link.DEFAULT_PORT).value
         self.telemetry_silence_sec = p('telemetry_silence_sec', telemetry_link.SILENCE_SEC).value
+        # 작업 33 R1: 중계 전문 판. 1(기본)은 CTM1, 2는 CTM2. 다른 값이나 ros와 2의 조합은 시작을 거부한다.
+        # 형을 고정하지 않고 받아 직접 검사한다 (문자열 '2' 같은 값을 rclpy 형 오류가 아니라 사유와 함께 거부)
+        self.telemetry_version = p('telemetry_version', 1,
+                                   ParameterDescriptor(dynamic_typing=True)).value
         try:
             if self.input_link not in ('ros', 'telemetry'):
                 raise ValueError(f"input_link={self.input_link!r}: 'ros' 또는 'telemetry'만 지원한다")
+            telemetry_link.check_version(self.telemetry_version)
+            if self.input_link == 'ros' and self.telemetry_version != 1:
+                raise ValueError(
+                    f"input_link='ros'에서는 telemetry_version={self.telemetry_version}을 쓸 수 없다 "
+                    "(2판은 input_link='telemetry'일 때만. ros면 1로 두거나 지운다)")
             self.telemetry_host = telemetry_link.check_host(self.telemetry_host)
             self.telemetry_port = telemetry_link.check_port(self.telemetry_port)
             self.telemetry_silence_sec = telemetry_link.check_silence(self.telemetry_silence_sec)
@@ -203,7 +215,21 @@ class ConsoleNode(Node):
             self.destroy_node()              # 만들다 만 노드를 남기지 않는다
             raise
         self.robot_ids = [r.robot_id for r in self.robots]
-        if self.input_link == 'telemetry' and [(r.robot_id, r.prefix) for r in self.robots] != [
+        self.relay_v2 = self.input_link == 'telemetry' and self.telemetry_version == 2
+        if self.relay_v2:
+            # 작업 33 R4: 2판은 로봇 번호로 가른다. r1 하나 또는 r1·r2 (이 순서). 접두어는 쓰이지 않는다
+            if self.robot_ids not in TELEMETRY_V2_ROBOTS:
+                text = (f'telemetry_version=2는 robots가 [r1] 또는 [r1, r2]일 때만 지원한다 '
+                        f'(받음: {self.robot_ids})')
+                self.get_logger().error(text)
+                self.destroy_node()
+                raise ValueError(text)
+            unused = [r.prefix for r in self.robots if r.prefix]
+            if unused:
+                self.get_logger().info(
+                    f'telemetry_version=2: robot_prefixes {unused}는 쓰이지 않습니다 '
+                    '(로봇은 전문의 로봇 번호로 가르고, 토픽 접두어는 중계 쪽 설정이 정합니다)')
+        elif self.input_link == 'telemetry' and [(r.robot_id, r.prefix) for r in self.robots] != [
                 (TELEMETRY_ROBOT, '')]:
             text = (f"input_link='telemetry'는 로봇 {TELEMETRY_ROBOT} 하나, 접두어 없음만 지원한다 "
                     f'(받음: {[(r.robot_id, r.prefix) for r in self.robots]})')
@@ -264,7 +290,19 @@ class ConsoleNode(Node):
         self.page = render_page(web.read_text(encoding='utf-8'), ui_config)
 
         self.relay = None   # (C 어댑터가 self.telemetry를 쓰므로 이름을 겹치지 않는다)
-        if self.input_link == 'ros':
+        # 작업 33 R8: 로봇별로 정지 사유(종류 5)를 마지막으로 받은 접속 순번. 지금 연결에서 받은 값인지 가린다
+        self._reason_conn = {}
+        # 작업 33 R4: 2판에서 로봇별로 받은 관측(종류 2). 공통 「관측」 칸에는 첫 로봇 것만 넣는다
+        self.relay_observations = InputMonitor(
+            {r.robot_id: (f'{r.name} 관측', t['observations']) for r in self.robots})
+        if self.relay_v2:
+            # 2판: ROS 구독·발행자를 하나도 만들지 않는다. 지도·CCTV·CCTV 관측·비상 정지도 같은 TCP로 오간다.
+            # telemetry_silence_sec 동안 아무 패킷도 없으면 끊고 다시 접속한다 (R5)
+            # TODO(미확정: D-C4 #4 잠정값) 연결 확인 1 s, 무수신 3 s는 실물·터널에서 재지 않았다
+            self.relay = telemetry_link.TelemetryLink(
+                self.telemetry_host, self.telemetry_port, self._on_telemetry_v2,
+                self._telemetry_log, silence_sec=self.telemetry_silence_sec, version=2)
+        elif self.input_link == 'ros':
             self.create_subscription(TargetObservationArray, '/perception/observations',
                                      self.on_observations, OBSERVATION_QOS)
             for r in self.robots:
@@ -284,32 +322,39 @@ class ConsoleNode(Node):
             self.relay = telemetry_link.TelemetryLink(
                 self.telemetry_host, self.telemetry_port, self._on_telemetry, self._telemetry_log,
                 silence_sec=self.telemetry_silence_sec)
-        if self.cctv_observations_topic:
+        if self.cctv_observations_topic and not self.relay_v2:
             # 공통 입력이라 로봇 접두어를 붙이지 않는다. input_link가 telemetry여도 D가 직접 구독한다 (중계 종류에 없음)
             self.create_subscription(TargetObservationArray, self.cctv_observations_topic,
                                      self.on_cctv_observations, OBSERVATION_QOS)
-        if self.cctv_topic:
+        if self.cctv_topic and not self.relay_v2:
             self._subscribe_cctv('best_effort' if self.camera_reliability == 'best_effort'
                                  else 'reliable')
         # 비상 정지 출력 (작업 12 R1): A safety_monitor 구독과 같은 기본 QoS depth 10. 시작·종료 때
         # 아무것도 내지 않는다 (estop_key와 같음).
-        self.estop_pubs = {r.robot_id: self.create_publisher(Bool, r.topic('/safety/estop'), 10)
-                           for r in self.robots}
+        # 작업 33 R6: 2판에서는 발행자를 만들지 않고 같은 TCP로 종류 9를 보낸다 (estop_pubs는 빈 사전)
+        self.estop_pubs = {} if self.relay_v2 else {
+            r.robot_id: self.create_publisher(Bool, r.topic('/safety/estop'), 10)
+            for r in self.robots}
         # 작업 31: 켬 상태를 로봇별로 가진다 (전부 / 한 대)
-        self.estop = EstopFleet(list(self.estop_pubs), REPEAT_SEC)
-        # 작업 17 M1: 래치 지도 (RELIABLE·TRANSIENT_LOCAL·깊이 1, 늦게 떠도 받는다)
-        self.create_subscription(
-            OccupancyGrid, self.map_topic, self.on_map,
-            QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
-                       durability=DurabilityPolicy.TRANSIENT_LOCAL,
-                       history=HistoryPolicy.KEEP_LAST, depth=1))
+        self.estop = EstopFleet(self.robot_ids, REPEAT_SEC,
+                                KIND_LABELS_RELAY if self.relay_v2 else None)
+        if not self.relay_v2:
+            # 작업 17 M1: 래치 지도 (RELIABLE·TRANSIENT_LOCAL·깊이 1, 늦게 떠도 받는다)
+            self.create_subscription(
+                OccupancyGrid, self.map_topic, self.on_map,
+                QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
+                           durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                           history=HistoryPolicy.KEEP_LAST, depth=1))
         # 작업 28 R2: 주기 타이머는 단조 시계로 돈다. 기본(시스템 시각) 타이머는 시스템 시각이 뒤로 가면
         # 그만큼 멈추고, use_sim_time이면 /clock이 멈출 때 같이 멈춘다. 세 콜백 모두 시각을
         # time.monotonic()으로 재므로 시뮬레이션 시간에 맞출 것이 없다.
         steady = Clock(clock_type=ClockType.STEADY_TIME)
         self.create_timer(0.2, self.tick, clock=steady)
         self.create_timer(0.1, self.estop_tick, clock=steady)
-        self.create_timer(1.0, self._map_publishers_tick, clock=steady)
+        if not self.relay_v2:
+            # 2판에서는 지도를 중계로 받으므로 이 PC에서 센 발행자 수가 뜻이 없다: 세지 않고 None(모름)으로 둔다.
+            # 0으로 두면 화면이 「지도 발행자 없음」으로 잘못 알린다 (작업 33 R3)
+            self.create_timer(1.0, self._map_publishers_tick, clock=steady)
 
         self.server = ThreadingHTTPServer((self.http_host, self.http_port), make_handler(self))
         self.server.daemon_threads = True
@@ -330,6 +375,9 @@ class ConsoleNode(Node):
     def _input_text(self):
         if self.relay is None:
             return 'ROS 직접 구독'
+        if self.relay_v2:
+            return (f'중계 {self.telemetry_host}:{self.telemetry_port} CTM2 '
+                    '(ROS 구독·발행 없음, 비상 정지도 중계 경유)')
         return f'중계 {self.telemetry_host}:{self.telemetry_port} (직접 구독 없음)'
 
     def _telemetry_log(self, level, text):
@@ -360,6 +408,50 @@ class ConsoleNode(Node):
             self.on_robot_status(rid, msg)
         else:
             self.on_stop_reason(rid, msg)
+
+    def _on_telemetry_v2(self, kind, payload, robot):
+        """
+        2판(CTM2) 패킷 하나를 ROS 경로와 같은 콜백으로 넘긴다 (수신 스레드에서 불림, 작업 33 R3·R4).
+
+        로봇 번호 1·2는 r1·r2다. 설정에 없는 로봇의 패킷은 다른 로봇 칸에 넣지 않고 버린다 (Dropped: 횟수만).
+        CCTV 영상·관측은 설정으로 켠 때(cctv_topic·cctv_observations_topic이 빈 값이 아님)만 받는다.
+        관측(종류 2)은 로봇별로 오지만 화면의 관측 칸은 공통 하나라, 첫 로봇 것만 공통 칸에 넣고 로봇별 값은
+        relay_observations에 따로 둔다.
+        """
+        if kind == telemetry_link.KIND_MAP:
+            self.on_map(deserialize_message(payload, OccupancyGrid))
+            return
+        if kind == telemetry_link.KIND_CCTV_IMAGE:
+            if not self.cctv_topic:
+                raise telemetry_link.Dropped('CCTV 영상 꺼짐 (cctv_topic 빈 값)')
+            self.on_cctv_compressed(deserialize_message(payload, CompressedImage))
+            return
+        if kind == telemetry_link.KIND_CCTV_OBSERVATIONS:
+            if not self.cctv_observations_topic:
+                raise telemetry_link.Dropped('CCTV 관측 꺼짐 (cctv_observations_topic 빈 값)')
+            self.on_cctv_observations(deserialize_message(payload, TargetObservationArray))
+            return
+        rid = telemetry_link.ROBOT_IDS[robot]
+        if rid not in self.robot_monitors:
+            raise telemetry_link.Dropped(f'설정에 없는 로봇 {rid}')
+        msg = deserialize_message(payload, TELEMETRY_TYPES[kind])
+        if kind == telemetry_link.KIND_IMAGE:
+            self.on_compressed(rid, msg)
+        elif kind == telemetry_link.KIND_OBSERVATIONS:
+            value = summarize_observations(msg)
+            with self.lock:
+                self.relay_observations.received(rid, time.monotonic(), time.time(), value)
+            if rid == self.robot_ids[0]:
+                self._received(None, 'observations', value)
+        elif kind == telemetry_link.KIND_ODOM:
+            self.on_odom(rid, msg)
+        elif kind == telemetry_link.KIND_ROBOT_STATUS:
+            self.on_robot_status(rid, msg)
+        else:
+            connects = self.relay.current()[0]
+            self.on_stop_reason(rid, msg)
+            with self.lock:
+                self._reason_conn[rid] = connects
 
     def _subscribe_camera(self, robot, reliability):
         """
@@ -567,7 +659,57 @@ class ConsoleNode(Node):
     def estop_tick(self):
         """비상 정지를 켠 로봇에만 1 s마다 True를 다시 낸다 (브라우저가 끊겨도 계속, 작업 12 R3)."""
         with self.lock:
-            self._publish_estop(self.estop.due(time.monotonic(), time.time()))
+            if not self.relay_v2:
+                self._publish_estop(self.estop.due(time.monotonic(), time.time()))
+                return
+            # 2판 (작업 33 R6·R7): 중계로 보낸다. 보낼 수 없는 동안에는 시도하지 않고 켬 상태만 기억한다.
+            # 주기를 넘기지 않으므로 다시 보낼 수 있게 되면 다음 틱(0.1 s)에 바로 나가고 그 뒤 1 s마다 이어진다.
+            now = time.monotonic()
+            due = self.estop.due_robots(now)
+            if not due or not self.relay.current()[1]:
+                return
+            if self.relay.send_estop([(True, rid) for rid in due]) is None:
+                self.estop.due(now, time.time())
+
+    def _estop_blocked(self, on, problem, still_on):
+        """2판에서 비상 정지를 보내지 못했을 때 화면에 줄 사유 문구 (작업 33 R7)."""
+        head = f'정지 요청을 보낼 수 없음({problem}): '
+        if on:
+            return (head + '켬을 보내지 못했습니다. 관제는 켬 상태로 기억해 두고, 다시 연결되면 바로 보낸 뒤 '
+                    '1 s마다 이어서 보냅니다. 지금은 현장의 정지 수단을 쓰세요')
+        tail = ' 관제가 켠 상태는 그대로이며 다시 연결되면 켬이 이어집니다.' if still_on else ''
+        return (head + '해제를 보내지 못했고 나중에 보내지도 않습니다. 다시 연결된 뒤 로봇 주변을 확인하고 '
+                '해제를 다시 누르세요.' + tail)
+
+    def _set_estop_relay(self, on, operator, t_recv, robot):
+        """
+        2판(CTM2)의 비상 정지: 같은 TCP 연결로 종류 9를 보낸다 (작업 33 R6·R7).
+
+        대상은 늘 로봇 ID로 적는다 (전체는 설정된 로봇마다 한 패킷. 전문의 「전체(빈 값)」는 쓰지 않는다:
+        중계에 이 관제가 모르는 로봇이 있어도 그 로봇의 정지를 켜거나 풀지 않게).
+        보내지 못하면 HttpError(503). 켬은 상태를 기억하고(다시 연결되면 이어짐), 해제는 아무 상태도 바꾸지
+        않으며 나중에 다시 보내지 않는다.
+        """
+        with self.lock:
+            now, wall = time.monotonic(), time.time()
+            targets = list(self.robot_ids) if robot is None else [robot]
+            problem = self.relay.send_estop([(on, rid) for rid in targets])
+            latency = None if t_recv is None else round((time.monotonic() - t_recv) * 1000, 2)
+            if on:
+                self.estop.turn_on(now, wall, operator, robot, latency, failed=problem)
+            elif problem is None:
+                self.estop.turn_off(now, wall, operator, robot, latency)
+            else:
+                self.estop.off_failed(wall, operator, robot, problem)
+            still_on = any(self.estop.units[rid].on for rid in targets)
+        self.get_logger().info(
+            f'비상 정지 {"켬" if on else "해제"} (중계 경유) operator={operator!r} '
+            f'대상={"전부" if robot is None else robot} 로봇={targets} '
+            f'{"소켓에 넘김" if problem is None else "보내지 못함: " + problem} 수신→송신 {latency} ms')
+        if problem is not None:
+            raise HttpError(503, self._estop_blocked(on, problem, still_on))
+        return {'on': on, 'operator': operator, 'wall': wall, 'latency_ms': latency,
+                'robot': robot, 'robots': targets}
 
     def set_estop(self, on, operator, t_recv=None, robot=None):
         """
@@ -583,6 +725,8 @@ class ConsoleNode(Node):
             raise ValueError(f'operator는 문자열이어야 합니다: {operator!r}')
         self.estop.check_target(robot)   # 로봇 목록은 시작 뒤 바뀌지 않아 잠금 없이 본다
         operator = operator or self.operator_default
+        if self.relay_v2:
+            return self._set_estop_relay(on, operator, t_recv, robot)
         with self.lock:
             now = time.monotonic()
             wall = time.time()
@@ -609,8 +753,37 @@ class ConsoleNode(Node):
 
     # 아래는 웹 서버 스레드에서 불린다.
 
+    def _apply_reason_freshness(self, state, before, after):
+        """
+        2판: 지금 연결에서 정지 사유(종류 5)를 새로 받지 못한 로봇은 옛 값으로 판정하지 않는다 (작업 33 R8).
+
+        그런 로봇의 정지 사유 입력은 ok였어도 「단절」로 내리고(수신 전은 그대로) relay_stale을 붙인다.
+        확인 판정은 켬을 보내는 중이면 「확인 안 됨」, 아니면 「없음」이다 (옛 값으로 「확인」·「다른 곳에서 켬」을
+        보이지 않는다). before·after는 상태를 만들기 앞뒤의 (접속 순번, 쓸 수 있는지)이고, 그 사이에 연결이
+        바뀌었으면 받지 못한 것으로 본다. self.lock을 쥔 채 부른다.
+        """
+        est = state['estop']
+        usable = before == after and after[1]
+        stale = []
+        for rid in self.robot_ids:
+            current = usable and self._reason_conn.get(rid) == after[0]
+            est['per_robot'][rid]['reason_current'] = current
+            if current:
+                continue
+            stale.append(rid)
+            inp = state['robots'][rid]['inputs']['stop_reason']
+            if inp['status'] == 'ok':
+                inp['status'], inp['status_label'] = 'stale', LINK_LABELS['stale']
+            inp['relay_stale'] = True
+            est['per_robot'][rid]['confirmation'] = (
+                CONF_UNCONFIRMED if est['per_robot'][rid]['sending'] else CONF_NONE)
+        est['confirmation'] = overall_confirmation(
+            p['confirmation'] for p in est['per_robot'].values())
+        est['reason_stale_robots'] = stale
+
     def state(self):
         now = time.monotonic()
+        relay_before = self.relay.current() if self.relay_v2 else None
         with self.lock:
             holds = self.link.holds()
             state = build_state(
@@ -633,7 +806,16 @@ class ConsoleNode(Node):
             state['estop'] = self.estop.view(
                 {rid: r['inputs']['stop_reason'] for rid, r in state['robots'].items()},
                 time.time(), now)
-            state['estop']['robots'] = list(self.estop_pubs)
+            state['estop']['robots'] = list(self.robot_ids)
+            # 작업 33 R7·R9: 비상 정지가 나가는 경로와 지금 보낼 수 있는지 (키 추가만)
+            state['estop']['path'] = 'relay' if self.relay_v2 else 'ros'
+            state['estop']['can_send'] = True
+            if self.relay_v2:
+                relay_after = self.relay.current()
+                state['estop']['can_send'] = relay_after[1]
+                self._apply_reason_freshness(state, relay_before, relay_after)
+                # 로봇별로 받은 관측 (공통 관측 칸은 첫 로봇 것). 키 추가만
+                state['observations_by_robot'] = self.relay_observations.view(now)
         # 작업 15 R6: 서버가 아는 카메라 수신 Hz. 입력 view에 키만 더한다(받은 적 없으면 None)
         # 작업 17 M2: 지도는 래치라 시간이 지나도 단절이 아니다. 발행자 수만 덧붙인다
         mp = state['shared']['map']
@@ -645,11 +827,13 @@ class ConsoleNode(Node):
         cc['enabled'] = bool(self.cctv_topic)
         cc['rx_hz'] = (self.cctv_frames.rx_hz(CCTV_KEY)
                        if self.cctv_topic and cc['status'] != 'never' else None)
+        # 작업 33 R3: 2판에서는 CCTV를 중계가 늘 압축(JPEG)으로 준다. cctv_topic은 켬 여부로만 쓰인다
+        cctv_transport = 'compressed' if self.relay_v2 else self.cctv_transport
         state['shared'][CCTV_OBSERVATIONS]['enabled'] = bool(self.cctv_observations_topic)
         state['cctv_observations'] = {'enabled': bool(self.cctv_observations_topic),
                                       'topic': self.cctv_observations_topic}
         state['cctv'] = {'enabled': bool(self.cctv_topic), 'topic': self.cctv_topic,
-                         'transport': self.cctv_transport, 'name': self.cctv_name}
+                         'transport': cctv_transport, 'name': self.cctv_name}
         # 작업 23 R7·R8: 입력 경로. 중계로 받는 입력에는 via_relay와 relay_down을 붙여 화면이 「중계 끊김」과
         # 로봇·인식 쪽 단절을 구분하게 한다 (키 추가만). ros일 때는 mode만 둔다.
         if self.relay is None:
@@ -661,6 +845,10 @@ class ConsoleNode(Node):
             relayed = [state['shared']['observations']] + [
                 r['inputs'][n] for r in state['robots'].values()
                 for n in ('camera', 'odom', 'robot_status', 'battery', 'stop_reason')]
+            if self.relay_v2:
+                # 2판에서는 지도·CCTV·CCTV 관측도 중계로만 온다
+                relayed += [mp, cc, state['shared'][CCTV_OBSERVATIONS]]
+                relayed += list(state['observations_by_robot'].values())
             for item in relayed:
                 item['via_relay'], item['relay_down'] = True, down
         for rid, r in state['robots'].items():

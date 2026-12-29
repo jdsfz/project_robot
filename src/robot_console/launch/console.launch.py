@@ -9,8 +9,12 @@ D 관제 화면 실행.
 가짜 관측 없음. README 「실물(Pi) 연결」). 모의 임무 대신 임무 서버(TCP, 주소는 console.yaml)에 붙으려면
 mission_link:=tcp 를 붙인다.
 
-camera_transport·mission_link·robots·robot_names·robot_prefixes는 준 경우에만 노드에 넘긴다. 안 주면
-console.yaml의 값이 쓰인다 (작업 30 R2).
+camera_transport·mission_link·robots·robot_names·robot_prefixes와 input_link·telemetry_version·
+telemetry_host·telemetry_port는 준 경우에만 노드에 넘긴다. 안 주면 console.yaml의 값이 쓰인다 (작업 30 R2).
+
+입력을 중계 2판(CTM2)으로 받기 (ROS 구독·발행 없음, 비상 정지도 중계 경유. README 「중계 입력」):
+    ros2 launch robot_console console.launch.py fake_observations:=false \
+        input_link:=telemetry telemetry_version:=2
 
 로봇 2대 (접두어 /r1·/r2 토픽을 구독. 가짜 관측은 접두어 없는 공통 토픽 하나에만 낸다):
     ros2 launch robot_console console.launch.py fake_observations:=false \
@@ -32,7 +36,8 @@ import yaml
 
 CONFIG = Path(get_package_share_directory('robot_console')) / 'config' / 'console.yaml'
 # console.yaml에 같은 이름 값이 있는 인자. 준 경우에만 노드에 넘기고, 안 주면(빈 값) yaml 값을 그대로 둔다 (작업 30 R2)
-YAML_BACKED = ('camera_transport', 'mission_link', 'robots', 'robot_names', 'robot_prefixes')
+YAML_BACKED = ('camera_transport', 'mission_link', 'robots', 'robot_names', 'robot_prefixes',
+               'input_link', 'telemetry_version', 'telemetry_host', 'telemetry_port')
 FROM_YAML = '안 주면 console.yaml 값'
 ROBOT_LISTS = ('robots', 'robot_names', 'robot_prefixes')
 
@@ -95,6 +100,17 @@ def generate_launch_description():
         DeclareLaunchArgument('robot_prefixes', default_value='',
                               description="로봇별 토픽 접두어 목록. 빈 값('')이면 접두어 없는 토픽. "
                                           f'예: [/r1,/r2]. {FROM_YAML}(접두어 없음)'),
+        # 입력 경로 (작업 33 R1). 값 검사는 노드가 한다: 모르는 값·조합이면 노드가 시작하지 않는다
+        DeclareLaunchArgument('input_link', default_value='',
+                              description='입력 경로 ros(직접 구독)|telemetry(중계 TCP). '
+                                          f'{FROM_YAML}(ros)'),
+        DeclareLaunchArgument('telemetry_version', default_value='',
+                              description='중계 전문 판 1(CTM1)|2(CTM2: 지도·CCTV·비상 정지도 중계 경유). '
+                                          f'2는 input_link:=telemetry일 때만. {FROM_YAML}(1)'),
+        DeclareLaunchArgument('telemetry_host', default_value='',
+                              description=f'중계 주소. {FROM_YAML}(127.0.0.1)'),
+        DeclareLaunchArgument('telemetry_port', default_value='',
+                              description=f'중계 포트 1~65535. {FROM_YAML}(18766)'),
         OpaqueFunction(function=console_node),
         Node(
             package='robot_perception', executable='fake_observation_publisher',
