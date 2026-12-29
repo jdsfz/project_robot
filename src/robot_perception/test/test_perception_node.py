@@ -1,5 +1,7 @@
 """perception_node 연동 시험: 영상 발행을 멈췄다 다시 보내며 상태 전이 확인."""
 
+import os
+import signal
 import time
 
 from project_robot_interfaces.msg import PpeState, TargetObservation
@@ -8,6 +10,7 @@ import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.parameter import Parameter
+from robot_perception import perception_node
 from robot_perception.frame_health import SOURCE_CAMERA_OK
 from robot_perception.perception_node import PerceptionNode
 from sensor_msgs.msg import Image
@@ -656,3 +659,55 @@ def test_result_is_dropped_after_disconnect(ros):
 def test_inference_error_reaches_node_thread(ros):
     with pytest.raises(ValueError, match='broken'):
         _slow_run(SlowPipeline(0.0, ValueError('broken')), 2.0, 2.0)
+
+
+def test_second_sigint_does_not_cut_cleanup(monkeypatch):
+    """정리 중에 온 두 번째 Ctrl+C가 추론 스레드 정리를 끊지 않는다."""
+    done = []
+
+    class Node:
+        def destroy_node(self):
+            os.kill(os.getpid(), signal.SIGINT)
+            time.sleep(0.05)
+            done.append(True)
+
+    def interrupted(node):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(perception_node, 'PerceptionNode', Node)
+    monkeypatch.setattr(rclpy, 'init', lambda **kwargs: None)
+    monkeypatch.setattr(rclpy, 'spin', interrupted)
+    monkeypatch.setattr(rclpy, 'try_shutdown', lambda: None)
+    previous = signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        perception_node.main()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    assert done == [True]
+
+
+@pytest.mark.parametrize('running', [False, True])
+def test_spin_runtime_error_is_ignored_only_during_shutdown(monkeypatch, running):
+    class Node:
+        def destroy_node(self):
+            pass
+
+    def fail(node):
+        raise RuntimeError('take failed')
+
+    monkeypatch.setattr(perception_node, 'PerceptionNode', Node)
+    monkeypatch.setattr(rclpy, 'init', lambda **kwargs: None)
+    monkeypatch.setattr(rclpy, 'spin', fail)
+    monkeypatch.setattr(rclpy, 'ok', lambda **kwargs: running)
+    monkeypatch.setattr(rclpy, 'try_shutdown', lambda: None)
+    previous = signal.getsignal(signal.SIGINT)
+    try:
+        if running:
+            with pytest.raises(RuntimeError):
+                perception_node.main()
+        else:
+            perception_node.main()
+    finally:
+        signal.signal(signal.SIGINT, previous)
