@@ -20,6 +20,12 @@ gazebo : mission_node only, use_sim_time true by default (Gazebo /clock), no /cl
          node itself refuses to start with demo_approve_once outside mock).
 real   : mission_node only, use_sim_time false. use_fake_b, demo_approve_once, demo_clock
          and use_sim_time:=true are refused.
+         P3-1 ([C 임의] 다른 파트 미합의): the params file is read here as well, and the launch
+         stops before any node starts when the file, a launch value or the environment
+         carries a simulation switch, a simulated input or automatic approval, or when the
+         file names another env in its own env key (robot_mission.real_guard, the same
+         rules the node and real_preflight.py use). A file that cannot be read is refused.
+         Missing real values are still refused by the node itself, not here.
 
 params_file defaults to the installed config/mission.<env>.yaml. The env argument is always
 passed after the file, so it wins over an 'env' key inside a custom file.
@@ -144,15 +150,37 @@ def _port(value):
     return port
 
 
-def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='auto',
+def real_problems(params_file, given, environ=None):
+    """
+    P3-1: reasons a real run must not be launched with this file and these values, or [].
+
+    given: the launch values by parameter name. The file and the launch values are
+    judged separately, so a simulation key in the file is refused even where a launch
+    value would override it. environ None means the environment of this process, which
+    is only read, never changed.
+    """
+    from robot_mission import real_guard  # pure Python; only a real plan needs it
+    try:
+        from_file = _file_params(params_file)
+    except (OSError, yaml.YAMLError, AttributeError, TypeError) as error:
+        return [f'params_file {params_file!r} cannot be read: {error}']
+    environ = real_guard.process_environment() if environ is None else environ
+    found = real_guard.problems('real', from_file, environ)
+    found += real_guard.problems('real', given)
+    wrong = real_guard.file_env_problem('real', from_file)
+    return list(dict.fromkeys([reason for _, reason in found] + ([wrong[1]] if wrong else [])))
+
+
+def plan(env, *, params_file, namespace='', db_path='', use_sim_time='auto',
          use_fake_b='auto', demo_approve_once='auto', demo_clock='false', travel_sec='1.0',
          d_tcp_enable='auto', d_tcp_port='', p0='false', p0_locker='false',
-         p0_haiku='false'):
+         p0_haiku='false', environ=None):
     """
     Decide which nodes to start. Plain dicts so tests can check them without ROS.
 
     Each item: package, executable, namespace, parameters (list: file path and/or dict),
     remappings (list of pairs). Raises ValueError for a refused combination.
+    environ (None: this process) is only read for env=real, see real_problems.
     """
     if env not in ENVS:
         raise ValueError(f'env must be one of {ENVS}, got {env!r}')
@@ -190,7 +218,7 @@ def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='au
     mission_params = {
         'env': env,
         'use_sim_time': sim_time,
-        'db_path': db_path,
+        'db_path': db_path or ':memory:',
         # same rule as mission_demo.launch.py: auto approval needs the fake B (mock only)
         'demo_approve_once': approve and fake_b,
     }
@@ -205,6 +233,18 @@ def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='au
         if locker:
             mission_params['sim_locker_enabled'] = True
             mission_params['point_handover'] = list(P0_LOCKER_HANDOVER)
+    if env == 'real':
+        if not db_path:
+            # Let the YAML supply it. The node refuses a missing path before startup.
+            mission_params.pop('db_path')
+        refused = real_problems(params_file, {
+            **mission_params, 'use_fake_b': fake_b, 'demo_clock': clock, 'p0_enabled': p0,
+            'p0_locker': locker, 'p0_haiku': haiku}, environ)
+        if refused:
+            raise ValueError('env=real: ' + '; '.join(refused))
+        configured = _file_params(params_file).get('db_path')
+        if db_path and configured is not None and configured != db_path:
+            raise ValueError('env=real: conflicting db_path')
     if namespace:
         from_file = _file_params(params_file)
         for key, default in TOPIC_PARAMS.items():
@@ -275,7 +315,7 @@ def generate_launch_description():
                               description='empty = installed config/mission.<env>.yaml'),
         DeclareLaunchArgument('namespace', default_value='',
                               description='robot namespace (team rule undecided)'),
-        DeclareLaunchArgument('db_path', default_value=':memory:',
+        DeclareLaunchArgument('db_path', default_value='',
                               description='mission SQLite path'),
         DeclareLaunchArgument('use_sim_time', default_value='auto', choices=list(AUTO_BOOL),
                               description='auto: mock=demo_clock, gazebo=true, real=false'),

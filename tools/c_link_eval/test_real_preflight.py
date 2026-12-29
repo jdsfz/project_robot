@@ -385,7 +385,8 @@ def test_agrees_with_the_node_start_check(tmp_path, monkeypatch):
     for path, refused in cases:
         rclpy.try_shutdown()
         try:
-            rclpy.init(args=['--ros-args', '--params-file', str(path)])
+            rclpy.init(args=['--ros-args', '--params-file', str(path),
+                             '-p', f'db_path:={tmp_path / "mission.db"}'])
             node = mission_node.MissionNode()
             node.close_onboard()
             node.bridge.close()

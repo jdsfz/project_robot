@@ -506,13 +506,13 @@ def test_sim_without_the_hook_is_unchanged():
 REAL = [('env', 'real')] + GAZEBO[1:]
 
 
-def test_real_node_decides_onboard_and_runs_changes_only_locally(ros, monkeypatch):  # noqa: F811
+def test_real_node_decides_onboard_and_runs_changes_only_locally(ros, monkeypatch, tmp_path):  # noqa: F811
     from robot_mission import mission_node
     from sensor_msgs.msg import CompressedImage
     judge, feed = Judge(), Feed()
     monkeypatch.setattr(mission_node, 'onboard_parts', lambda: (judge, feed))
     make, _ = ros
-    node = make(REAL)
+    node = make(REAL + [('db_path', str(tmp_path / 'mission.db'))])
     assert node.ros_local               # 이 시험의 ROS 는 LOCALHOST 범위다
     assert own(node)['sub'][oc.CCTV_TOPIC] == 'sensor_msgs/msg/CompressedImage'
     assert node.bridge.onboard == node.onboard.block
