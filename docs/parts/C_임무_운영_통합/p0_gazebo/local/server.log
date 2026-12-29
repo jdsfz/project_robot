@@ -1,0 +1,31 @@
+0.00.006.178 I srv    load_model: loading model '/home/user/project_robot-c-day17/build/onboard-llm/EXAONE-4.0-1.2B-Q4_K_M.gguf'
+0.00.499.153 I cmn          init: llama threadpool init, n_threads = 2
+0.00.611.044 I srv  server_on_li: listening on http://localhost:18081
+0.43.858.076 I slot print_timing: id  0 | task 0 |       total time =    1327.62 ms /   139 tokens
+0.45.422.904 I slot print_timing: id  0 | task 20 |       total time =     893.05 ms /    35 tokens
+0.47.325.704 I slot print_timing: id  0 | task 38 |       total time =     795.16 ms /    32 tokens
+1.00.663.720 I slot print_timing: id  0 | task 56 |       total time =     733.77 ms /    18 tokens
+1.03.768.872 I slot print_timing: id  0 | task 74 |       total time =     740.18 ms /    31 tokens
+1.16.265.021 I slot print_timing: id  0 | task 92 |       total time =     658.68 ms /    18 tokens
+1.18.318.033 I slot print_timing: id  0 | task 110 |       total time =     710.55 ms /    18 tokens
+1.28.835.658 I slot print_timing: id  0 | task 128 |       total time =     729.54 ms /    32 tokens
+1.37.468.295 I slot print_timing: id  0 | task 146 |       total time =     662.20 ms /    18 tokens
+1.46.079.907 I slot print_timing: id  0 | task 164 |       total time =     853.27 ms /    38 tokens
+1.48.018.180 I slot print_timing: id  0 | task 184 |       total time =     793.09 ms /    35 tokens
+1.49.942.618 I slot print_timing: id  0 | task 202 |       total time =     716.63 ms /    32 tokens
+2.03.976.299 I slot print_timing: id  0 | task 220 |       total time =     651.38 ms /    18 tokens
+2.06.443.469 I slot print_timing: id  0 | task 238 |       total time =     718.68 ms /    31 tokens
+2.08.514.939 I slot print_timing: id  0 | task 256 |       total time =     789.82 ms /    37 tokens
+2.14.084.453 I slot print_timing: id  0 | task 276 |       total time =     759.61 ms /    32 tokens
+2.26.306.337 I slot print_timing: id  0 | task 294 |       total time =     686.99 ms /    18 tokens
+2.28.337.103 I slot print_timing: id  0 | task 312 |       total time =     716.56 ms /    18 tokens
+2.33.159.170 I slot print_timing: id  0 | task 330 |       total time =     809.32 ms /    36 tokens
+2.35.117.129 I slot print_timing: id  0 | task 350 |       total time =     767.91 ms /    36 tokens
+2.49.518.476 I slot print_timing: id  0 | task 368 |       total time =     670.26 ms /    18 tokens
+2.55.652.646 I slot print_timing: id  0 | task 386 |       total time =     723.60 ms /    31 tokens
+3.04.996.481 I slot print_timing: id  0 | task 404 |       total time =     667.19 ms /    18 tokens
+3.07.128.048 I slot print_timing: id  0 | task 422 |       total time =     798.69 ms /    37 tokens
+3.17.668.628 I slot print_timing: id  0 | task 442 |       total time =     739.78 ms /    32 tokens
+3.26.303.460 I slot print_timing: id  0 | task 460 |       total time =     673.08 ms /    18 tokens
+3.31.879.415 I slot print_timing: id  0 | task 478 |       total time =     665.79 ms /    18 tokens
+3.46.982.544 I srv    operator(): operator(): cleaning up before exit...

@@ -1,0 +1,2498 @@
+[
+ {
+  "model": "EXAONE-4.0-1.2B-Q4_K_M.gguf",
+  "repo": "LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF",
+  "revision": "162446400ea4596377a3ce1d3ddffa32971af0a6",
+  "sha256": "7b5e753540183ae4d56e6febd9b48cdd944de53386e6faa8f51c8f98cb2b47df",
+  "bytes": 812437792,
+  "load_s": 0.71,
+  "peak_mib": 1482.0,
+  "correct": 4,
+  "n": 24,
+  "valid": 22,
+  "median_ms": 869.01,
+  "p95_ms": 1072.79,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_uncertain",
+   "valid": true,
+   "correct": false,
+   "error": "",
+   "ms": 1940.72
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 620.26
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 760.35
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 849.82
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 836.43
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 1072.79
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 859.39
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_cctv_lost",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 1051.02
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 858.92
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 995.12
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 896.22
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 891.71
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 904.78
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 891.04
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 777.75
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 835.25
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 840.26
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 1077.03
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 853.16
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_cctv_lost",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 1052.6
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 839.74
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 999.75
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 894.56
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 849.75
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 878.63
+   }
+  ]
+ },
+ {
+  "model": "LFM2.5-230M-Q4_K_M.gguf",
+  "repo": "LiquidAI/LFM2.5-230M-GGUF",
+  "revision": "03502067c64ce32ac4fe87b0cec0310a1a13d3e9",
+  "sha256": "7bbd90384d3deffe4c646ec9643b212802d32d4ce417c90a1ec9282100650062",
+  "bytes": 153406304,
+  "load_s": 0.21,
+  "peak_mib": 321.9,
+  "correct": 0,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 274.955,
+  "p95_ms": 289.58,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_uncertain",
+   "valid": true,
+   "correct": false,
+   "error": "",
+   "ms": 280.01
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 101.63
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 271.04
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 275.13
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 273.55
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 274.78
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 274.47
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 269.4
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 271.09
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 264.63
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 276.78
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 271.58
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 289.58
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 275.87
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 287.52
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 299.97
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 288.06
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 279.41
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 287.63
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 276.37
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 276.83
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 270.7
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 275.42
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 272.17
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 271.05
+   }
+  ]
+ },
+ {
+  "model": "LFM2.5-350M-Q4_K_M.gguf",
+  "repo": "LiquidAI/LFM2.5-350M-GGUF",
+  "revision": "657e078c94084481950a2d555a941481f715536b",
+  "sha256": "7e6f72643caafc9a68256686638c4d7916f2cec76d1df478d4c3ddcd95a6aed4",
+  "bytes": 229312224,
+  "load_s": 0.31,
+  "peak_mib": 445.6,
+  "correct": 0,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 433.97,
+  "p95_ms": 454.63,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_uncertain",
+   "valid": true,
+   "correct": false,
+   "error": "",
+   "ms": 491.48
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 128.23
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 422.23
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 427.25
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 434.75
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 441.22
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 430.15
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 454.15
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 437.59
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 454.63
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 439.02
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 442.93
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 437.06
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 439.76
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 436.36
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 422.16
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 425.22
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 457.56
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 426.64
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 424.23
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 425.3
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 433.19
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 438.83
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 429.98
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 427.46
+   }
+  ]
+ },
+ {
+  "model": "Qwen3-0.6B-Q4_K_M.gguf",
+  "repo": "unsloth/Qwen3-0.6B-GGUF",
+  "revision": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+  "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+  "bytes": 396705472,
+  "load_s": 0.61,
+  "peak_mib": 895.9,
+  "correct": 2,
+  "n": 24,
+  "valid": 12,
+  "median_ms": 428.745,
+  "p95_ms": 482.3,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_no_candidate",
+   "valid": false,
+   "correct": false,
+   "error": "현재 상태와 맞지 않는 판단이라 버림",
+   "ms": 711.14
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 275.86
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 381.0
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_internet_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 429.14
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 398.49
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 391.4
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 433.49
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_cctv_lost",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 428.35
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 400.02
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 482.3
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 434.51
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_internet_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 463.74
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 439.52
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 438.19
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 364.09
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_internet_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 459.38
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 300.01
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 400.91
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 443.65
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_cctv_lost",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 390.54
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 405.34
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 507.79
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 424.9
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_internet_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 457.27
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 458.87
+   }
+  ]
+ },
+ {
+  "model": "Qwen3-0.6B-Q8_0.gguf",
+  "repo": "Qwen/Qwen3-0.6B-GGUF",
+  "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+  "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "bytes": 639446688,
+  "load_s": 0.51,
+  "peak_mib": 925.5,
+  "correct": 1,
+  "n": 24,
+  "valid": 20,
+  "median_ms": 491.96000000000004,
+  "p95_ms": 570.01,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_no_candidate",
+   "valid": false,
+   "correct": false,
+   "error": "현재 상태와 맞지 않는 판단이라 버림",
+   "ms": 1378.47
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 279.61
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 403.92
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 462.99
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 440.02
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 541.62
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 478.07
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 584.46
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 486.85
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 541.33
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 497.07
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 570.01
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 525.12
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 527.0
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 412.94
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 459.1
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 417.72
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 532.88
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 473.06
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 546.85
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 474.69
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 524.92
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 475.73
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 545.91
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 506.79
+   }
+  ]
+ },
+ {
+  "model": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+  "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "bytes": 491400032,
+  "load_s": 0.41,
+  "peak_mib": 613.3,
+  "correct": 0,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 345.315,
+  "p95_ms": 367.71,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_uncertain",
+   "valid": true,
+   "correct": false,
+   "error": "",
+   "ms": 1081.84
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 175.31
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 258.32
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 308.01
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 278.6
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 353.57
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 304.23
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 350.83
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 304.62
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 347.03
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 324.71
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 343.6
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 350.86
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 351.89
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 253.01
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 296.21
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 269.7
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 359.33
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 348.05
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 370.25
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 322.95
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 367.71
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 348.94
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 360.91
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_uncertain",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 354.05
+   }
+  ]
+ }
+]

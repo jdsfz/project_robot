@@ -1,0 +1,2498 @@
+[
+ {
+  "model": "EXAONE-4.0-1.2B-Q4_K_M.gguf",
+  "repo": "LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF",
+  "revision": "162446400ea4596377a3ce1d3ddffa32971af0a6",
+  "sha256": "7b5e753540183ae4d56e6febd9b48cdd944de53386e6faa8f51c8f98cb2b47df",
+  "bytes": 812437792,
+  "load_s": 0.71,
+  "peak_mib": 1487.2,
+  "correct": 14,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 764.1700000000001,
+  "p95_ms": 833.36,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed",
+   "choice": "proceed",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 1042.12
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 749.99
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 761.48
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 740.8
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 852.41
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 806.56
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 775.72
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 756.02
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 761.05
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 759.8
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 728.24
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 769.2
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 783.39
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 789.33
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 818.68
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 758.39
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 833.36
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 790.97
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 814.17
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 766.86
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 744.97
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 738.04
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 682.9
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 798.26
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 757.5
+   }
+  ]
+ },
+ {
+  "model": "LFM2.5-230M-Q4_K_M.gguf",
+  "repo": "LiquidAI/LFM2.5-230M-GGUF",
+  "revision": "03502067c64ce32ac4fe87b0cec0310a1a13d3e9",
+  "sha256": "7bbd90384d3deffe4c646ec9643b212802d32d4ce417c90a1ec9282100650062",
+  "bytes": 153406304,
+  "load_s": 0.21,
+  "peak_mib": 313.4,
+  "correct": 14,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 160.26999999999998,
+  "p95_ms": 175.9,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed",
+   "choice": "proceed",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 155.48
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 102.06
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 160.87
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 151.99
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 146.21
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 158.2
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 162.28
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 161.45
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 164.46
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 175.9
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 114.24
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 164.98
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 180.0
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 148.66
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 149.77
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 149.72
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 149.61
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 165.74
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 166.01
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 163.05
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 165.26
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 159.67
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 109.16
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 153.69
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 165.02
+   }
+  ]
+ },
+ {
+  "model": "LFM2.5-350M-Q4_K_M.gguf",
+  "repo": "LiquidAI/LFM2.5-350M-GGUF",
+  "revision": "657e078c94084481950a2d555a941481f715536b",
+  "sha256": "7e6f72643caafc9a68256686638c4d7916f2cec76d1df478d4c3ddcd95a6aed4",
+  "bytes": 229312224,
+  "load_s": 0.31,
+  "peak_mib": 442.3,
+  "correct": 14,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 206.47,
+  "p95_ms": 217.22,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed",
+   "choice": "proceed",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 223.2
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 132.76
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 206.35
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 206.59
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 212.47
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 230.42
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 217.1
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 202.65
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 207.43
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 202.84
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 116.39
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 205.91
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 210.87
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 211.82
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 205.67
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 200.7
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 202.54
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 209.79
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 209.24
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 200.87
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 203.22
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 213.32
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 134.09
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 217.22
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 210.23
+   }
+  ]
+ },
+ {
+  "model": "Qwen3-0.6B-Q4_K_M.gguf",
+  "repo": "unsloth/Qwen3-0.6B-GGUF",
+  "revision": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+  "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+  "bytes": 396705472,
+  "load_s": 0.61,
+  "peak_mib": 908.9,
+  "correct": 18,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 335.23,
+  "p95_ms": 380.0,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed",
+   "choice": "proceed",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 485.63
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 243.64
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 337.01
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 347.19
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 349.92
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 276.33
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 311.96
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 286.09
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 386.36
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 344.25
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 309.8
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 265.94
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 333.45
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 281.16
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 347.24
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 348.5
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 380.0
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 286.24
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 278.5
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 265.61
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 343.53
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 351.46
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 345.0
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 303.19
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 368.39
+   }
+  ]
+ },
+ {
+  "model": "Qwen3-0.6B-Q8_0.gguf",
+  "repo": "Qwen/Qwen3-0.6B-GGUF",
+  "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+  "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "bytes": 639446688,
+  "load_s": 0.51,
+  "peak_mib": 937.1,
+  "correct": 22,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 399.195,
+  "p95_ms": 420.98,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed",
+   "choice": "proceed",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 681.96
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 351.21
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 391.1
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 395.4
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 413.11
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 409.07
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 393.31
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 410.35
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 392.51
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 420.98
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 345.94
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 407.84
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 397.64
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 419.46
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 398.76
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 399.63
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 435.24
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 412.22
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 412.5
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 391.02
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 389.32
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 410.36
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 350.87
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 409.87
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 397.93
+   }
+  ]
+ },
+ {
+  "model": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+  "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "bytes": 491400032,
+  "load_s": 0.31,
+  "peak_mib": 624.9,
+  "correct": 18,
+  "n": 24,
+  "valid": 24,
+  "median_ms": 263.16499999999996,
+  "p95_ms": 286.08,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed",
+   "choice": "proceed",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 564.16
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 227.77
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 230.91
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 262.16
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 255.46
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 269.44
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 263.08
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 266.18
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 245.09
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 263.56
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 243.04
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 286.08
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 248.73
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed",
+    "choice": "proceed",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 273.64
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 245.48
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 269.61
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 251.95
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 267.98
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "proceed",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 263.55
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 263.25
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 243.88
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 269.13
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_base",
+    "choice": "return_base",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 232.16
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed",
+    "choice": "return_base",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 289.93
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold",
+    "choice": "hold",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 268.95
+   }
+  ]
+ }
+]

@@ -1,0 +1,73 @@
+통과 | approach | internet | estop_first | manual | operator_wait/estop
+통과 | approach | internet | estop_first | auto | operator_wait/estop
+통과 | approach | internet | together | manual | operator_wait/internet_lost
+통과 | approach | internet | together | auto | operator_wait/internet_lost
+통과 | approach | internet | late_cancel | manual | operator_wait/estop
+통과 | approach | internet | late_cancel | auto | operator_wait/estop
+통과 | approach | cctv | estop_first | manual | operator_wait/estop
+통과 | approach | cctv | estop_first | auto | operator_wait/estop
+통과 | approach | cctv | together | manual | operator_wait/cctv_lost
+통과 | approach | cctv | together | auto | operator_wait/cctv_lost
+통과 | approach | cctv | late_cancel | manual | operator_wait/estop
+통과 | approach | cctv | late_cancel | auto | operator_wait/estop
+통과 | approach | a_silent | estop_first | manual | operator_wait/estop
+통과 | approach | a_silent | estop_first | auto | operator_wait/estop
+통과 | approach | a_silent | late_cancel | manual | halting/robot_state_lost 잠금
+통과 | approach | a_silent | late_cancel | auto | halting/robot_state_lost 잠금
+통과 | approach | a_restart | estop_first | manual | operator_wait/estop
+통과 | approach | a_restart | estop_first | auto | operator_wait/estop
+통과 | approach | a_restart | late_cancel | manual | halting/robot_state_lost 잠금
+통과 | approach | a_restart | late_cancel | auto | halting/robot_state_lost 잠금
+통과 | approach | c_restart | estop_first | manual | operator_wait/restart 잠금
+통과 | approach | c_restart | estop_first | auto | operator_wait/restart 잠금
+통과 | approach | c_restart | late_cancel | manual | cancelling/restart 잠금
+통과 | approach | c_restart | late_cancel | auto | cancelling/restart 잠금
+통과 | receipt | internet | estop_first | manual | operator_wait/internet_lost
+통과 | receipt | internet | estop_first | auto | operator_wait/internet_lost
+통과 | receipt | internet | together | manual | operator_wait/internet_lost
+통과 | receipt | internet | together | auto | operator_wait/internet_lost
+통과 | receipt | internet | late_cancel | manual | operator_wait/internet_lost
+통과 | receipt | internet | late_cancel | auto | operator_wait/internet_lost
+통과 | receipt | cctv | estop_first | manual | operator_wait/cctv_lost
+통과 | receipt | cctv | estop_first | auto | operator_wait/cctv_lost
+통과 | receipt | cctv | together | manual | operator_wait/cctv_lost
+통과 | receipt | cctv | together | auto | operator_wait/cctv_lost
+통과 | receipt | cctv | late_cancel | manual | operator_wait/cctv_lost
+통과 | receipt | cctv | late_cancel | auto | operator_wait/cctv_lost
+통과 | receipt | a_silent | estop_first | manual | operator_wait/internet_lost
+통과 | receipt | a_silent | estop_first | auto | operator_wait/internet_lost
+통과 | receipt | a_silent | late_cancel | manual | operator_wait/internet_lost
+통과 | receipt | a_silent | late_cancel | auto | operator_wait/internet_lost
+통과 | receipt | a_restart | estop_first | manual | operator_wait/robot_session_changed
+통과 | receipt | a_restart | estop_first | auto | operator_wait/robot_session_changed
+통과 | receipt | a_restart | late_cancel | manual | operator_wait/robot_session_changed
+통과 | receipt | a_restart | late_cancel | auto | operator_wait/robot_session_changed
+통과 | receipt | c_restart | estop_first | manual | receipt/restart 잠금
+통과 | receipt | c_restart | estop_first | auto | receipt/restart 잠금
+통과 | receipt | c_restart | late_cancel | manual | receipt/restart 잠금
+통과 | receipt | c_restart | late_cancel | auto | receipt/restart 잠금
+통과 | returning | internet | estop_first | manual | operator_wait/estop_return
+통과 | returning | internet | estop_first | auto | operator_wait/estop_return
+통과 | returning | internet | together | manual | operator_wait/estop_return
+통과 | returning | internet | together | auto | operator_wait/estop_return
+통과 | returning | internet | late_cancel | manual | operator_wait/estop_return
+통과 | returning | internet | late_cancel | auto | operator_wait/estop_return
+통과 | returning | cctv | estop_first | manual | operator_wait/estop_return
+통과 | returning | cctv | estop_first | auto | operator_wait/estop_return
+통과 | returning | cctv | together | manual | operator_wait/estop_return
+통과 | returning | cctv | together | auto | operator_wait/estop_return
+통과 | returning | cctv | late_cancel | manual | operator_wait/estop_return
+통과 | returning | cctv | late_cancel | auto | operator_wait/estop_return
+통과 | returning | a_silent | estop_first | manual | operator_wait/estop_return
+통과 | returning | a_silent | estop_first | auto | operator_wait/estop_return
+통과 | returning | a_silent | late_cancel | manual | await_stop/robot_state_lost 잠금
+통과 | returning | a_silent | late_cancel | auto | await_stop/robot_state_lost 잠금
+통과 | returning | a_restart | estop_first | manual | operator_wait/estop_return
+통과 | returning | a_restart | estop_first | auto | operator_wait/estop_return
+통과 | returning | a_restart | late_cancel | manual | moving/robot_state_lost 잠금
+통과 | returning | a_restart | late_cancel | auto | moving/robot_state_lost 잠금
+통과 | returning | c_restart | estop_first | manual | operator_wait/restart 잠금
+통과 | returning | c_restart | estop_first | auto | operator_wait/restart 잠금
+통과 | returning | c_restart | late_cancel | manual | cancelling/restart 잠금
+통과 | returning | c_restart | late_cancel | auto | cancelling/restart 잠금
+72/72 통과 (가짜 A·시계, ROS·실물 미확인)

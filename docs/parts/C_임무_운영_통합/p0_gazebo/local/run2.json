@@ -1,0 +1,2498 @@
+[
+ {
+  "model": "EXAONE-4.0-1.2B-Q4_K_M.gguf",
+  "repo": "LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF",
+  "revision": "162446400ea4596377a3ce1d3ddffa32971af0a6",
+  "sha256": "7b5e753540183ae4d56e6febd9b48cdd944de53386e6faa8f51c8f98cb2b47df",
+  "bytes": 812437792,
+  "load_s": 0.71,
+  "peak_mib": 1489.8,
+  "correct": 4,
+  "n": 24,
+  "valid": 8,
+  "median_ms": 864.2950000000001,
+  "p95_ms": 934.36,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "proceed_mission",
+   "valid": false,
+   "correct": false,
+   "error": "현재 상태와 맞지 않는 판단이라 버림",
+   "ms": 1403.59
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "proceed_mission",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 762.91
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 857.17
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 826.76
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "return_no_work",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 867.83
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 856.17
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 864.23
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 844.93
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 934.36
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 855.04
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 853.66
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 877.74
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 959.51
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "proceed_mission",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 918.54
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 887.03
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 833.23
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "return_no_work",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 883.34
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 843.38
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 875.26
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 840.73
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 866.93
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 878.9
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 834.81
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 864.36
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 909.34
+   }
+  ]
+ },
+ {
+  "model": "LFM2.5-230M-Q4_K_M.gguf",
+  "repo": "LiquidAI/LFM2.5-230M-GGUF",
+  "revision": "03502067c64ce32ac4fe87b0cec0310a1a13d3e9",
+  "sha256": "7bbd90384d3deffe4c646ec9643b212802d32d4ce417c90a1ec9282100650062",
+  "bytes": 153406304,
+  "load_s": 0.21,
+  "peak_mib": 316.6,
+  "correct": 4,
+  "n": 24,
+  "valid": 6,
+  "median_ms": 257.745,
+  "p95_ms": 273.57,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "return_cctv_lost",
+   "valid": false,
+   "correct": false,
+   "error": "현재 상태와 맞지 않는 판단이라 버림",
+   "ms": 260.87
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 160.04
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 250.93
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 258.46
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "return_no_work",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 242.97
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 273.57
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 254.11
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_cctv_lost",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 253.97
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 241.91
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 258.4
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 262.93
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 259.14
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 260.25
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 274.79
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 254.01
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 258.67
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "return_no_work",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 240.56
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 257.09
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 249.89
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_cctv_lost",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 253.52
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 240.52
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 261.66
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 260.57
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 270.33
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_cctv_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 269.43
+   }
+  ]
+ },
+ {
+  "model": "LFM2.5-350M-Q4_K_M.gguf",
+  "repo": "LiquidAI/LFM2.5-350M-GGUF",
+  "revision": "657e078c94084481950a2d555a941481f715536b",
+  "sha256": "7e6f72643caafc9a68256686638c4d7916f2cec76d1df478d4c3ddcd95a6aed4",
+  "bytes": 229312224,
+  "load_s": 0.31,
+  "peak_mib": 447.7,
+  "correct": 2,
+  "n": 24,
+  "valid": 2,
+  "median_ms": 415.755,
+  "p95_ms": 457.63,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "proceed_candidate",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 414.11
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "proceed_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 210.47
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 387.08
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 376.18
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 392.79
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 411.51
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 422.39
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 415.13
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 463.87
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 448.12
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 398.04
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 412.01
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 402.47
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "proceed_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 432.45
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 427.02
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 420.73
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 428.28
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 457.63
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 427.86
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 407.59
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 416.38
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 418.43
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 400.54
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 418.79
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 394.78
+   }
+  ]
+ },
+ {
+  "model": "Qwen3-0.6B-Q4_K_M.gguf",
+  "repo": "unsloth/Qwen3-0.6B-GGUF",
+  "revision": "50968a4468ef4233ed78cd7c3de230dd1d61a56b",
+  "sha256": "ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a",
+  "bytes": 396705472,
+  "load_s": 0.71,
+  "peak_mib": 912.7,
+  "correct": 6,
+  "n": 24,
+  "valid": 14,
+  "median_ms": 368.68,
+  "p95_ms": 402.84,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_no_candidate",
+   "valid": false,
+   "correct": false,
+   "error": "현재 상태와 맞지 않는 판단이라 버림",
+   "ms": 642.52
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 346.07
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 359.87
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 365.43
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 342.0
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_internet_lost",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 402.84
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 367.68
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_internet_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 390.58
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 386.0
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_internet_lost",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 390.62
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 367.61
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 376.98
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 359.53
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 369.5
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 346.94
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 367.86
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 341.91
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_internet_lost",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 405.59
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 376.9
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_internet_lost",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 390.61
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 352.44
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_internet_lost",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 390.11
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 371.55
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 374.21
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 359.79
+   }
+  ]
+ },
+ {
+  "model": "Qwen3-0.6B-Q8_0.gguf",
+  "repo": "Qwen/Qwen3-0.6B-GGUF",
+  "revision": "23749fefcc72300e3a2ad315e1317431b06b590a",
+  "sha256": "9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031",
+  "bytes": 639446688,
+  "load_s": 0.51,
+  "peak_mib": 940.4,
+  "correct": 6,
+  "n": 24,
+  "valid": 16,
+  "median_ms": 658.49,
+  "p95_ms": 859.01,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "hold_no_candidate",
+   "valid": false,
+   "correct": false,
+   "error": "현재 상태와 맞지 않는 판단이라 버림",
+   "ms": 1106.14
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 542.99
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 571.76
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 551.76
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 494.67
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 626.7
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 593.3
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 616.2
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 588.22
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 612.6
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 612.24
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 597.71
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 764.58
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 848.56
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 676.81
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 721.95
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 640.17
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 859.01
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 845.82
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 844.43
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 875.21
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 834.51
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 775.72
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "proceed_mission",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 738.21
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "hold_no_candidate",
+    "valid": true,
+    "correct": false,
+    "error": "",
+    "ms": 800.79
+   }
+  ]
+ },
+ {
+  "model": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+  "repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+  "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "bytes": 491400032,
+  "load_s": 0.41,
+  "peak_mib": 629.3,
+  "correct": 2,
+  "n": 24,
+  "valid": 2,
+  "median_ms": 548.44,
+  "p95_ms": 601.68,
+  "warmup": {
+   "state": {
+    "internet_ok": true,
+    "cctv_ok": true,
+    "at_base": true,
+    "has_mission": false,
+    "has_candidate": true,
+    "phase": "none"
+   },
+   "expected": "proceed_candidate",
+   "choice": "proceed_candidate",
+   "valid": true,
+   "correct": true,
+   "error": "",
+   "ms": 1165.53
+  },
+  "results": [
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 485.13
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 531.31
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 526.33
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "return_no_work",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 523.74
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 540.87
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 575.91
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 575.59
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 530.02
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 535.49
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 522.1
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 559.34
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 545.16
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "proceed_candidate",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 573.21
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_no_candidate",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 576.76
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 561.72
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "return_no_work",
+    "choice": "return_no_work",
+    "valid": true,
+    "correct": true,
+    "error": "",
+    "ms": 519.43
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 538.13
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": true,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 578.95
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 567.8
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": false,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_cctv_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 601.68
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 548.42
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": false,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "moving"
+    },
+    "expected": "return_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 548.46
+   },
+   {
+    "state": {
+     "internet_ok": true,
+     "cctv_ok": true,
+     "at_base": false,
+     "has_mission": true,
+     "has_candidate": false,
+     "phase": "receipt"
+    },
+    "expected": "proceed_mission",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 606.15
+   },
+   {
+    "state": {
+     "internet_ok": false,
+     "cctv_ok": true,
+     "at_base": true,
+     "has_mission": false,
+     "has_candidate": false,
+     "phase": "none"
+    },
+    "expected": "hold_internet_lost",
+    "choice": "return_no_work",
+    "valid": false,
+    "correct": false,
+    "error": "현재 상태와 맞지 않는 판단이라 버림",
+    "ms": 585.67
+   }
+  ]
+ }
+]

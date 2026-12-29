@@ -157,6 +157,7 @@ def main(argv=None):
     print(f'기록 화면: http://127.0.0.1:{port}/  (가짜 모델, 외부 연결 없음)', flush=True)
     feed = DecisionFeed(f'http://127.0.0.1:{port}', '')
     judge = oi.OnboardInference(
+        benchmark=True,  # exercise the two fake servers together
         environ={'ANTHROPIC_API_KEY': FAKE_KEY, 'ONBOARD_LOCAL_PORT': str(model_port)},
         probe=lambda: SWITCH['internet'],
         api=lambda facts, call: oi.ask_api(

@@ -1,36 +1,39 @@
 """
-온보드 참고 판단: Haiku API 와 로컬 모델에 동시에 묻고, 인터넷 상태를 따로 살핀다.
+온보드 참고 판단: 온라인 Haiku API와 예외 시 로컬 모델을 사용하고, 인터넷 상태를 따로 살핀다.
 
 C 임의, 다른 파트 미합의 (시간·주기·선택지·포트 모두). 결과는 참고 의견이다. 이 모듈은 로봇에 아무
 명령도 하지 않으며, 인터넷이 끊겼을 때의 복귀와 안전 판단은 부르는 쪽(mission_node)이 강제한다.
 
     judge = OnboardInference()          # 바로 돌아온다. 점검·API·로컬 스레드가 따로 돈다
     judge.update(context)               # 막히지 않는다. 주기적으로 부른다
-      context: {mission_id: str, phase: str, at_base: bool, cctv_ok: bool, candidate_id: str}
+      context: {mission_id: str, phase: str, at_base: bool, cctv_ok: bool, candidate_id: str, advice_allowed: bool}
       반환:    {internet_ok: bool, api: str, local: str, api_reason: str, local_reason: str}
       api·local 은 'proceed' | 'hold' | 'return_base' | 'unavailable'
-    judge.close()                       # 막히지 않는다
+    judge.close()                       # 로컬 프로세스 종료 시 최대 2초 대기
 
 - internet_ok 는 공인 IP 로 TCP 연결만 해 보는 점검이며 API 결과와 무관하다. 첫 점검이 끝나기
   전에도 False 이다. 두 번 연달아 실패하면 False, 한 번 성공하면 True 이다.
-- 모델은 CHOICES 의 이름 하나만 고른다. 자유 문장·좌표·명령은 받지 않고, *_reason 은 이 파일의 고정
+- API는 CHOICES 중 하나를 고른다. 운영 중 로컬 모델은 점검 항목 A/B만 고른다. 자유 문장·좌표·명령은 받지 않고, *_reason 은 이 파일의 고정
   문구다. 현재 입력과 맞지 않는 선택(예: 인터넷이 끊겼는데 proceed)은 버린다.
 - 모델에는 임무·대상 ID 를 보내지 않고 있음/없음만 보낸다. 키와 응답 원문은 기록하지 않는다.
-- context 가 바뀌면 이전 결과와 진행 중 요청을 버린다. 같은 context 는 REFRESH_SEC 마다만 다시 묻는다.
+- context 가 바뀌면 이전 결과와 진행 중 요청을 버린다. API는 같은 context 에 REFRESH_SEC 마다만 다시 묻는다.
 
 환경 변수
   ANTHROPIC_API_KEY     없으면 api 만 'unavailable' 이다
+  ONBOARD_MODEL_FILE    예외 시 실행할 GGUF 경로 (LLAMA_SERVER, ONBOARD_THREADS 선택)
   ONBOARD_LOCAL_PORT    로컬 llama-server 포트 (기본 18081). 주소는 127.0.0.1 로 고정이다
   ONBOARD_NET_TARGETS   인터넷 점검 대상 'IP:포트,IP:포트' (기본 1.1.1.1:443,8.8.8.8:443)
 
 공식 anthropic SDK 대신 표준 라이브러리로 직접 부른다. package.xml 에 의존을 더하지 않기 위해서다.
 """
 from http.client import HTTPConnection, HTTPSConnection
+from robot_mission.local_process import local_server
 import ipaddress
 import json
 import os
 import re
 import socket
+import subprocess
 import threading
 import time
 
@@ -44,6 +47,7 @@ NET_TARGETS = '1.1.1.1:443,8.8.8.8:443'
 
 # 아래 시간은 모두 C 임의(초, 단조 시계). 실제 API·Pi 에서 잰 값이 아니다.
 API_TIMEOUT_SEC = 8.0
+WAIT_SEC = 3.0
 LOCAL_TIMEOUT_SEC = 15.0
 API_GAP_SEC = 5.0                   # 요청 시작 사이 최소 간격
 LOCAL_GAP_SEC = 2.0
@@ -186,9 +190,28 @@ def _reply(data):
 
 def ask_api(facts, call, key, connection=None):
     """Anthropic Messages API 한 번. thinking 은 기본값(adaptive)에 effort low 로 줄인다."""
+    return _messages(facts, call, {'x-api-key': key}, connection)
+
+
+def ask_haiku_cli(facts, call, connection=None):
+    """Use the signed-in Anthropic Console CLI. Never log or cache credentials."""
+    try:
+        proc = subprocess.run(
+            ['ant', 'auth', 'print-credentials', '--access-token'],
+            capture_output=True, stdin=subprocess.DEVNULL, timeout=call.left(),
+            text=True, encoding='utf-8')
+        token = proc.stdout.rstrip('\r\n')
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        raise _Failed('Anthropic CLI 인증 불가', CONFIG_BACKOFF_SEC) from None
+    if proc.returncode or not re.fullmatch(r'[a-zA-Z0-9._~+/-]+=*', token):
+        raise _Failed('Anthropic CLI 인증 확인 필요', CONFIG_BACKOFF_SEC)
+    return _messages(facts, call, {'Authorization': 'Bearer ' + token}, connection)
+
+
+def _messages(facts, call, auth, connection):
     conn = (connection or (lambda t: HTTPSConnection(API_HOST, timeout=t)))(call.left())
     status, after, data = _post(
-        conn, '/v1/messages', {'x-api-key': key, 'anthropic-version': API_VERSION},
+        conn, '/v1/messages', {**auth, 'anthropic-version': API_VERSION},
         {'model': API_MODEL, 'max_tokens': 1024, 'system': SYSTEM,
          'output_config': {'effort': 'low', 'format': {'type': 'json_schema', 'schema': SCHEMA}},
          'messages': [{'role': 'user', 'content': json.dumps(facts)}]}, call)
@@ -215,15 +238,63 @@ def ask_api(facts, call, key, connection=None):
 
 
 def ask_local(facts, call, port):
-    """이 기기의 llama-server(OpenAI 호환) 한 번."""
+    """Validate a local answer before making it available to mission control."""
+    return _choice(local_completion(facts, call, port), facts)
+
+
+ACTION_SCHEMA = {'type': 'object', 'additionalProperties': False, 'required': ['choice'],
+                 'properties': {'choice': {'type': 'string',
+                                           'enum': ['proceed', 'hold', 'return_base']}}}
+
+
+def action_prompt(facts):
+    link = 'connected' if facts['internet_ok'] and facts['cctv_ok'] else 'disconnected'
+    work = 'delivery' if facts['has_mission'] or facts['has_candidate'] else 'no job'
+    location = 'at base' if facts['at_base'] else 'away'
+    return ("""Pick a robot action. Follow the table. Answer JSON only.
+disconnected, delivery, at base: hold
+disconnected, no job, at base: hold
+disconnected, delivery, away: return_base
+disconnected, no job, away: return_base
+connected, no job, at base: hold
+connected, no job, away: return_base
+connected, delivery, at base: proceed
+connected, delivery, away: proceed
+""" + f"Robot: {link}, {work}, {location}. Action:")
+
+
+def operator_advice(facts, call, port):
+    """Only offer operator checks, never a motion verdict."""
+    choices = {'A': '인터넷 연결 확인 필요', 'B': '인터넷과 CCTV 입력 확인 필요'}
+    expected = 'A' if facts['cctv_ok'] else 'B'
+    camera = 'available' if facts['cctv_ok'] else 'unavailable'
+    prompt = ('Classify the incident. Which check should the operator perform?\n'
+              'A: Check internet only (CCTV available).\n'
+              'B: Check both internet and CCTV (CCTV unavailable).\n'
+              f'Incident: Internet down. CCTV {camera}. Answer A or B in JSON.')
+    schema = dict(ACTION_SCHEMA, properties={'choice': {'type': 'string', 'enum': list(choices)}})
+    raw = local_completion(facts, call, port, advisory=(prompt, schema))
+    if json.loads(raw) != {'choice': expected}:
+        raise _Failed('입력과 다른 로컬 의견을 거절함')
+    return 'hold', choices[expected]
+
+
+def local_completion(facts, call, port, *, actions=False, advisory=None):
+    """Raw local model output for evaluation. Never pass it to navigation."""
+    messages = ([{'role': 'user', 'content': action_prompt(facts)}] if actions else
+                [{'role': 'system', 'content': SYSTEM},
+                 {'role': 'user', 'content': json.dumps(facts)}])
+    schema = ACTION_SCHEMA if actions else SCHEMA
+    if advisory:
+        prompt, schema = advisory
+        messages = [{'role': 'user', 'content': prompt}]
     status, _, data = _post(
         HTTPConnection(LOCAL_HOST, port, timeout=call.left()), '/v1/chat/completions', {},
         {'model': LOCAL_MODEL, 'max_tokens': 64, 'temperature': 0,
          'chat_template_kwargs': {'enable_thinking': False},
          'response_format': {'type': 'json_schema', 'json_schema': {
-             'name': 'opinion', 'strict': True, 'schema': SCHEMA}},
-         'messages': [{'role': 'system', 'content': SYSTEM},
-                      {'role': 'user', 'content': json.dumps(facts)}]}, call)
+             'name': 'opinion', 'strict': True, 'schema': schema}},
+         'messages': messages}, call)
     if status == 503:
         raise _Failed('로컬 모델 준비 중')
     if status != 200:
@@ -235,13 +306,14 @@ def ask_local(facts, call, port):
         raise _Failed('응답 형식 오류') from None
     if finish != 'stop':
         raise _Failed('응답이 완성되지 않음')
-    return _choice(text, facts)
+    return text
 
 
 class _Judge:
     """묻는 스레드 하나. 동시에 한 요청만 하고, 최신 context 의 결과만 내놓는다."""
 
-    def __init__(self, name, ask, timeout, gap, no_server):
+    def __init__(self, name, ask, timeout, gap, no_server, *, once=False):
+        self.once, self.done = once, False
         self._ask, self._timeout, self._gap, self._no_server = ask, timeout, gap, no_server
         self._cond = threading.Condition()
         self._want = self._call = self._result = None   # (key, facts), _Call, (판단, 문구, 시각)
@@ -254,6 +326,8 @@ class _Judge:
         with self._cond:
             if self._closed or key == (self._want and self._want[0]):
                 return
+            if self.once:
+                self.done, self._error = False, ''
             self._want = None if key is None else (key, facts)
             self._result, call = None, self._call
             self._cond.notify()
@@ -266,6 +340,8 @@ class _Judge:
         with self._cond:
             if self._result and now - self._result[2] < TTL_SEC:
                 return self._result[:2]
+            if self.done and self._result:
+                return UNAVAILABLE, '참고 의견 만료'
             if self._call and now >= self._call.deadline:
                 return UNAVAILABLE, '응답 시간 초과'
             return UNAVAILABLE, self._error or '판단을 기다리는 중'
@@ -284,9 +360,12 @@ class _Judge:
         if call:
             call.abort()
 
+    def wait_closed(self):
+        self._thread.join(timeout=2)
+
     def _due(self):
         """지금 물을 때까지 남은 초. 물을 것이 없으면 None."""
-        if not self._want:
+        if not self._want or self.done:
             return None
         at = self._next
         if self._result:
@@ -310,6 +389,7 @@ class _Judge:
                     if wait is not None:        # 다만 서버가 준 대기 시간은 지킨다
                         self._next = max(self._next, time.monotonic() + wait)
                     continue
+                self.done = self.once
                 now = time.monotonic()
                 if result:
                     self._result, self._error, self._fails = (*result, now), '', 0
@@ -406,11 +486,13 @@ def _key(environ):
 class OnboardInference:
     """파일 맨 위 설명 참고. 인자는 시험용이며 실제로는 비워 둔다."""
 
-    def __init__(self, *, environ=None, probe=None, api=None, local=None):
+    def __init__(self, *, environ=None, probe=None, api=None, local=None, benchmark=False):
         """스레드를 시작하고 바로 돌아온다."""
         environ = os.environ if environ is None else environ
         self._closed = False
         key, self._api_off = _key(environ)
+        if api is ask_haiku_cli:
+            self._api_off = ''
         port = environ.get('ONBOARD_LOCAL_PORT', '').strip() or str(LOCAL_PORT)
         valid = re.fullmatch(r'[0-9]{1,5}', port) and 0 < int(port) < 65536
         self._local_off = '' if valid else '로컬 포트 설정 오류'
@@ -421,21 +503,35 @@ class OnboardInference:
                 targets = []                    # 설정이 틀리면 끊긴 것으로 본다
             probe = (lambda: tcp_probe(targets))
         api = api or (lambda facts, call: ask_api(facts, call, key))
+        self.benchmark = benchmark
+        self._pending = self._attempted = self._active = None
+        self.local_requests = 0
+        if not benchmark and local is None:
+            config = {k: environ.get(k, '') for k in
+                      ('ONBOARD_MODEL_FILE', 'ONBOARD_THREADS', 'LLAMA_SERVER')}
+            if not config['ONBOARD_MODEL_FILE'] and valid:
+                self._local_off = '로컬 모델 미설정'
+
+            def consult(facts, call):
+                with local_server(config, int(port), call):
+                    return operator_advice(facts, call, int(port))
+            local = consult
         local = local or (lambda facts, call: ask_local(facts, call, int(port)))
         self._api = _Judge('onboard-api', api, API_TIMEOUT_SEC, API_GAP_SEC,
                            'API 서버에 연결하지 못함')
         self._local = _Judge('onboard-local', local, LOCAL_TIMEOUT_SEC, LOCAL_GAP_SEC,
-                             '로컬 모델 서버가 없음')
+                             '로컬 모델 서버가 없음', once=not benchmark)
         self._net = _Internet(probe, self._api.retry_now)
         self._net.start()
 
-    def update(self, context):
+    def update(self, context, *, simulated_internet=None, api_enabled=True):
         """최신 상태를 넘기고 지금까지의 판단을 받는다. 네트워크를 기다리지 않고 예외도 내지 않는다."""
         context = context if isinstance(context, dict) else {}
         mission, phase, candidate = (
             v if isinstance(v, str) else ''
             for v in (context.get(k) for k in ('mission_id', 'phase', 'candidate_id')))
-        online = self._net.ok()
+        # Gazebo injects transitions synchronously so old results expire on that tick.
+        online = self._net.ok() if simulated_internet is None else simulated_internet
         facts = {
             'internet_ok': online is True, 'cctv_ok': context.get('cctv_ok') is True,
             'at_base': context.get('at_base') is True, 'has_mission': bool(mission),
@@ -445,20 +541,45 @@ class OnboardInference:
         if self._closed:
             api = local = (UNAVAILABLE, '종료됨')
         else:
-            # 첫 인터넷 점검 전에는 둘 다 묻지 않는다. 그 뒤 같은 update 에서 함께 시작한다.
-            api = self._side(self._api, key, facts, self._api_off or (
+            api = self._side(self._api, key, facts, ('API 비활성' if not api_enabled else self._api_off) or (
                 '' if online else '인터넷 확인 중' if online is None else '인터넷 연결 안 됨'))
-            local = self._side(self._local, key, facts, self._local_off or (
-                '인터넷 확인 중' if online is None else ''))
+            off = self._local_off or ('인터넷 확인 중' if online is None else '')
+            if not self.benchmark:
+                eligible = (not off and online is False and mission and phase == 'operator_wait'
+                            and context.get('at_base') is False
+                            and context.get('advice_allowed') is True)
+                waiting = self._demand(key, eligible)
+                off = off or waiting
+            local = self._side(self._local, key, facts, off)
         return {'internet_ok': facts['internet_ok'] and not self._closed,
                 'api': api[0], 'local': local[0], 'api_reason': api[1], 'local_reason': local[1]}
 
+    def _demand(self, key, eligible):
+        """Only one attempt per mission, including interrupted or failed requests."""
+        if self._active != key or not eligible:
+            self._active = None
+        if self._active:
+            return ''
+        if not eligible or self._attempted == key[0]:
+            self._pending = None
+            return '로컬 모델 대기'
+        now = time.monotonic()
+        if not self._pending or self._pending[0] != key:
+            self._pending = key, now
+        if now - self._pending[1] < WAIT_SEC:
+            return '운영자 대기 상태 확인 중'
+        self._attempted, self._active = key[0], key
+        self.local_requests += 1
+        return ''
+
     def close(self):
-        """진행 중 요청을 끊고 스레드를 끝내게 한다. 기다리지 않으며 여러 번 불러도 된다."""
+        """Cancel work and allow an owned child to be reaped during shutdown."""
         self._closed = True
         self._net.close()
         self._api.close()
         self._local.close()
+        if not self.benchmark:
+            self._local.wait_closed()
 
     @staticmethod
     def _side(judge, key, facts, off):

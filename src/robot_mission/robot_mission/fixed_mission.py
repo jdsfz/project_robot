@@ -1133,6 +1133,41 @@ class Controller:
             self._record('resume_return', m)
             return [], Command('move', m.goal, m.session, m.point, goal_seq=m.goal_seq)
 
+    def open_idle_return(self, mid, inputs, *, now, lost, estop_ns=0):
+        """
+        Open a return to base while no mission is open (P0-6, opt-in by the bridge).
+
+        It is an ordinary mission already on its way back (point base, unreceived, never
+        issued a handover), so claim, stop evidence, e-stop, lock and restart rules apply
+        unchanged and it ends as unreceived. Refused after a mission that ended as
+        cancelled (the operator or an e-stop decided), unless C itself dropped it for the
+        lost link, and after an emergency stop seen since the newest mission (estop_ns,
+        ROS ns). The caller checks position and standstill. The target is a placeholder
+        that no track matches. C provisional (C 임의, 다른 파트 미합의).
+        Return refusal reasons, or [] when the base goal may be claimed.
+        """
+        with self._transaction(now) as m:
+            self._watch(m, now, inputs)
+            if m and m.phase not in CLOSED:
+                reasons = ['active_mission']
+            elif self._clock_fault:
+                reasons = ['clock_reversed']
+            else:
+                reasons = dispatch.robot_unmet(inputs, inputs.robot_session, now,
+                                               self.freshness)
+                if m and m.phase == 'cancelled' and m.reason not in dispatch.ONBOARD_LOST:
+                    reasons.append('operator_decides')
+                if estop_ns and (not m or estop_ns >= m.last_ns):
+                    reasons.append('estop_seen')
+            if reasons:
+                return reasons
+            self._log('idle_return', now, {'mission': mid, 'reason': lost})
+            self._record('idle_return', Mission(
+                mid, ('onboard_idle', self.run_id, -1), inputs.robot_session,
+                point='base', unreceived=True, last_ns=now, mode='operator',
+                basis={'idle_return': lost}, reason=lost))
+            return []
+
     def return_unreceived(self, request_id, operator, inputs, *, now):
         """Operator approval in operator_wait to go back without receipt.
 

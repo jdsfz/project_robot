@@ -4,10 +4,8 @@
 #
 #   bash tools/c_link_eval/start_local_model.sh --check          # 파일만 확인하고 끝낸다
 #   bash tools/c_link_eval/start_local_model.sh                  # 모델 서버만 띄운다
-#   bash tools/c_link_eval/start_local_model.sh -- <명령> ...    # 서버와 명령을 함께 시작한다
+#   bash tools/c_link_eval/start_local_model.sh -- <명령> ...    # 명령만 시작하고 모델은 필요 시 임무 노드가 실행한다
 #     예: ... -- ros2 run robot_mission mission_node
-#     명령이 끝나면 서버도 끈다. 서버를 못 띄워도 명령은 그대로 돈다 (로컬 판단만 unavailable).
-#     모델을 읽는 동안에도 기다리지 않는다. 그동안 로컬 판단은 '로컬 모델 준비 중'이다.
 #
 # 환경 변수
 #   ONBOARD_MODEL_FILE   GGUF 파일 (필수). 추천: LGAI-EXAONE/EXAONE-4.0-1.2B-GGUF 의
@@ -53,13 +51,6 @@ case ${1:-} in
   --)
     shift
     [ $# -gt 0 ] || die "-- 뒤에 명령이 없음"
-    if check; then
-      serve >&2 &
-      PID=$!
-      trap 'kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null' EXIT
-    else
-      echo "[로컬 모델] 서버 없이 명령만 시작" >&2
-    fi
-    "$@" ;;
+    exec "$@" ;;
   *) die "사용법: $0 [--check | -- 명령 ...]" ;;
 esac

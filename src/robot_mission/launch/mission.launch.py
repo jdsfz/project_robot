@@ -45,6 +45,21 @@ D dashboard TCP server (12-19, [C 제안] D 미합의 — 협업요청 C-D1.6):
 
   ros2 launch robot_mission mission.launch.py env:=mock d_tcp_port:=18765   # free port
   ros2 launch robot_mission mission.launch.py env:=gazebo d_tcp_enable:=false
+
+P0, single AMR in Gazebo (12-29, C 임의, 다른 파트 미합의; off by default):
+  p0:=true         gazebo only, use_sim_time true only, and params_file must be given (the
+                   12-21 demo file below; the default mission.gazebo.yaml has another layout).
+                   Passes p0_enabled, p0_locker and p0_haiku (bool) to mission_node. The node
+                   itself checks at start that ROS stays on this PC
+                   (ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST); this launch does not.
+  p0_locker:=true  needs p0. Also passes sim_locker_enabled true and
+                   point_handover [-0.40, 2.9, 0.0] (the tools/demo_front LOCKER=1 values).
+  p0_haiku:=true   needs p0. Only the flag is passed; no key is read or set here.
+  Without p0:=true none of these parameters is passed and nothing else changes.
+
+  f=$(ros2 pkg prefix robot_mission)/share/robot_mission/config/mission.gazebo_demo.yaml
+  ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ros2 launch robot_mission mission.launch.py \
+      env:=gazebo params_file:=$f p0:=true p0_locker:=true p0_haiku:=true
 """
 
 import os
@@ -67,6 +82,9 @@ TOPIC_PARAMS = {
     'stalled_topic': '/nav/stalled',
     'stop_reason_topic': '/safety/stop_reason',
 }
+# [C 임의, 다른 파트 미합의] p0_locker 의 인계점 (map, m·rad). tools/demo_front 의 LOCKER=1 과 같은 값.
+P0_LOCKER_HANDOVER = (-0.40, 2.9, 0.0)
+P0_ARGS = ('p0', 'p0_locker', 'p0_haiku')
 
 
 def default_params_file(env):
@@ -74,6 +92,16 @@ def default_params_file(env):
     from ament_index_python.packages import get_package_share_directory
     share = get_package_share_directory('robot_mission')
     return os.path.join(share, 'config', f'mission.{env}.yaml')
+
+
+def pick_params_file(env, params_file, p0='false'):
+    """Return the given params_file, else the installed default. p0 needs it given."""
+    if params_file:
+        return params_file
+    if p0 == 'true':
+        raise ValueError('p0:=true needs params_file:=<share>/config/mission.gazebo_demo.yaml '
+                         '(the default mission.gazebo.yaml has another layout)')
+    return default_params_file(env)
 
 
 def _flag(name, value):
@@ -118,7 +146,8 @@ def _port(value):
 
 def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='auto',
          use_fake_b='auto', demo_approve_once='auto', demo_clock='false', travel_sec='1.0',
-         d_tcp_enable='auto', d_tcp_port=''):
+         d_tcp_enable='auto', d_tcp_port='', p0='false', p0_locker='false',
+         p0_haiku='false'):
     """
     Decide which nodes to start. Plain dicts so tests can check them without ROS.
 
@@ -133,6 +162,12 @@ def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='au
     tcp_enable = _auto('d_tcp_enable', d_tcp_enable, None)
     tcp_port = _port(d_tcp_port)
     namespace = namespace.strip()
+    p0, locker, haiku = (_flag(name, value) for name, value in zip(
+        P0_ARGS, (p0, p0_locker, p0_haiku)))
+    if (locker or haiku) and not p0:
+        raise ValueError('p0_locker and p0_haiku need p0:=true')
+    if p0 and env != 'gazebo':
+        raise ValueError(f'env={env}: p0 is gazebo only')
 
     if env == 'mock':
         fake_b = _auto('use_fake_b', use_fake_b, True)
@@ -149,6 +184,8 @@ def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='au
         if env == 'real':
             if sim_time:
                 raise ValueError('env=real: use_sim_time must be false')
+        if p0 and not sim_time:
+            raise ValueError('p0: use_sim_time must be true (Gazebo /clock)')
 
     mission_params = {
         'env': env,
@@ -162,6 +199,12 @@ def plan(env, *, params_file, namespace='', db_path=':memory:', use_sim_time='au
         mission_params['d_tcp_enable'] = tcp_enable
     if tcp_port is not None:
         mission_params['d_tcp_port'] = tcp_port
+    # [C 임의, 다른 파트 미합의] P0: only with p0:=true, so the default run is unchanged.
+    if p0:
+        mission_params.update(p0_enabled=True, p0_locker=locker, p0_haiku=haiku)
+        if locker:
+            mission_params['sim_locker_enabled'] = True
+            mission_params['point_handover'] = list(P0_LOCKER_HANDOVER)
     if namespace:
         from_file = _file_params(params_file)
         for key, default in TOPIC_PARAMS.items():
@@ -206,11 +249,11 @@ def _launch(context):
     from launch.actions import RegisterEventHandler
     from launch.event_handlers import OnProcessExit
     from launch_ros.actions import Node
-    arg = {name: context.launch_configurations[name] for name in (
-        'env', 'params_file', 'namespace', 'db_path', 'use_sim_time', 'use_fake_b',
-        'demo_approve_once', 'demo_clock', 'travel_sec', 'd_tcp_enable', 'd_tcp_port')}
+    names = ('env', 'params_file', 'namespace', 'db_path', 'use_sim_time', 'use_fake_b',
+             'demo_approve_once', 'demo_clock', 'travel_sec', 'd_tcp_enable', 'd_tcp_port')
+    arg = {name: context.launch_configurations[name] for name in names + P0_ARGS}
     env = arg.pop('env')
-    params_file = arg.pop('params_file') or default_params_file(env)
+    params_file = pick_params_file(env, arg.pop('params_file'), arg['p0'])
     specs = plan(env, params_file=params_file, **arg)
     print(f'[mission.launch] env={env} params_file={params_file} '
           f'nodes={[s["executable"] for s in specs]}', flush=True)
@@ -250,5 +293,12 @@ def generate_launch_description():
         DeclareLaunchArgument('d_tcp_port', default_value='',
                               description='D TCP server port; empty = params file '
                                           '([C 제안] D 미합의, C-D1.6)'),
+        DeclareLaunchArgument('p0', default_value='false', choices=list(BOOL),
+                              description='single AMR P0, gazebo + sim time + params_file '
+                                          'only ([C 임의] 다른 파트 미합의)'),
+        DeclareLaunchArgument('p0_locker', default_value='false', choices=list(BOOL),
+                              description='needs p0: sim locker and its handover point'),
+        DeclareLaunchArgument('p0_haiku', default_value='false', choices=list(BOOL),
+                              description='needs p0: passes the p0_haiku flag only'),
         OpaqueFunction(function=_launch),
     ])
