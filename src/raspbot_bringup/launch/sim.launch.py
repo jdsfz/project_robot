@@ -75,6 +75,7 @@ def generate_launch_description():
                    parameters=[str(PKG / 'config' / 'battery.yaml'),
                                {'initial_percent': ParameterValue(
                                    LaunchConfiguration('battery'), value_type=float),
+                                'tf_clock': True,
                                 'speed': ParameterValue(
                                    LaunchConfiguration('battery_speed'), value_type=float)}])
 

@@ -115,7 +115,7 @@ def robot(name, folder):
             SetRemap('/tf', 'tf'), SetRemap('/tf_static', 'tf_static'),
             node('safety_monitor', 'safety'),
             node('robot_status'),
-            node('battery_sim', 'battery', **{
+            node('battery_sim', 'battery', tf_clock=True, **{
                 key: ParameterValue(LaunchConfiguration(arg), value_type=float)
                 for key, arg in (('initial_percent', f'{name}_battery'),
                                  ('speed', 'battery_speed'))}),

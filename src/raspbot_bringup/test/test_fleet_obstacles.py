@@ -2,7 +2,9 @@
 from pathlib import Path
 import runpy
 
-from raspbot_bringup.fleet_obstacles import paint
+from project_robot_interfaces.msg import RobotStatus
+from raspbot_bringup.fleet_obstacles import FleetObstacles, paint, ROBOT_R, STUCK_R
+import rclpy
 import yaml
 
 LAUNCH = Path(__file__).parents[1] / 'launch' / 'two_robots_gazebo.launch.py'
@@ -23,3 +25,18 @@ def test_fleet_layer_does_not_erase_the_racks(tmp_path):
         p = params[costmap][costmap]['ros__parameters']
         assert 'fleet_layer' in p['plugins']
         assert p['use_maximum'] is True         # StaticLayer 는 노드 값만 읽음 (층 안의 값은 무시)
+
+
+def test_stopped_robot_closes_the_aisle():
+    rclpy.init()
+    try:
+        node = FleetObstacles()
+        m = RobotStatus(pose_valid=True)
+        node.on_status('r1', m)
+        assert node.poses['r1'][2] == ROBOT_R
+        m.stop_reason = RobotStatus.STOP_ESTOP
+        node.on_status('r1', m)
+        assert node.poses['r1'][2] == STUCK_R
+        node.destroy_node()
+    finally:
+        rclpy.shutdown()

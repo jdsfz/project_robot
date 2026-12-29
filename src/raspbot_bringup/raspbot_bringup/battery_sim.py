@@ -4,6 +4,9 @@
 움직이면 빨리, 서 있으면 천천히 닳고, 충전 위치(dock) 반경 안에 멈춰 있으면 충전된다.
 입력  /cmd_vel_safe (움직임 판단)  TF map→base_link (충전 위치 판정)
 출력  /battery_state (sensor_msgs/BatteryState, 1 Hz, percentage 0~1)
+
+tf_clock=true(Gazebo)면 TF 에 찍힌 시뮬 시각으로 닳는다. 벽시계로 하면 PC 가 바빠 시뮬이 느려질 때
+같은 거리에 더 닳아 충전하러 가다 꺼졌다(12-29). /clock 은 1 kHz 라 CPU 를 많이 써서 안 받는다.
 """
 import math
 import time
@@ -41,25 +44,35 @@ class BatterySim(Node):
         self.tf_listener = TransformListener(self.tf, self)
         self.create_subscription(Twist, 'cmd_vel_safe', self.on_cmd, 10)
         self.pub = self.create_publisher(BatteryState, 'battery_state', 10)
-        # shortcut: 벽시계로 닳게 함(/clock 1 kHz 는 CPU 를 많이 씀). 시뮬을 멈춰도 닳는다, 시연엔 충분
-        self.last = time.monotonic()
+        self.tf_clock = d('tf_clock', False).value
+        self.last = None
         # 벽시계가 뒤로 튀어도 1 Hz 유지
         self.create_timer(1.0, self.tick, clock=Clock(clock_type=ClockType.STEADY_TIME))
 
     def on_cmd(self, m):
         self.moving = any(abs(v) > 1e-3 for v in (m.linear.x, m.linear.y, m.angular.z))
 
-    def at_dock(self):
+    def pose(self):
         try:
-            t = self.tf.lookup_transform('map', 'base_link', Time()).transform.translation
+            return self.tf.lookup_transform('map', 'base_link', Time())
         except TransformException:
+            return None
+
+    def at_dock(self, pose):
+        if pose is None:
             return False
+        t = pose.transform.translation
         return math.hypot(t.x - self.p['dock_x'], t.y - self.p['dock_y']) <= self.p['dock_radius']
 
     def tick(self):
+        pose = self.pose()
         now = time.monotonic()
-        dt_min, self.last = (now - self.last) / 60.0 * self.speed, now
-        self.percent, charging = step(self.percent, dt_min, self.moving, self.at_dock(), self.p)
+        if self.tf_clock:       # 위치가 아직 없으면 시간이 안 간 것으로 봄
+            now = Time.from_msg(pose.header.stamp).nanoseconds * 1e-9 if pose else self.last
+        dt = max(0.0, now - self.last) if self.last is not None else 0.0
+        self.last = now
+        self.percent, charging = step(
+            self.percent, dt / 60.0 * self.speed, self.moving, self.at_dock(pose), self.p)
         m = BatteryState(percentage=self.percent / 100.0, present=True)
         m.header.stamp = self.get_clock().now().to_msg()
         if self.percent >= 100.0:
