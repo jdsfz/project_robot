@@ -70,3 +70,21 @@ def test_ppe_rejects_weights_without_head_classes(monkeypatch):
 def test_bad_config_is_rejected(cfg):
     with pytest.raises(ValueError):
         PersonDetector(cfg)
+
+
+@pytest.mark.parametrize('names, class_id', [
+    ({0: 'head', 1: 'helmet'}, 0),     # 사람 자리에 안전모 모델
+    ({0: 'person', 1: 'bicycle'}, 1),  # 번호가 틀림
+    ({0: 'person'}, 5),
+])
+def test_person_rejects_wrong_classes(monkeypatch, names, class_id):
+    _fake_yolo(monkeypatch, names, [])
+    with pytest.raises(ValueError):
+        PersonDetector(DetectorConfig(
+            backend='yolo', weights='x', person_class_id=class_id))
+
+
+def test_ppe_needs_both_head_and_helmet(monkeypatch):
+    _fake_yolo(monkeypatch, {0: 'helmet'}, [])
+    with pytest.raises(ValueError):
+        PpeDetector(DetectorConfig(backend='yolo', weights='x'))

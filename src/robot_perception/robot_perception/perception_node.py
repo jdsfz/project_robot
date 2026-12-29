@@ -29,6 +29,7 @@ recognition.enabled가 false이면 인식 없이 입력 상태만 발행한다 (
 
 import os
 import secrets
+import signal
 import threading
 
 from builtin_interfaces.msg import Time
@@ -570,14 +571,17 @@ def main(args=None):
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except RuntimeError:
+        # 종료 신호로 컨텍스트가 닫히는 중에 메시지를 받으면 RuntimeError (12-29 Pi)
+        if rclpy.ok():
+            raise
     finally:
-        # Ctrl+C가 launch와 노드에 두 번 들어와도 정리 중 traceback을 내지 않음
-        try:
-            if node is not None:
-                node.destroy_node()
-            rclpy.try_shutdown()
-        except KeyboardInterrupt:
-            pass
+        # Ctrl+C는 터미널과 launch에서 두 번 들어온다. 두 번째가 정리를 끊으면
+        # 추론 스레드가 도는 채로 끝나 abort하므로 (12-29) 정리 중에는 무시한다
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        if node is not None:
+            node.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

@@ -98,6 +98,18 @@ class PersonDetector:
     def __init__(self, cfg):
         self.cfg = cfg
         self.model = _load(cfg)
+        # 안전모 모델이 사람 자리에 들어가면 head를 사람으로 읽는다 (12-29 Pi)
+        # yolo는 번호가 곧 이름 순서. rfdetr COCO는 번호(person 1)와 순서가 다르다
+        names = self.model.class_names
+        if cfg.backend == 'yolo':
+            i = cfg.person_class_id
+            found = 0 <= i < len(names) and names[i] == 'person'
+        else:
+            found = 'person' in names
+        if not found:
+            raise ValueError(
+                f'person weights have no person class at id '
+                f'{cfg.person_class_id}: {cfg.weights!r} {names[:5]}')
 
     def detect(self, rgb):
         return [Detection('person', float(s), tuple(b))
@@ -112,9 +124,10 @@ class PpeDetector:
         self.cfg = cfg
         self.model = _load(cfg)
         self.names = self.model.class_names
-        if not {'head', 'helmet'} & set(self.names):
+        if not {'head', 'helmet'} <= set(self.names):
             raise ValueError(
-                f'ppe weights have no head/helmet class: {self.names[:5]}')
+                f'ppe weights need head and helmet classes: '
+                f'{cfg.weights!r} {self.names[:5]}')
 
     def detect(self, rgb):
         out = []
