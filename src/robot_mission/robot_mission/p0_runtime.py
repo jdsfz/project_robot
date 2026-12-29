@@ -8,17 +8,7 @@ from robot_mission import onboard_inference as inference
 NS = 1_000_000_000
 
 
-def rule(facts):
-    """Reference for the simulation double, in the order of the Haiku prompt."""
-    if not facts['internet_ok']:
-        return 'hold_internet_lost' if facts['at_base'] else 'return_internet_lost'
-    if not facts['cctv_ok']:
-        return 'hold_cctv_lost' if facts['at_base'] else 'return_cctv_lost'
-    if facts['has_mission']:
-        return 'proceed_mission'
-    if facts['has_candidate']:
-        return 'proceed_candidate'
-    return 'hold_no_candidate' if facts['at_base'] else 'return_no_work'
+rule = inference.expected_choice
 
 
 class Simulation:
@@ -47,11 +37,11 @@ class Simulation:
             raise OSError('simulated unavailable')
         start = time.monotonic()
         raw = inference.local_completion(facts, call, int(self.port), actions=True)
-        reply = json.loads(raw)
+        reply = inference.parse_choice(raw, ('proceed', 'hold', 'return_base'))
         expected, reason, _ = inference.CHOICES[rule(facts)]
-        if reply != {'choice': expected}:
+        if reply != expected:
             raise inference._Failed('규칙과 다른 로컬 행동을 거절함')
-        answer = (reply['choice'], reason)
+        answer = (reply, reason)
         if not call.aborted:
             self.last_local = dict(facts=facts, verdict=answer[0], reason=answer[1],
                                    finished_mono=time.monotonic(),
@@ -61,7 +51,7 @@ class Simulation:
     def update(self, context):
         facts = dict(internet_ok=self.internet, cctv_ok=context['cctv_ok'],
                      at_base=context['at_base'], has_mission=bool(context['mission_id']),
-                     has_candidate=bool(context['candidate_id']))
+                     has_candidate=bool(context['candidate_id']), phase=context.get('phase') or 'none')
         name = rule(facts)
         decision, reason = inference.CHOICES[name][:2]
         result = dict(internet_ok=self.internet, api=decision, api_reason='sim:' + name,
@@ -132,6 +122,7 @@ class Diagnostics:
         data = dict(event, sim=True, heartbeat_up=self.sim.heartbeat_up,
                     nav_ready=self.sim.nav_ready, link_ok=self.sim.link_ok(mono),
                     camera=obs.health(self.node.now(), mono),
+                    observation_count=obs.cctv_count(self.node.now(), mono),
                     can_confirm=obs.receipt_ok(self.node.now(), mono),
                     local_backend='llama.cpp' if self.sim.local_llm else (
                         'on-demand' if self.sim.remote else 'rule'),

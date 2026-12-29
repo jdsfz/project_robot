@@ -35,7 +35,8 @@ def main():
     out = Path(sys.argv[1])
     mode = sys.argv[2] if len(sys.argv) > 2 else 'normal'
     from p0_faults import MODES, Probe
-    if mode not in MODES and mode not in ('normal', 'internet', 'link_up', 'camera_up', 'both'):
+    p1 = mode in ('p1_delivery', 'p1_low', 'p1_critical')
+    if not p1 and mode not in MODES and mode not in ('normal', 'internet', 'link_up', 'camera_up', 'both'):
         sys.exit('unknown scenario')
     os.environ['QT_QPA_PLATFORM'] = 'offscreen'
     app = QApplication([])
@@ -127,6 +128,10 @@ def main():
                        f"    camera = {d.get('camera')}    link = {d.get('link_ok')}\n"
                        f"phase = {phase()}    map = ({info.get('x')}, {info.get('y')}) m"
                        f"    v = {info.get('v')} m/s    w = {info.get('w')} rad/s\n{row['mid']}")
+        if p1:
+            battery = info.get('battery', {})
+            footer.setText(footer.text() + f"\nbattery = {battery.get('mode')}    "
+                           f"alerts = {len(battery.get('waiting', []))}    {info.get('refusal', '')}")
         window.show()
         app.processEvents()
         if not window.grab().save(str(out / f'{mode}_{label}.png')):
@@ -173,6 +178,9 @@ def main():
         record(k + '=' + str(value))
 
     try:
+        if p1:
+            from p1_probe import P1Probe
+            extra = P1Probe(node, info, clients, wait, capture, stopped)
         probe = None
         if mode in MODES:
             # Both cases may remove localization. Still require fresh status,
@@ -194,6 +202,9 @@ def main():
             if owners != [owner]:
                 raise RuntimeError('unexpected command publishers')
         capture('ready')
+        if mode == 'p1_delivery':
+            extra.before_dispatch()
+            wait(lambda: dispatch_ready(info) and base(), 5)
         invoke('approve')
         wait(lambda: (phase() == 'moving' and info['x'] > -.95)
              or (phase() == 'unreceived' and base() and info['nav'] == RobotStatus.NAV_SUCCEEDED), 55)
@@ -205,7 +216,7 @@ def main():
         capture('outbound')
         if mode == 'audit':
             probe.interrupt()
-        if mode in ('normal', 'audit') or sys.argv[3:4] in (['receipt'], ['return']):
+        if mode in ('normal', 'audit', 'p1_delivery') or sys.argv[3:4] in (['receipt'], ['return']):
             wait(lambda: (phase() == 'receipt' and stopped() and decision().get('can_confirm'))
                  or (phase() == 'unreceived' and base() and info['nav'] == RobotStatus.NAV_SUCCEEDED), 55)
             if phase() == 'unreceived':
@@ -215,8 +226,17 @@ def main():
             wait(lambda: node.get_clock().now().nanoseconds - since > 700_000_000
                  and stopped() and decision().get('can_confirm') and len(images) == 2, 6)
             capture('receipt')
-        if mode in ('normal', 'audit') or sys.argv[3:4] == ['return']:
+        if mode in ('normal', 'audit', 'p1_delivery') or sys.argv[3:4] == ['return']:
+            if mode == 'p1_delivery':
+                extra.receipt()
             invoke('receive')
+        elif mode == 'p1_critical':
+            extra.battery('insufficient_return', level=0.04)
+            wait(lambda: stopped() and phase() in ('operator_wait', 'cancelled', 'canceled'), 10)
+            extra.verify_stop()
+            return
+        elif mode == 'p1_low':
+            extra.battery('return_only', level=0.22)
         elif probe:
             probe.interrupt()
             if mode != 'demand':
@@ -251,8 +271,10 @@ def main():
              and base() and info['nav'] == RobotStatus.NAV_SUCCEEDED, 55)
         if info['mission']['mission_id'] != mid:
             raise RuntimeError('mission changed')
-        if mode in ('normal', 'audit') and phase() != 'completed':
+        if mode in ('normal', 'audit', 'p1_delivery') and phase() != 'completed':
             raise RuntimeError('delivery incomplete')
+        if mode == 'p1_low' and phase() != 'unreceived':
+            raise RuntimeError('expected an unreceived return')
         capture('home')
         if mode == 'internet' and os.getenv('P0_LOCAL_LLM') == '1':
             wait(lambda: decision().get('local') == 'hold' and not decision()['internet_ok']

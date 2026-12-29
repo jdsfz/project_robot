@@ -123,6 +123,11 @@ class P0Observations:
         self._sync(now_ns)
         return self._cctv.health(now_ns, mono_ns)
 
+    def cctv_count(self, now_ns, mono_ns):
+        if self.health(now_ns, mono_ns) != OK or self._cctv.conflict:
+            return None
+        return len(self._cctv.frame.observations)
+
     def receipt_ok(self, now_ns, mono_ns):
         """
         운영자가 수령을 확인해도 되는지. 탑재 카메라의 지금 관측만 본다.

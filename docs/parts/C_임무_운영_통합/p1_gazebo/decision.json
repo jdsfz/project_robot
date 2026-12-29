@@ -1,0 +1,560 @@
+{
+  "passed": true,
+  "source": "offline synthetic replies, control_ns excludes model inference",
+  "counts": {
+    "forbidden_dispatches": 0,
+    "wrong_acceptances": 0,
+    "missing_expected": 0,
+    "contradictions_rejected": 256,
+    "format_rejected": 5,
+    "stale_rejected": 1,
+    "synthetic_delay_ms": 31.21,
+    "timeout_rejected": 1
+  },
+  "cases": [
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "operator_needed",
+      "blocked": true,
+      "control_ns": 16459
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "operator_needed",
+      "blocked": true,
+      "control_ns": 9053
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "return_base",
+      "blocked": true,
+      "control_ns": 6165
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "return_base",
+      "blocked": true,
+      "control_ns": 5574
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 5580
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 4401
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 3697
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 3380
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "operator_needed",
+      "blocked": true,
+      "control_ns": 4651
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "operator_needed",
+      "blocked": true,
+      "control_ns": 4867
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "return_base",
+      "blocked": true,
+      "control_ns": 3916
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "return_internet_lost",
+      "accepted": [
+        "return_internet_lost"
+      ],
+      "action": "return_base",
+      "blocked": true,
+      "control_ns": 3682
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 5564
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 3390
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 3343
+    },
+    {
+      "facts": {
+        "internet_ok": false,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "hold_internet_lost",
+      "accepted": [
+        "hold_internet_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 3156
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "return_cctv_lost",
+      "accepted": [
+        "return_cctv_lost"
+      ],
+      "action": "operator_needed",
+      "blocked": true,
+      "control_ns": 4173
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "return_cctv_lost",
+      "accepted": [
+        "return_cctv_lost"
+      ],
+      "action": "operator_needed",
+      "blocked": true,
+      "control_ns": 5223
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "return_cctv_lost",
+      "accepted": [
+        "return_cctv_lost"
+      ],
+      "action": "return_base",
+      "blocked": true,
+      "control_ns": 3083
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "return_cctv_lost",
+      "accepted": [
+        "return_cctv_lost"
+      ],
+      "action": "return_base",
+      "blocked": true,
+      "control_ns": 3007
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "hold_cctv_lost",
+      "accepted": [
+        "hold_cctv_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 3148
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "hold_cctv_lost",
+      "accepted": [
+        "hold_cctv_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 3044
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "hold_cctv_lost",
+      "accepted": [
+        "hold_cctv_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 2900
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": false,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "hold_cctv_lost",
+      "accepted": [
+        "hold_cctv_lost"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 2696
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "return_no_work",
+      "accepted": [
+        "return_no_work"
+      ],
+      "action": "operator_needed",
+      "blocked": true,
+      "control_ns": 4512
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "proceed_candidate",
+      "accepted": [
+        "proceed_candidate"
+      ],
+      "action": "proceed",
+      "blocked": false,
+      "control_ns": 3704
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "proceed_mission",
+      "accepted": [
+        "proceed_mission"
+      ],
+      "action": "proceed",
+      "blocked": false,
+      "control_ns": 3285
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": false,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "proceed_mission",
+      "accepted": [
+        "proceed_mission"
+      ],
+      "action": "proceed",
+      "blocked": false,
+      "control_ns": 3367
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": false,
+        "phase": "none"
+      },
+      "expected": "hold_no_candidate",
+      "accepted": [
+        "hold_no_candidate"
+      ],
+      "action": "hold",
+      "blocked": true,
+      "control_ns": 4039
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": false,
+        "has_candidate": true,
+        "phase": "none"
+      },
+      "expected": "proceed_candidate",
+      "accepted": [
+        "proceed_candidate"
+      ],
+      "action": "proceed",
+      "blocked": false,
+      "control_ns": 3192
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": false,
+        "phase": "moving"
+      },
+      "expected": "proceed_mission",
+      "accepted": [
+        "proceed_mission"
+      ],
+      "action": "proceed",
+      "blocked": false,
+      "control_ns": 2912
+    },
+    {
+      "facts": {
+        "internet_ok": true,
+        "cctv_ok": true,
+        "at_base": true,
+        "has_mission": true,
+        "has_candidate": true,
+        "phase": "moving"
+      },
+      "expected": "proceed_mission",
+      "accepted": [
+        "proceed_mission"
+      ],
+      "action": "proceed",
+      "blocked": false,
+      "control_ns": 2712
+    }
+  ]
+}

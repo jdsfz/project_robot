@@ -1,0 +1,71 @@
+{
+  "live": true,
+  "roles": {
+    "robot-pi": {
+      "response": "ONLINE",
+      "role": "sensors_motor_safety",
+      "model": "Raspberry Pi 5 (SIMULATED)",
+      "observation": {
+        "/cmd_vel": 0,
+        "/cmd_vel_teleop": 0,
+        "/cmd_vel_safe": 40,
+        "/safety/estop": 0,
+        "/safety/stop_reason": 40,
+        "/ultrasonic": 20,
+        "/battery_state": 2,
+        "/tf": 118,
+        "/tf_static": 0,
+        "/navigate_to_pose/_action/status": 0
+      }
+    },
+    "sub-pi": {
+      "response": "ONLINE",
+      "role": "navigation",
+      "model": "Raspberry Pi 4 (SIMULATED)",
+      "observation": {
+        "/odom": 59,
+        "/tf": 118,
+        "/tf_static": 0,
+        "/ultrasonic": 20,
+        "/mission/heartbeat": 10,
+        "/cmd_vel_nav": 0
+      }
+    },
+    "cctv-pi": {
+      "response": "ONLINE",
+      "role": "fixed_cctv",
+      "model": "Raspberry Pi 4 (SIMULATED)",
+      "observation": {
+        "/cctv/image_raw": 1
+      }
+    }
+  },
+  "handling": {
+    "/p1/battery_state": {
+      "mode": "return_only",
+      "charging": false,
+      "level": 0.22,
+      "dock": {
+        "arrival": "not_arrived",
+        "contact": "not_provided_by_a",
+        "charging": "unconfirmed"
+      }
+    },
+    "/p0/decision": {
+      "sim": true,
+      "action": "proceed",
+      "camera": "ok",
+      "link_ok": true
+    }
+  },
+  "note": "Shared domain rx is topic visibility. C outputs do not prove board-local processing.",
+  "private_replay": "/p1/replay_8c9904a0c30c4e68b8f2a216477c050c/report",
+  "checks": {
+    "rx_zero": true,
+    "pi4_swap": true,
+    "duplicate": true,
+    "responder_stop": true,
+    "restart": true
+  },
+  "passed": true
+}

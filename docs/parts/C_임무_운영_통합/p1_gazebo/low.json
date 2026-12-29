@@ -1,0 +1,445 @@
+{
+  "case": "low",
+  "mission_ids": [
+    "demo-4034b32aed2d42e99fa87421ebf60fb2"
+  ],
+  "decisions": [
+    {
+      "sim": 138.779,
+      "event": "sample",
+      "action": "hold",
+      "reason": "시작 직후 인터넷·CCTV 확인 중: 출동 차단",
+      "api": "unavailable",
+      "local": "unavailable",
+      "model": "claude-haiku-5-5",
+      "internet_ok": true,
+      "cctv_ok": false,
+      "camera": "never",
+      "at_base": true,
+      "mission_id": "",
+      "candidate_id": ""
+    },
+    {
+      "sim": 139.78,
+      "event": "sample",
+      "action": "hold",
+      "reason": "API 의견을 기다리는 중: 자동 출동 보류",
+      "api": "unavailable",
+      "local": "unavailable",
+      "model": "claude-haiku-5-5",
+      "internet_ok": true,
+      "cctv_ok": true,
+      "camera": "ok",
+      "at_base": true,
+      "mission_id": "",
+      "candidate_id": "cctv_0/cctv_0-93d51d-s1/1"
+    },
+    {
+      "sim": 143.475,
+      "event": "sample",
+      "action": "proceed",
+      "reason": "api 의견 proceed: 기존 출동 조건을 따름",
+      "api": "proceed",
+      "local": "unavailable",
+      "model": "claude-haiku-5-5",
+      "internet_ok": true,
+      "cctv_ok": true,
+      "camera": "ok",
+      "at_base": true,
+      "mission_id": "",
+      "candidate_id": "cctv_0/cctv_0-93d51d-s1/1"
+    },
+    {
+      "sim": 144.513,
+      "event": "sample",
+      "action": "proceed",
+      "reason": "임무 진행 중: 기존 안전 조건으로 계속",
+      "api": "unavailable",
+      "local": "unavailable",
+      "model": "claude-haiku-5-5",
+      "internet_ok": true,
+      "cctv_ok": true,
+      "camera": "ok",
+      "at_base": true,
+      "mission_id": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "candidate_id": ""
+    },
+    {
+      "sim": 158.89,
+      "event": "sample",
+      "action": "proceed",
+      "reason": "임무 진행 중: 기존 안전 조건으로 계속",
+      "api": "proceed",
+      "local": "unavailable",
+      "model": "claude-haiku-5-5",
+      "internet_ok": true,
+      "cctv_ok": true,
+      "camera": "ok",
+      "at_base": true,
+      "mission_id": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "candidate_id": ""
+    },
+    {
+      "sim": 162.892,
+      "event": "sample",
+      "action": "proceed",
+      "reason": "임무 진행 중: 기존 안전 조건으로 계속",
+      "api": "unavailable",
+      "local": "unavailable",
+      "model": "claude-haiku-5-5",
+      "internet_ok": true,
+      "cctv_ok": true,
+      "camera": "ok",
+      "at_base": true,
+      "mission_id": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "candidate_id": ""
+    }
+  ],
+  "checkpoints": [
+    {
+      "event": "/cmd_vel['p0_link']",
+      "sim": 143.475,
+      "phase": "idle",
+      "battery": "ready",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "/cmd_vel['p0_link']",
+        "sim": 143.475,
+        "pose_valid": true,
+        "stationary": true,
+        "nav_state": "succeeded",
+        "xy": [
+          -1.507,
+          2.89
+        ],
+        "base_error_m": 0.0935
+      }
+    },
+    {
+      "event": "/p0/nav_cmd_vel['velocity_smoother']",
+      "sim": 143.475,
+      "phase": "idle",
+      "battery": "ready",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "/p0/nav_cmd_vel['velocity_smoother']",
+        "sim": 143.475,
+        "pose_valid": true,
+        "stationary": true,
+        "nav_state": "succeeded",
+        "xy": [
+          -1.507,
+          2.89
+        ],
+        "base_error_m": 0.0935
+      }
+    },
+    {
+      "event": "ready",
+      "sim": 143.475,
+      "phase": "idle",
+      "battery": "ready",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "ready",
+        "sim": 143.475,
+        "pose_valid": true,
+        "stationary": true,
+        "nav_state": "succeeded",
+        "xy": [
+          -1.507,
+          2.89
+        ],
+        "base_error_m": 0.0935
+      }
+    },
+    {
+      "event": "approve True demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "sim": 143.512,
+      "phase": "idle",
+      "battery": "ready",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "approve True demo-4034b32aed2d42e99fa87421ebf60fb2",
+        "sim": 143.512,
+        "pose_valid": true,
+        "stationary": true,
+        "nav_state": "succeeded",
+        "xy": [
+          -1.507,
+          2.89
+        ],
+        "base_error_m": 0.0935
+      }
+    },
+    {
+      "event": "outbound",
+      "sim": 146.791,
+      "phase": "moving",
+      "battery": "ready",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "outbound",
+        "sim": 146.791,
+        "pose_valid": true,
+        "stationary": false,
+        "nav_state": "moving",
+        "xy": [
+          -0.949,
+          2.878
+        ],
+        "base_error_m": 0.6514
+      }
+    },
+    {
+      "event": "return_only",
+      "sim": 146.814,
+      "phase": "moving",
+      "battery": "return_only",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "return_only",
+        "sim": 146.814,
+        "pose_valid": true,
+        "stationary": false,
+        "nav_state": "moving",
+        "xy": [
+          -0.949,
+          2.878
+        ],
+        "base_error_m": 0.6514
+      }
+    },
+    {
+      "event": "return",
+      "sim": 147.871,
+      "phase": "moving",
+      "battery": "return_only",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "return",
+        "sim": 147.871,
+        "pose_valid": true,
+        "stationary": false,
+        "nav_state": "moving",
+        "xy": [
+          -0.896,
+          2.879
+        ],
+        "base_error_m": 0.7043
+      }
+    },
+    {
+      "event": "home",
+      "sim": 163.563,
+      "phase": "unreceived",
+      "battery": "return_only",
+      "refusal": null,
+      "observation_count": null,
+      "local_requests": 0,
+      "recovery_ns": null,
+      "measurement": {
+        "event": "home",
+        "sim": 163.563,
+        "pose_valid": true,
+        "stationary": true,
+        "nav_state": "succeeded",
+        "xy": [
+          -1.506,
+          2.916
+        ],
+        "base_error_m": 0.0954
+      }
+    }
+  ],
+  "operator": [
+    {
+      "seq": 1,
+      "event": "approve",
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "point": "handover",
+      "goal": null,
+      "phase": "pending",
+      "reason": ""
+    },
+    {
+      "seq": 7,
+      "event": "return_unreceived",
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "point": "base",
+      "goal": null,
+      "phase": "pending",
+      "reason": "battery_return_only"
+    }
+  ],
+  "commands": [
+    {
+      "seq": 2,
+      "point": "handover",
+      "goal": null
+    },
+    {
+      "seq": 8,
+      "point": "base",
+      "goal": null
+    }
+  ],
+  "nav": [
+    {
+      "seq": 3,
+      "event": "accepted",
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "point": "handover",
+      "goal": null,
+      "phase": "moving",
+      "reason": ""
+    },
+    {
+      "seq": 5,
+      "event": "canceled",
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "point": "handover",
+      "goal": null,
+      "phase": "halting",
+      "reason": "battery_return_only"
+    },
+    {
+      "seq": 9,
+      "event": "accepted",
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "point": "base",
+      "goal": null,
+      "phase": "moving",
+      "reason": "battery_return_only"
+    },
+    {
+      "seq": 10,
+      "event": "success",
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "point": "base",
+      "goal": null,
+      "phase": "await_stop",
+      "reason": "battery_return_only"
+    }
+  ],
+  "arrival": [
+    {
+      "point": "handover",
+      "goal": null,
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "command_seq": 2,
+      "accepted_seq": 3,
+      "nav_result": "canceled",
+      "nav_seq": 5,
+      "stopped_seq": 6,
+      "measured": null,
+      "arrival": {
+        "nav_success": false,
+        "stop_recorded": true,
+        "measured_stopped": false
+      },
+      "arrived": false
+    },
+    {
+      "point": "base",
+      "goal": null,
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "command_seq": 8,
+      "accepted_seq": 9,
+      "nav_result": "success",
+      "nav_seq": 10,
+      "stopped_seq": 11,
+      "measured": {
+        "event": "home",
+        "sim": 163.563,
+        "pose_valid": true,
+        "stationary": true,
+        "nav_state": "succeeded",
+        "xy": [
+          -1.506,
+          2.916
+        ],
+        "base_error_m": 0.0954
+      },
+      "arrival": {
+        "nav_success": true,
+        "stop_recorded": true,
+        "measured_stopped": true
+      },
+      "arrived": true
+    }
+  ],
+  "other_events": [
+    {
+      "seq": 4,
+      "event": "halting",
+      "mid": "demo-4034b32aed2d42e99fa87421ebf60fb2",
+      "point": "handover",
+      "goal": null,
+      "phase": "halting",
+      "reason": "battery_return_only"
+    }
+  ],
+  "vision": {
+    "rows": {
+      "no_data": 2,
+      "video_fault": 1,
+      "candidate": 12,
+      "clear": 27
+    },
+    "segments": [
+      {
+        "state": "no_data",
+        "cause": "decision 에 camera·cctv_ok 없음",
+        "from_sim": 0.0,
+        "to_sim": 137.681,
+        "rows": 2
+      },
+      {
+        "state": "video_fault",
+        "cause": "never",
+        "from_sim": 138.779,
+        "to_sim": 138.779,
+        "rows": 1
+      },
+      {
+        "state": "candidate",
+        "cause": "",
+        "from_sim": 139.78,
+        "to_sim": 143.512,
+        "rows": 12
+      },
+      {
+        "state": "clear",
+        "cause": "",
+        "from_sim": 144.513,
+        "to_sim": 163.563,
+        "rows": 27
+      }
+    ],
+    "fault_without_candidate": 1,
+    "note": "empty는 정상 관측 0건, observed는 관측 있음, clear는 과거 기록에서 후보 없음, video_fault는 입력 이상"
+  },
+  "flags": []
+}

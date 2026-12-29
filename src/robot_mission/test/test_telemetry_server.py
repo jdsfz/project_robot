@@ -1237,12 +1237,16 @@ def test_a_packet_that_is_not_finished_in_time_is_dropped_with_the_connection(hu
 
 
 RELAY = """
-import sys, time
+import os, time
+# Multiple threads share stdout. Emit each marker in a single pipe write even with -u.
+def marker(text):
+    os.write(1, (text + chr(10)).encode())
+
 from robot_mission import telemetry_server as ts
 hub = ts.TelemetryHub(port=0, version=2, robots=('r1',),
-                      on_estop=lambda on, target: print('ESTOP', on, repr(target), flush=True),
-                      log=lambda text: print('LOG', text, flush=True))
-print('PORT', hub.port, flush=True)
+                      on_estop=lambda on, target: marker(f'ESTOP {on} {target!r}'),
+                      log=lambda text: marker('LOG ' + text))
+marker(f'PORT {hub.port}')
 time.sleep(120)
 """
 

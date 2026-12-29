@@ -90,12 +90,30 @@ SYSTEM = (
     '- hold_internet_lost: internet_ok is false and at_base is true\n'
     '- return_cctv_lost: cctv_ok is false and at_base is false\n'
     '- hold_cctv_lost: cctv_ok is false and at_base is true\n'
-    '- proceed_mission: has_mission is true and both inputs are ok\n'
+    '- hold_uncertain: both inputs ok but mission phase inconsistent or blocked\n'
+    '- proceed_mission: has_mission true, phase pending/sent/moving/loading/receipt, both inputs ok\n'
     '- proceed_candidate: has_mission is false, has_candidate is true and both inputs are ok\n'
     '- return_no_work: no mission, no candidate and at_base is false\n'
     '- hold_no_candidate: no mission, no candidate and at_base is true\n'
-    '- hold_uncertain: none of the above clearly applies\n'
+    'No mission must have phase none. Any other phase requires a mission.\n'
     'Check them in this order. Answer only with JSON like {"choice": "hold_uncertain"}.')
+
+
+def expected_choice(facts):
+    """Rank opinions only. MissionBridge retains exclusive control of motion."""
+    if not facts['internet_ok']:
+        return 'hold_internet_lost' if facts['at_base'] else 'return_internet_lost'
+    if not facts['cctv_ok']:
+        return 'hold_cctv_lost' if facts['at_base'] else 'return_cctv_lost'
+    if facts['has_mission']:
+        if facts.get('phase') in ('pending', 'sent', 'moving', 'loading', 'receipt'):
+            return 'proceed_mission'
+        return 'hold_uncertain'
+    if facts.get('phase', 'none') != 'none':
+        return 'hold_uncertain'
+    if facts['has_candidate']:
+        return 'proceed_candidate'
+    return 'hold_no_candidate' if facts['at_base'] else 'return_no_work'
 
 
 class _Failed(Exception):
@@ -163,17 +181,25 @@ def _post(conn, path, headers, body, call):
         conn.close()
 
 
-def _choice(text, facts):
-    """모델이 고른 이름을 (판단, 공개 문구)로. 형식이 다르거나 입력과 모순이면 _Failed."""
+def parse_choice(text, choices=CHOICES):
+    """Accept a single key exactly once, including in untrusted model output."""
     try:
-        answer = json.loads(text)
+        pairs = json.loads(text, object_pairs_hook=tuple)
     except (TypeError, ValueError, RecursionError):
         raise _Failed('응답 형식 오류') from None
-    name = answer.get('choice') if isinstance(answer, dict) and len(answer) == 1 else None
-    if not isinstance(name, str) or name not in CHOICES:
+    if not isinstance(pairs, tuple) or len(pairs) != 1:
         raise _Failed('응답 형식 오류')
+    key, name = pairs[0]
+    if key != 'choice' or not isinstance(name, str) or name not in choices:
+        raise _Failed('응답 형식 오류')
+    return name
+
+
+def _choice(text, facts):
+    """A superficially true answer cannot override a higher-priority condition."""
+    name = parse_choice(text)
     decision, reason, holds = CHOICES[name]
-    if not holds(facts):
+    if not holds(facts) or name != expected_choice(facts):
         raise _Failed('현재 상태와 맞지 않는 판단이라 버림')
     return decision, reason
 
@@ -274,7 +300,7 @@ def operator_advice(facts, call, port):
               f'Incident: Internet down. CCTV {camera}. Answer A or B in JSON.')
     schema = dict(ACTION_SCHEMA, properties={'choice': {'type': 'string', 'enum': list(choices)}})
     raw = local_completion(facts, call, port, advisory=(prompt, schema))
-    if json.loads(raw) != {'choice': expected}:
+    if parse_choice(raw, choices) != expected:
         raise _Failed('입력과 다른 로컬 의견을 거절함')
     return 'hold', choices[expected]
 

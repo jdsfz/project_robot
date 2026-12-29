@@ -321,7 +321,11 @@ def test_onboard_rules_are_listed_as_unverified_and_add_no_parameter(tmp_path):
     items = [x['item'] for x in rp.report(write(tmp_path, FILLED))['external_unverified']]
     assert any(onboard_control.CCTV_TOPIC in item and '[C 임의]' in item for item in items)
     assert any('ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST' in item for item in items)
-    assert not [name for name in rp.node_parameter_names() if 'onboard' in name or 'cctv' in name]
+    assert {name for name in rp.node_parameter_names()
+            if 'onboard' in name or 'cctv' in name} == {'cctv_dispatch'}
+    invalid = rp.report(write(tmp_path, FILLED.replace(
+        'map_frame: map', 'map_frame: map\n    cctv_dispatch: 1')))
+    assert invalid['verdict'] == 'FAIL' and 'cctv_dispatch' in str(invalid['errors'])
     # 노드가 모르는 키로 온보드 값을 넣으려 하면 막는다 (설정 키가 없다).
     bad = rp.report(write(tmp_path, FILLED.replace(
         'map_frame: map', 'map_frame: map\n    onboard_cctv_timeout_sec: 5.0')))

@@ -285,3 +285,14 @@ def test_post_stop_binding_is_onboard_only():
     assert obs.receipt_target(NOW, MONO, NOW - MS) == (ONBOARD_ID, 's1', 2)
     obs.onboard(onboard(person(2), person(7), at=NOW + MS), NOW + MS, MONO + MS)
     assert obs.receipt_target(NOW + MS, MONO + MS, NOW - MS) is None
+
+
+def test_count_is_unknown_for_unhealthy_video():
+    obs = P0Observations()
+    assert obs.cctv_count(NOW, MONO) is None
+    obs.cctv(cctv(), NOW, MONO)
+    assert obs.cctv_count(NOW, MONO) == 0
+    obs.cctv(cctv(person(), at=NOW+MS), NOW+MS, MONO+MS)
+    assert obs.cctv_count(NOW+MS, MONO+MS) == 1
+    obs.cctv(cctv(status=STALE, at=NOW+2*MS), NOW+2*MS, MONO+2*MS)
+    assert obs.cctv_count(NOW+2*MS, MONO+2*MS) is None

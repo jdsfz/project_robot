@@ -1,0 +1,649 @@
+{
+  "first/audit/delivery": {
+    "samples": 104,
+    "mission_ids": [
+      "demo-e2644d0d822e4ed19b9d95e7f44acb28"
+    ],
+    "warnings": [],
+    "trial_exit": 0,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "success",
+        "arrived": true
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "배송 완료",
+    "events": [
+      {
+        "sim": 69.206,
+        "event": "/cmd_vel['p0_link']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 69.207,
+        "event": "/p0/nav_cmd_vel['velocity_smoother']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 69.207,
+        "event": "ready",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 69.237,
+        "event": "unknown",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "unknown",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 70.665,
+        "event": "blocked_unknown",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "unknown",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 70.689,
+        "event": "charging",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "charging",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 72.118,
+        "event": "blocked_charging",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "charging",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 72.142,
+        "event": "insufficient_return",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "insufficient_return",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 73.567,
+        "event": "blocked_insufficient_return",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "insufficient_return",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 73.592,
+        "event": "ready",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 76.536,
+        "event": "alert_expired",
+        "phase": "idle",
+        "action": "hold",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 76.845,
+        "event": "alert_cancelled",
+        "phase": "idle",
+        "action": "hold",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 84.951,
+        "event": "approve",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 88.891,
+        "event": "outbound",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.18,
+        "turn": 0.01014
+      },
+      {
+        "sim": 98.64,
+        "event": "receipt",
+        "phase": "receipt",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 98.738,
+        "event": "stale_blocked",
+        "phase": "receipt",
+        "action": "hold",
+        "camera": "stale",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 98.932,
+        "event": "restored",
+        "phase": "receipt",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 98.976,
+        "event": "receive",
+        "phase": "receipt",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 106.478,
+        "event": "return",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.18,
+        "turn": 0.01291
+      },
+      {
+        "sim": 120.226,
+        "event": "home",
+        "phase": "completed",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      }
+    ]
+  },
+  "low": {
+    "samples": 51,
+    "mission_ids": [
+      "demo-a0d469a702db470e94eb8913b51e0566"
+    ],
+    "warnings": [],
+    "trial_exit": 0,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "canceled",
+        "arrived": false
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "미수령 복귀",
+    "events": [
+      {
+        "sim": 139.577,
+        "event": "/cmd_vel['p0_link']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 139.577,
+        "event": "/p0/nav_cmd_vel['velocity_smoother']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 139.577,
+        "event": "ready",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 139.616,
+        "event": "approve",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 143.066,
+        "event": "outbound",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.18,
+        "turn": -0.00067
+      },
+      {
+        "sim": 143.09,
+        "event": "return_only",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "return_only",
+        "speed": 0.18,
+        "turn": -0.0003
+      },
+      {
+        "sim": 144.265,
+        "event": "return",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "return_only",
+        "speed": 0.0,
+        "turn": -0.1465
+      },
+      {
+        "sim": 160.056,
+        "event": "home",
+        "phase": "unreceived",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "return_only",
+        "speed": 0.0,
+        "turn": 0.0
+      }
+    ]
+  },
+  "critical": {
+    "samples": 32,
+    "mission_ids": [
+      "demo-7bf642eaa8b14a15b4182075f29d63f7"
+    ],
+    "warnings": [],
+    "trial_exit": 0,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "canceled",
+        "arrived": false
+      }
+    ],
+    "outcome": "취소 후 정지 관측",
+    "events": [
+      {
+        "sim": 169.874,
+        "event": "/cmd_vel['p0_link']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 169.874,
+        "event": "/p0/nav_cmd_vel['velocity_smoother']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 169.874,
+        "event": "ready",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 169.909,
+        "event": "approve",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 173.216,
+        "event": "outbound",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.18,
+        "turn": -0.00227
+      },
+      {
+        "sim": 173.244,
+        "event": "insufficient_return",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "insufficient_return",
+        "speed": 0.18,
+        "turn": -0.00283
+      },
+      {
+        "sim": 174.077,
+        "event": "critical_stop",
+        "phase": "cancelled",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "insufficient_return",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 181.1,
+        "event": "critical_held",
+        "phase": "cancelled",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "insufficient_return",
+        "speed": 0.0,
+        "turn": 0.0
+      }
+    ]
+  },
+  "second/audit/delivery": {
+    "samples": 107,
+    "mission_ids": [
+      "demo-d0805eeb6ee842abab4377f13dfa3ecc"
+    ],
+    "warnings": [],
+    "trial_exit": 0,
+    "goals": [
+      {
+        "point": "handover",
+        "result": "success",
+        "arrived": true
+      },
+      {
+        "point": "base",
+        "result": "success",
+        "arrived": true
+      }
+    ],
+    "outcome": "배송 완료",
+    "events": [
+      {
+        "sim": 30.264,
+        "event": "/cmd_vel['p0_link']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 30.265,
+        "event": "/p0/nav_cmd_vel['velocity_smoother']",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 30.265,
+        "event": "ready",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 30.293,
+        "event": "unknown",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "unknown",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 31.722,
+        "event": "blocked_unknown",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "unknown",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 31.746,
+        "event": "charging",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "charging",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 33.171,
+        "event": "blocked_charging",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "charging",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 33.194,
+        "event": "insufficient_return",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "insufficient_return",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 34.622,
+        "event": "blocked_insufficient_return",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "insufficient_return",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 34.645,
+        "event": "ready",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 37.637,
+        "event": "alert_expired",
+        "phase": "idle",
+        "action": "hold",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": -0.0
+      },
+      {
+        "sim": 37.945,
+        "event": "alert_cancelled",
+        "phase": "idle",
+        "action": "hold",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 46.043,
+        "event": "approve",
+        "phase": "idle",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 49.921,
+        "event": "outbound",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.18,
+        "turn": 0.0105
+      },
+      {
+        "sim": 59.726,
+        "event": "receipt",
+        "phase": "receipt",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 60.022,
+        "event": "stale_blocked",
+        "phase": "receipt",
+        "action": "hold",
+        "camera": "stale",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 60.218,
+        "event": "restored",
+        "phase": "receipt",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 60.26,
+        "event": "receive",
+        "phase": "receipt",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      },
+      {
+        "sim": 67.705,
+        "event": "return",
+        "phase": "moving",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.18,
+        "turn": 0.00979
+      },
+      {
+        "sim": 81.611,
+        "event": "home",
+        "phase": "completed",
+        "action": "proceed",
+        "camera": "ok",
+        "battery": "ready",
+        "speed": 0.0,
+        "turn": 0.0
+      }
+    ]
+  }
+}

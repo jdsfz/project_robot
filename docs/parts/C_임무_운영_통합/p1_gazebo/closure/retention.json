@@ -1,0 +1,18 @@
+{
+  "preview_only": true,
+  "days": 30,
+  "bytes_by_kind": {
+    "gazebo": 43500086,
+    "real": 0,
+    "llm": 0,
+    "p1": 24597991,
+    "other": 0
+  },
+  "legacy_p1_bytes": 11892336,
+  "total_bytes": 68098077,
+  "budget_bytes": 134217728,
+  "over_budget_bytes": 0,
+  "expired_bytes": 0,
+  "retained_bytes": 68098077,
+  "expired_runs": []
+}

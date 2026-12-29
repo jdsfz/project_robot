@@ -1,0 +1,1 @@
+{"passed": true, "sandbox_topic": "/p1/sandbox/check_ac751fa4265f4c839779cf7a57c2e7a2/estop", "ctm1_reverse_blocked": true, "ctm1_direct": [true, false], "ctm2_kind": 9, "ctm2_received": [true, false], "ctm2_counts": {"received": 2, "delivered": 2, "rejected": 0, "undelivered": 0, "failed": 0, "late": 0}}

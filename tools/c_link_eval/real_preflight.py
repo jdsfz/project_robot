@@ -79,7 +79,7 @@ EXPLICIT = ('loaded', 'min_battery', 'frame_timeout_ns', 'response_timeout_ns',
             'stop_timeout_ns')
 FROM_A = ('battery', 'sensors_ok')
 # 노드가 bool 기본값으로 선언하는 파라미터 (sim_* 는 SimConfig 기본값의 타입으로 따로 찾는다).
-BOOL_KEYS = ('demo_approve_once', 'cancel_all_on_unknown_goal', 'heartbeat_enable',
+BOOL_KEYS = ('cctv_dispatch', 'demo_approve_once', 'cancel_all_on_unknown_goal', 'heartbeat_enable',
              'd_tcp_enable', 'use_sim_time')
 
 PLACEHOLDER = re.compile(
