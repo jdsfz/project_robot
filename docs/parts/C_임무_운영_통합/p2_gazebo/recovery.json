@@ -1,0 +1,147 @@
+{
+  "cases": {
+    "recovery/delivery": {
+      "status": "passed",
+      "mission": {
+        "result": 0,
+        "verified_result": 0,
+        "outcome": "배송 완료",
+        "status": "verified_p1",
+        "claims": 2,
+        "claims_before_approval": 0,
+        "duplicate_goal_claims": 0,
+        "home_error_m": 0.0934
+      },
+      "exit": 0,
+      "timing": {
+        "samples": {
+          "resources": 61,
+          "observations": 302,
+          "tf:map->odom": 1760,
+          "forwarded": 295,
+          "heartbeat": 294,
+          "tf:odom->base_link": 1726,
+          "odom": 1726,
+          "robot": 294,
+          "raw": 879,
+          "nav": 6,
+          "end": 1
+        },
+        "camera_status": {
+          "1": 302
+        },
+        "sessions": 1,
+        "rejected_stamp_count": {
+          "robot": 294
+        },
+        "gap_ms": {
+          "raw": {
+            "n": 878,
+            "p95": 76.4241,
+            "max": 400.9078
+          },
+          "observations": {
+            "n": 301,
+            "p95": 204.7201,
+            "max": 487.793
+          },
+          "heartbeat": {
+            "n": 293,
+            "p95": 200.3498,
+            "max": 510.6108
+          }
+        },
+        "age_sim_ms": {
+          "raw": {
+            "n": 879,
+            "p95": 17.0,
+            "max": 350.0
+          },
+          "observations": {
+            "n": 293,
+            "p95": 114.0,
+            "max": 200.0
+          }
+        },
+        "cancel_to_quiet_ms": [],
+        "rtf": {
+          "n": 58,
+          "p95": 1.0023,
+          "max": 1.003,
+          "min": 0.9950893478514914,
+          "mean": 0.999691334420416
+        },
+        "cpu_pct": {
+          "n": 60,
+          "p95": 527.59,
+          "max": 560.027
+        },
+        "rss_mib": {
+          "n": 61,
+          "p95": 6788.824,
+          "max": 6795.16
+        }
+      },
+      "end_sim_s": 81.857,
+      "last_event": "home",
+      "geometry": {
+        "max_correction_m": 0.0030601250406393143,
+        "at_base_flips": 135,
+        "matched": 1272
+      },
+      "recovery": [
+        {
+          "event": "online_return",
+          "mono": 59208.082,
+          "sim": 61.068,
+          "speed": 0.18,
+          "nav": 1,
+          "online": true
+        },
+        {
+          "event": "offline_return",
+          "mono": 59208.142,
+          "sim": 61.128,
+          "speed": 0.18,
+          "nav": 1,
+          "online": false
+        },
+        {
+          "event": "restored_return",
+          "mono": 59209.042,
+          "sim": 62.028,
+          "speed": 0.18,
+          "nav": 1,
+          "online": true
+        },
+        {
+          "event": "arrived",
+          "mono": 59221.849,
+          "sim": 74.83,
+          "speed": 0.0,
+          "nav": 2,
+          "online": true
+        },
+        {
+          "event": "home",
+          "mono": 59228.877,
+          "sim": 81.857,
+          "speed": 0.0,
+          "nav": 2,
+          "online": true
+        }
+      ],
+      "checks": {
+        "samples": true,
+        "age": true,
+        "resources": true,
+        "rtf": true,
+        "geometry": true,
+        "delivery": true,
+        "same_return_goal": true
+      }
+    }
+  },
+  "p3": "hold",
+  "scope": "Gazebo only"
+}

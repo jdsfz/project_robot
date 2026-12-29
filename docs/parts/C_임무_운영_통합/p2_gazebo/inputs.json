@@ -1,0 +1,503 @@
+{
+  "git_at_collection": {
+    "commit": "385bb755d9996f57b3adb70d0781678fe57e222d",
+    "dirty": true,
+    "changed_code_and_config": {
+      "src/robot_mission/robot_mission/fixed_mission.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 85803,
+          "sha256": "6ab6c9fcf294eed95fd23c2a9cb1b5a26e3f7f54397c51cf192895daf031de68"
+        }
+      },
+      "src/robot_mission/robot_mission/mission_node.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 67027,
+          "sha256": "ab261c3e43f773066e9b76a4bd9ea6889bd1847ad8d8b8f9e875f67411a09c82"
+        }
+      },
+      "src/robot_mission/robot_mission/p0_runtime.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 7134,
+          "sha256": "92467a0fc4fcf06ce8af188e133bc2d8a26df318ee62f56c00d6c551ccedc779"
+        }
+      },
+      "src/robot_mission/robot_mission/project_logs.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 5757,
+          "sha256": "f314904bd67ca962c67805fc92aa123049e55d7652962981c750c30834a82bcf"
+        }
+      },
+      "src/robot_mission/test/test_fixed_mission.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 10873,
+          "sha256": "c8859983ca7eb45fe376dfa620307b310e05266b1df5ef1ec1bb01c54e9ae3ac"
+        }
+      },
+      "tools/c_link_eval/p0_faults.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 8616,
+          "sha256": "f88276fe3f1c3b7d627fac634f74c42f022729046b0d06fbde869e4cdfc0332a"
+        }
+      },
+      "tools/c_link_eval/p0_stack.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 4129,
+          "sha256": "314f87d62ac96105c841ae221d9c6a10f40fb01c1a64abaf39a766cf1cac9dbf"
+        }
+      },
+      "tools/c_link_eval/p0_trial.py": {
+        "change": " M",
+        "working_tree": {
+          "bytes": 15721,
+          "sha256": "8771f2eb11baa0f503059ab71a9dc7c6963330fb592b3b7e15f83b2d49c22846"
+        }
+      },
+      "tools/c_link_eval/p2_evidence.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 12979,
+          "sha256": "0ec262eeea5229984fd27c5e6c3b6e1c0fddf3b6b9434e38454bc6f50de39dac"
+        }
+      },
+      "tools/c_link_eval/p2_fault.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 5856,
+          "sha256": "fb8eb545e96acbcaa7307228b2a2179d565ffadbfeb39439afd10686128ea361"
+        }
+      },
+      "tools/c_link_eval/p2_geometry.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 6825,
+          "sha256": "05092e1f1c0850027fe4e09f81f431f6ebcbf99d5373e2a6c722142fce5d8020"
+        }
+      },
+      "tools/c_link_eval/p2_guard.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 322,
+          "sha256": "89ea0dfc378f270b51cb4790a76819bc60ff87bb4a6985ea2a4e3e417e31fbdb"
+        }
+      },
+      "tools/c_link_eval/p2_metrics.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 8287,
+          "sha256": "31b09e8c430e9408d653ada448fce3bd425e6403e0a0f4b4dd40910a97113e57"
+        }
+      },
+      "tools/c_link_eval/p2_report.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 5575,
+          "sha256": "9772f8364f56f64d7953689f7fd4ce92d8851bdfb1dafe9d85b84cc84566010f"
+        }
+      },
+      "tools/c_link_eval/p2_suite.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 3207,
+          "sha256": "c4d86adbf46d0a11e3540f2d30f7f036a121a56275cdec0e66f0c02b023d33d2"
+        }
+      },
+      "tools/c_link_eval/p2_trial.sh": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 1467,
+          "sha256": "3361656c0bb2ebc5473a55f28dc58542ee504fc451cce5606f48e2553fc360c8"
+        }
+      },
+      "tools/c_link_eval/test_p2_evidence.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 5380,
+          "sha256": "f5eacd060e5387ba5e0a517dabb294514bce9db34ffe32bd36ef08a8a73f2e1c"
+        }
+      },
+      "tools/c_link_eval/test_p2_geometry.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 1828,
+          "sha256": "e9533fcbb0a682a24e6f12843766abc94a43c0855745a638e2bc43e4d7c23091"
+        }
+      },
+      "tools/c_link_eval/test_p2_metrics.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 3878,
+          "sha256": "477a3966022d7b6a6a09f16947967ccbfe343fab649b3c881f3bb2b605367ae8"
+        }
+      },
+      "tools/c_link_eval/test_p2_report.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 1607,
+          "sha256": "62dc1c55f7b8c8f00ac8fe44fd4e5fa05dd2aad1dc86a93a7102971f42dd4bb3"
+        }
+      },
+      "tools/c_link_eval/test_p2_suite.py": {
+        "change": "??",
+        "working_tree": {
+          "bytes": 4616,
+          "sha256": "8081c7ffa68f9469adf90e2d8788486b82d759afb8fd7826764159024b1070bf"
+        }
+      }
+    }
+  },
+  "inputs": {
+    "installed": {
+      "raspbot_bringup": {
+        "version": "0.0.0",
+        "files": {
+          "maps/classroom.pgm": {
+            "bytes": 26223,
+            "sha256": "4eb5ac2665d7ec3e75cc1bc4d8832c6aa44168efe613eb4aad1abe47a99c70ec"
+          },
+          "maps/classroom.yaml": {
+            "bytes": 131,
+            "sha256": "a59a5009856d5bd26cbff84938e8822366f34b6423c5ad0164f540dc4a1b36e2"
+          },
+          "config/battery.yaml": {
+            "bytes": 441,
+            "sha256": "0a4faedcc01f0d944d3f4d376a6db45f992d286cc6e843431a2c2d399d2ddb11"
+          },
+          "config/bridge.yaml": {
+            "bytes": 1835,
+            "sha256": "f5b5065f715c73423b83ba8862ba5932c01f53ad6c0fc79b9b0a081c167d8f40"
+          },
+          "config/mission_watchdog.yaml": {
+            "bytes": 895,
+            "sha256": "cca2c158d57003148ce7c219b357abf0ddc10e219a30dace536e20ff952c37fb"
+          },
+          "config/nav2.yaml": {
+            "bytes": 5858,
+            "sha256": "df436720bbed39f859844dd2c429121a206af8b206ffb46d8dc43f17fd2fd47e"
+          },
+          "config/raspbot.yaml": {
+            "bytes": 1118,
+            "sha256": "63a79ab8d5d9aac818e00f5bc4232e8e87706c29756fe5792b9c9db67647e58a"
+          },
+          "config/safety.yaml": {
+            "bytes": 557,
+            "sha256": "059948bc7ed10b21af521191f3835362a53ac75b42e7f636fefc19d8f71b48bc"
+          },
+          "config/slam.yaml": {
+            "bytes": 2783,
+            "sha256": "eb12a14e498a5f527940d222b7d8bbb3d6d1f91f540c7fa7558f0951206995a6"
+          },
+          "launch/nav.launch.py": {
+            "bytes": 6178,
+            "sha256": "ff8ed8fe6d9401e603753fd4119d3877e8786828f59f37ab3f7cf0b9f6403f91"
+          },
+          "launch/real.launch.py": {
+            "bytes": 5980,
+            "sha256": "a01ce3404415eb16237151d29429ca21bae8b208e718d1bc32b52be72697b529"
+          },
+          "launch/sim.launch.py": {
+            "bytes": 4464,
+            "sha256": "716644176957833cedf69bf90d236341d8ac14a388eb6b52e21dd22e2d8bf9e3"
+          },
+          "launch/two_robots.launch.py": {
+            "bytes": 2614,
+            "sha256": "c046b89aba10631ab19100794a12f8068b31c0a86c9cf74baf8a273b0378d481"
+          },
+          "launch/two_robots_gazebo.launch.py": {
+            "bytes": 9228,
+            "sha256": "a070e1442a3f3d5da9df98845e46e2587f80ec6cca9112238c499a614270b476"
+          }
+        },
+        "world": {
+          "bytes": 69584,
+          "sha256": "7fd21f113d59663df65805a97f8fa0b786b7222511a2e856a1e144afdc03cc10"
+        }
+      },
+      "robot_perception": {
+        "version": "0.0.1",
+        "files": {
+          "config/perception.yaml": {
+            "bytes": 6895,
+            "sha256": "6bfe1382756b63bc46035e63d5f0ba2d459e96f8f6aa4271de6c8c4dc6ac9c7c"
+          },
+          "config/perception_cctv.yaml": {
+            "bytes": 7135,
+            "sha256": "aea56d056719b51e80eb159046e47b33bac67e30cc7beb3f3982e271b4a7438a"
+          },
+          "config/perception_cctv_real.yaml": {
+            "bytes": 1010,
+            "sha256": "132916933cacbeaacbe46ec6bb0c1e438c492b183029867c978b35d8857b44f5"
+          },
+          "config/perception_pi.yaml": {
+            "bytes": 957,
+            "sha256": "8b8a5fdad6aec5822707880078c1b70b184979e58217c1177a7b235d871e3e98"
+          },
+          "config/perception_real.yaml": {
+            "bytes": 2342,
+            "sha256": "634a07959534e9b556b9072522290ff5551ab673e984d0fe0a665ced2bbaecd1"
+          },
+          "config/zones_classroom.yaml": {
+            "bytes": 1035,
+            "sha256": "cb6f279e48db44b1cbf6b8c6f789f40d5c581e9ee200558a354c165878ff345d"
+          },
+          "launch/cctv_perception.launch.py": {
+            "bytes": 4734,
+            "sha256": "259bdeb19641e9836edba60e1b1524a2e919c72c3a0eee2e4f0a59235061d7ac"
+          },
+          "launch/fake_observations.launch.py": {
+            "bytes": 833,
+            "sha256": "068735e9f4fb2413fccdab9aa56b8d21b33ea1b7311e81c1914b073cd65aadd7"
+          },
+          "launch/perception.launch.py": {
+            "bytes": 4747,
+            "sha256": "2419425ae197f15520263a4ebe188ad9f376c87388cdf512d75e473261e712ac"
+          },
+          "launch/perception_all.launch.py": {
+            "bytes": 3808,
+            "sha256": "67dd87f287e0e73a5299aef432428fe77c288c05b8de3d624aa0665b2ce708ae"
+          }
+        }
+      },
+      "robot_mission": {
+        "version": "0.0.1",
+        "files": {
+          "config/mission.gazebo.yaml": {
+            "bytes": 9589,
+            "sha256": "cac722bc71cb0711e6f624855272c0c524c5341dc726ef91fc66edf5e6ef2f6a"
+          },
+          "config/mission.gazebo_demo.yaml": {
+            "bytes": 13409,
+            "sha256": "576f1abb2a46b3f384155cc9ca5e183cfedfe8a3cd0cb910d4b6687e0280caf8"
+          },
+          "config/mission.mock.yaml": {
+            "bytes": 3204,
+            "sha256": "5679aad0bb923038e9d536827b71212c519c7036a5bb9dbbc3d888aae616e8cb"
+          },
+          "config/mission.real.yaml": {
+            "bytes": 7212,
+            "sha256": "6166e644551ea52263beb511df774002479bfe7f54f1c32c16d0ae392c777c49"
+          },
+          "launch/mission.launch.py": {
+            "bytes": 15270,
+            "sha256": "67f0da6726b192b3fda79a2081651eb045709ee9b0d0b246343662cae5a1ac13"
+          },
+          "launch/mission_demo.launch.py": {
+            "bytes": 3220,
+            "sha256": "b4a1a1320fa6a1492c3fafe1dde567acbde2b3704bf42874bed98ce677503785"
+          },
+          "launch/pi_monitor.launch.py": {
+            "bytes": 9397,
+            "sha256": "e368cf971df2364c158747bbc6cace97431a994c01eef23317841361e714968d"
+          }
+        },
+        "modules": {
+          "__init__.py": {
+            "bytes": 0,
+            "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+          },
+          "a_link.py": {
+            "bytes": 33303,
+            "sha256": "7037122b286bd2711742c090c34256b879043b1dd00290c3a0450dc142390e38"
+          },
+          "d_link.py": {
+            "bytes": 55768,
+            "sha256": "d9d80bb17222d2b441d023227ebfe344d2cac8cc00df9d58fa343f851e5b6dbc"
+          },
+          "d_outage.py": {
+            "bytes": 3658,
+            "sha256": "613506e5847333326025efd0069d131f7956a271cfd4c2d1575a6cfc5de4ce07"
+          },
+          "decision_feed.py": {
+            "bytes": 33663,
+            "sha256": "613985f66eb046ead2ddc694d93acb69af9f11b79186c66ce715e5648631187b"
+          },
+          "device_identity.py": {
+            "bytes": 6780,
+            "sha256": "1e70ff1e3dbaf9bfefb8c338667b3c1fd57e26da1067a8fceccae20a331f435b"
+          },
+          "device_monitor.py": {
+            "bytes": 6395,
+            "sha256": "d549efe79e61d7a4356140233b54335f9580b36477d080ab48153739fbc2795d"
+          },
+          "device_registry.py": {
+            "bytes": 5929,
+            "sha256": "7a1bc40cfa514ac77c3346c352e0e2b89ea16408ea068b23dcb99665f7e7f1f1"
+          },
+          "dispatch.py": {
+            "bytes": 10996,
+            "sha256": "e708f737c06b721fc2e2458dadac2296e6829d80a3c00ae87b25a9c11633fe58"
+          },
+          "dock_evidence.py": {
+            "bytes": 2840,
+            "sha256": "fe98c855aeac0f09cd7f20437356d18b39becec2ea376381bb7a616abb7575ce"
+          },
+          "fixed_mission.py": {
+            "bytes": 85803,
+            "sha256": "6ab6c9fcf294eed95fd23c2a9cb1b5a26e3f7f54397c51cf192895daf031de68"
+          },
+          "follow.py": {
+            "bytes": 13468,
+            "sha256": "899e28345a43eae6c90d8fddc27e0ab2e50c7c77667be56e1dbec8f5bc21f9aa"
+          },
+          "hold_inputs.py": {
+            "bytes": 3697,
+            "sha256": "0b145b9c53478c45c833ab7af97271c1a5dd8ad6ddb6c65dedfbfcb0178c055f"
+          },
+          "local_process.py": {
+            "bytes": 2581,
+            "sha256": "f1be8d061f230dcdd37a8d66535e76a6d8971aea106ce01b1aa84636e1c748a9"
+          },
+          "mission_bridge.py": {
+            "bytes": 80455,
+            "sha256": "d29d04b3e2f45b521cd93a749b88d797f7b2bc96a71f1bd985d9bbe441aa3bf7"
+          },
+          "mission_db.py": {
+            "bytes": 3015,
+            "sha256": "b234119e2afb7ca36c43500f54f892f4cc1e049a74f1e95d0953db75b8269d8c"
+          },
+          "mission_node.py": {
+            "bytes": 67027,
+            "sha256": "ab261c3e43f773066e9b76a4bd9ea6889bd1847ad8d8b8f9e875f67411a09c82"
+          },
+          "mock_a.py": {
+            "bytes": 7561,
+            "sha256": "86ea4d4bb85116532f5c68720709816c5009fbfb14e341749f40b5d2b62a01f7"
+          },
+          "obs_interval.py": {
+            "bytes": 13013,
+            "sha256": "ad6cd0191dc215f8ff13fe1105026a715664e331f718d94326625aed1bc94178"
+          },
+          "observation_intake.py": {
+            "bytes": 10763,
+            "sha256": "96f55b3cf5d6fc52efd0d73f7328093b65cf07887fcc9e3c3b257b90be1b4868"
+          },
+          "observation_reader.py": {
+            "bytes": 6196,
+            "sha256": "359da668c090086e09dc14d1aecb679fca5f5c9890c279118b28f87a29f6b1be"
+          },
+          "onboard_control.py": {
+            "bytes": 13394,
+            "sha256": "d5bc1e89098ea72f6bc2cf2d8cdc7cd26859dafaf1be9b76321f60ab820c84e0"
+          },
+          "onboard_inference.py": {
+            "bytes": 28424,
+            "sha256": "da00866f1a2cdc41dbb858bdd7b59b07bbcdd44432c3ebef2b9ee14bdb6f48e1"
+          },
+          "p0_observations.py": {
+            "bytes": 7650,
+            "sha256": "41874d9840c61e010989f919d799e6181798dfd4fb062e50f39d50f23bf46e1a"
+          },
+          "p0_runtime.py": {
+            "bytes": 7134,
+            "sha256": "92467a0fc4fcf06ce8af188e133bc2d8a26df318ee62f56c00d6c551ccedc779"
+          },
+          "p1_battery_gazebo.py": {
+            "bytes": 6158,
+            "sha256": "d9a52a45e45fffeecb1e7f6b51b1395433cc01b331c5e65c2534c122ab885fe7"
+          },
+          "p1_battery_policy.py": {
+            "bytes": 3053,
+            "sha256": "c1ea2ddb4be7b71916ea1bd9332ea319ac89f90a38b1194b7932431e02c1a47d"
+          },
+          "p1_battery_queue.py": {
+            "bytes": 6584,
+            "sha256": "f49823eb625c2c9155248499243ea225dcf8710149bd296ed5c7445e8a52ef2f"
+          },
+          "perf_stats.py": {
+            "bytes": 13793,
+            "sha256": "10919bb43784a061afaa9f9688a247f20141b8f13e64d58dd491c8b539bf202d"
+          },
+          "performance_monitor.py": {
+            "bytes": 21182,
+            "sha256": "d3ca937eba33528989f95867f2e0064682ca2236a88289c1bccefccff84db48e"
+          },
+          "ppe_recheck.py": {
+            "bytes": 1763,
+            "sha256": "cd19eea2b3a88cfc6ee8b746e4c7a6ed3ae6fbf3e20d47247777dd65b872710a"
+          },
+          "project_logs.py": {
+            "bytes": 5757,
+            "sha256": "f314904bd67ca962c67805fc92aa123049e55d7652962981c750c30834a82bcf"
+          },
+          "telemetry_console.py": {
+            "bytes": 31850,
+            "sha256": "e3d7ee4eee91fbf682c8333a3836cc2d59088822120cdcf9b47cb2fc7730e357"
+          },
+          "telemetry_image.py": {
+            "bytes": 3299,
+            "sha256": "2c161519385d4d2bf8978ceadd84e2f623bc45113d1cc142334efda2a6a97d49"
+          },
+          "telemetry_ros2.py": {
+            "bytes": 9835,
+            "sha256": "13a641684250107fcba1134ed9f8e16e0bd9da94a0f7f3619f263c946fc5fd91"
+          },
+          "telemetry_server.py": {
+            "bytes": 47530,
+            "sha256": "47308cb9fd4817f3e8ccf6ce6e22cab69c74ab53b5438b17c2369a42c90a6bda"
+          },
+          "telemetry_wire.py": {
+            "bytes": 9002,
+            "sha256": "0fc1781a3bceb723fdcfd0cb727384238e40aeaac8539b0dfcfe95edc03d6523"
+          }
+        }
+      },
+      "nav2_bringup": {
+        "version": "1.3.14"
+      },
+      "ros_gz_sim": {
+        "version": "1.0.25"
+      },
+      "rclpy": {
+        "version": "7.1.13"
+      }
+    },
+    "source_world": {
+      "bytes": 69584,
+      "sha256": "7fd21f113d59663df65805a97f8fa0b786b7222511a2e856a1e144afdc03cc10"
+    },
+    "mission_profile": {
+      "bytes": 13409,
+      "sha256": "576f1abb2a46b3f384155cc9ca5e183cfedfe8a3cd0cb910d4b6687e0280caf8"
+    },
+    "source_map": {
+      "yaml": {
+        "bytes": 131,
+        "sha256": "a59a5009856d5bd26cbff84938e8822366f34b6423c5ad0164f540dc4a1b36e2"
+      },
+      "pgm": {
+        "bytes": 26223,
+        "sha256": "4eb5ac2665d7ec3e75cc1bc4d8832c6aa44168efe613eb4aad1abe47a99c70ec"
+      }
+    }
+  },
+  "configured_models_not_proof_of_use": {
+    "local_llm": {
+      "bytes": 812437792,
+      "sha256": "7b5e753540183ae4d56e6febd9b48cdd944de53386e6faa8f51c8f98cb2b47df"
+    },
+    "person_default": {
+      "bytes": 386045550,
+      "sha256": "d81979a9213a2109345158ce9232668df4c1ae52e9b8db3f2ec0a8cbad959b33"
+    },
+    "ppe_default": {
+      "bytes": 127506047,
+      "sha256": "a1ea81ad87ce3dca058b6909aa7e9f476d930d1c44187f1c12ccf328755ed8cb"
+    }
+  },
+  "ros": {
+    "ROS_DISTRO": "jazzy",
+    "ROS_DOMAIN_ID": "206",
+    "ROS_AUTOMATIC_DISCOVERY_RANGE": "LOCALHOST",
+    "GZ_PARTITION": "p2_single_206"
+  },
+  "source_unchanged": true,
+  "configured_api": "claude-haiku-5-5",
+  "requested_seed": 42,
+  "sim_seed_verified": false
+}

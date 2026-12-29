@@ -233,3 +233,46 @@ wait "$monitor"
 ```
 
 `console.json`에 실제 TCP 연결에서 받은 차단 사유, 주행 임무 ID와 판단, 지도와 영상 크기를 기록한다. `verified_result`는 원래 주행 오류를 유지하며 주행 성공 뒤 진단 불일치나 생성 실패는 3, 임무 노드 종료 시간 초과는 4로 남긴다. PNG 생성 오류가 나도 먼저 출력한 진단 JSON을 확인할 수 있다.
+
+## P2 단일 AMR 재현
+
+[실행 결과 및 한계](../../docs/parts/C_임무_운영_통합/p2_gazebo/README.md)와 P1의 Gazebo 요구사항을 먼저 확인한다. 임무 노드 변경 후에는 ROS 설치본도 다시 빌드한다. P2는 ROS 2 Jazzy와 Gazebo 전용이며 실제 Haiku 호출과 로컬 CPU 부하 시험을 포함한다. 외부 장비 탐색과 실물 제어는 사용하지 않는다. 현재 스크립트는 교실 월드를 찾기 위해 저장소 바로 아래의 install 경로를 가정한다.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-up-to robot_mission robot_console robot_perception raspbot_bringup
+source install/setup.bash
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST ROS_DOMAIN_ID=206
+export GZ_IP=127.0.0.1 GZ_PARTITION="p2_single_$$"
+unset ROS_STATIC_PEERS ROS_LOCALHOST_ONLY FASTRTPS_DEFAULT_PROFILES_FILE CYCLONEDDS_URI ROS_DISCOVERY_SERVER
+export PYTHONPATH="$PWD/tools/c_link_eval:$PYTHONPATH"
+export ONBOARD_MODEL_FILE="$PWD/build/onboard-llm/EXAONE-4.0-1.2B-Q4_K_M.gguf"
+export LLAMA_SERVER="$PWD/build/onboard-llm/llama-b13800/llama-server"
+python3 tools/c_link_eval/p2_suite.py baseline obstacle soak recovery
+```
+
+- 실행 중이지 않은 로컬 ROS 도메인을 사용한다. `baseline`은 정상·저속 배송과 복합 장애, `obstacle`은 차단 벽 복귀, `soak`은 380초 시점 이상까지 최대 8회 배송 후 배터리 급락을 시험한다. `stress`로 복합 장애만 재실행할 수 있다. 시나리오 묶음별로 이전 월드를 종료한 뒤 새 월드를 실행한다.
+- `P2_GAZEBO=1`은 위 실행기가 자식에게만 준다. P0 로컬 Gazebo 조건을 통과한 경우에만 C의 임시 45초 복귀 제한이 작동한다. 실물 배포 기준은 아직 미정이다.
+- 시험용 벽은 인계 지점에 도착한 후 월드에 생성하며 원본 SDF 파일은 바꾸지 않는다. 영상 지연은 시험기가 띄운 고정 카메라 인식 프로세스 그룹을 1.3초 일시 정지한 뒤 재개해 주입한다. EXAONE 부하는 별도 llama-bench가 생성하며 로봇 제어에 참여하지 않는다.
+- `log/C/p2/날짜/실행ID`의 `plan.json`, `before.json`, `manifest.json`, `report.json`에서 시작과 종료 시점의 입력 파일, 설치본, 역할별 로그, 실패, DB 이력을 대조한다. `python3 tools/c_link_eval/p2_report.py <실행폴더>`로 원본을 다시 집계한다. 무효·실패 증거를 삭제하지 않는다. P3 전환은 별도 검토다.
+- `python3 tools/c_link_eval/p2_suite.py recovery`는 복귀 중 `/p0/internet`을 거짓으로 바꾼 뒤 약 0.8초 후 복원한다. 실제 인터넷 인터페이스는 유지한다. 동일한 임무·세션·Nav2 목표를 유지하고 도착 후 7초간 정지하는지 검사한다.
+- 실행 계획, 시작 기록, 종료 시 입력 일치 근거 또는 계획한 시험이 빠지면 전체 성공으로 집계하지 않는다. 프로세스 이름별 RSS 합계는 각 시험의 `metrics.jsonl`에 기록한다. 공유 메모리는 중복될 수 있다.
+
+### P2 로컬 모의 판단 재시험
+
+P0과 같은 격리 환경에서 최신 A·B·C 설치본을 source한다. 저장소 루트에서 실행한다. 각 묶음은 빈 ROS 도메인과 별도 Gazebo 파티션을 사용한다. 두 묶음 모두 외부 판단 API를 끄고 C의 모의 규칙을 사용한다.
+
+```bash
+export PYTHONPATH="$PWD/src/robot_mission:$PWD/tools/c_link_eval:$PYTHONPATH"
+unset P0_LOCAL_LLM P2_FIXED_ODOM P2_GAZEBO
+P2_SIM_DECISION=1 P0_ROUNDS=2 bash tools/c_link_eval/p0_repeat.sh camera_up-moving internet-receipt camera_up-receipt
+# 첫 줄 C logs 경로를 root에 지정해 다시 판독
+python3 tools/c_link_eval/p0_matrix.py "$root" --rounds 2 --simulated-retest
+
+# 새 월드, 고정 map→odom
+bash tools/c_link_eval/p2_fixed.sh
+# 이번 실행의 C logs 경로를 fixed에 지정
+python3 tools/c_link_eval/p2_fixed_report.py "$fixed"
+```
+
+`--simulated-retest`는 세 조합만 판정하고 실제 Haiku 기록은 받지 않는다. 기본 P0 판정기는 모의 기록을 받지 않는다. 고정 위치 시험은 정상 두 번, 복귀 후 정지 이벤트 차단, 복귀 요청 거절 순이다. 각 회차에 별도 임무 DB를 쓰며 거절 후에는 인계점에 남으므로 마지막에 실행한다. Gazebo 위치는 계측기만 읽는다. 원본 로그의 과거 주행 재구성은 `python3 tools/c_link_eval/p2_drift.py --help`를 참고한다.

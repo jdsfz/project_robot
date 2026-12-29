@@ -3,6 +3,7 @@
 set -eu
 source tools/c_link_eval/p0_logs.sh
 haiku=true
+if [[ ${P2_SIM_DECISION:-0} == 1 ]]; then haiku=false; fi
 if [[ ${P0_LOCAL_LLM:-0} == 1 && ${P0_HAIKU:-0} != 1 ]]; then haiku=false; fi
 mission=
 metrics=
@@ -50,4 +51,8 @@ for test in "$@"; do
   cleanup
   sleep 2
 done
+if [[ ${P2_SIM_DECISION:-0} == 1 ]]; then
+  python3 tools/c_link_eval/p0_report.py "$root" --simulated-retest > "$root/simulated-report.json"
+  exit $?
+fi
 python3 tools/c_link_eval/p0_report.py "$root" > "$root/report.json"

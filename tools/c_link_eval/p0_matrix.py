@@ -13,8 +13,8 @@ CASES = tuple(f'{kind}-{stage}' for kind in ('camera_up', 'internet')
               for stage in ('moving', 'receipt'))
 
 
-def verify_case(path):
-    report = summarize(path)
+def verify_case(path, *, simulated=False):
+    report = summarize(path, simulated=True) if simulated else summarize(path)
     marks = {row['event']: row for row in report.pop('evidence')}
     key, stage = path.name.split('-')
     if 'unexpected_return' in marks:
@@ -41,9 +41,10 @@ def verify_case(path):
     return report
 
 
-def matrix(root, rounds=5, retries=()):
+def matrix(root, rounds=5, retries=(), *, simulated=False):
     cases, seen = [], set()
-    planned = [(n, root / (f'round-{n}' if rounds > 1 else 'suite'), CASES)
+    planned = [(n, root / (f'round-{n}' if rounds > 1 else 'suite'),
+                tuple(c for c in CASES if c != 'internet-moving') if simulated else CASES)
                for n in range(1, rounds+1)]
     for i, retry in enumerate(retries, 1):
         names = [name for name in CASES if (retry / name).is_dir()]
@@ -54,7 +55,7 @@ def matrix(root, rounds=5, retries=()):
         for name in names:
             path = folder / name
             try:
-                result = verify_case(path)
+                result = verify_case(path, simulated=simulated)
                 if result['mission_id'] in seen:
                     result['passed'] = False
                     result['failed'].append('duplicate mission')
@@ -76,7 +77,13 @@ if __name__ == '__main__':
     parser.add_argument('--rounds', type=int, default=5, choices=range(1, 100), metavar='N')
     parser.add_argument('--retry', type=Path, action='append', default=[],
                         help='additional suite directory; retains every original failure')
+    parser.add_argument('--simulated-retest', action='store_true',
+                        help='P2 simulated decisions only, three previously failed scenarios')
     args = parser.parse_args()
-    data = matrix(args.root, args.rounds, args.retry)
+    if args.simulated_retest and args.retry:
+        parser.error('Use a separate root for simulated retests')
+    data = matrix(args.root, args.rounds, args.retry, simulated=args.simulated_retest)
+    if args.simulated_retest:
+        data['decision'] = 'simulated'
     print(json.dumps(data, ensure_ascii=False, indent=2))
     sys.exit(int(data['passed'] != data['total']))

@@ -215,6 +215,7 @@ class Controller:
         self.locker_enabled, self.load_timeout_ns = locker_enabled, load_timeout_ns
         if freshness_ns <= 0:
             raise ValueError('freshness_ns must be positive')
+        self.return_timeout_ns = None  # opt-in from the isolated P2 Gazebo adapter only
         self.freshness = freshness_ns
         self.settings = settings
         self.mock_approval = mock_approval
@@ -637,11 +638,27 @@ class Controller:
         return (m.locker and m.issued > 0 and m.phase != 'receipt'
                 and seen.action == follow.STOP and seen.detail in OUT_OF_VIEW)
 
+    def _return_expired(self, m, now):
+        return (self.return_timeout_ns is not None and m.point == 'base'
+                and m.phase == 'moving' and m.live and not m.cancel_sent
+                and now - m.claim_ns >= self.return_timeout_ns)
+
+    def _pending_stop_expired(self, m, now):
+        # P2 only. A receipt must not leave an unissued return waiting indefinitely
+        # for a fresh stop. Use the existing Gazebo stop timeout (C provisional).
+        return (self.return_timeout_ns and m.phase == 'pending' and m.point == 'base'
+                and m.received and self.settings.stop_timeout_ns and not self._stopped(m, now)
+                and now - m.basis['receipt']['received_ns'] >= self.settings.stop_timeout_ns)
+
     def _lock_reason(self, m, inputs, now):
         """Return why an issued goal can no longer be followed up, or ''."""
+        if self._pending_stop_expired(m, now):
+            return 'stop_timeout'
         if m.phase not in ENDING | {'sent', 'moving', 'await_stop'}:
             return ''
         reason = dispatch.robot_fault(inputs, m.session, now, self.freshness)
+        if not reason and self._return_expired(m, now):
+            return 'return_timeout'
         if reason or m.phase == 'moving':
             return reason
         limit, name = ((self.settings.stop_timeout_ns, 'stop_timeout') if m.result
@@ -679,11 +696,25 @@ class Controller:
             return self._reverse(m, now)
         reason, event = self._lock_reason(m, inputs, now), 'lock'
         if m.recovering:
+            # On a P2 deadline, one bounded retry if A is still healthy and no
+            # terminal result or later operator cancel has arrived. Never reissue a move.
+            timeout = self.settings.response_timeout_ns
+            if (self.return_timeout_ns and timeout and m.reason == 'return_timeout'
+                    and m.phase == 'failed' and m.point == 'base' and m.live and m.cancel_sent
+                    and m.cancel_ns == m.since_ns and now - m.cancel_ns >= timeout
+                    and not dispatch.robot_fault(inputs, m.session, now, self.freshness)):
+                command = self._cancel_goal(m, now, again=True)
+                m.last_ns = now
+                self._record('return_cancel_retry', m)
+                return command
             # Locked, but an issued goal still needs its one cancel when support is lost.
             if not m.live or m.cancel_sent or not (reason or self._loss(m, inputs, frame, now)):
                 return
             command, event = self._cancel_goal(m, now), 'cancel_locked'
         elif reason:
+            if reason == 'return_timeout':
+                # Keep the outstanding goal until A supplies a result and fresh stop evidence.
+                m.phase = 'failed'
             command = self._lock(m, now, reason)
         else:
             changed, command = self._follow(m, inputs, frame, now)
@@ -1044,6 +1075,9 @@ class Controller:
         return first is not None and m.issued > first
 
     def _stopped(self, m, now):
+        # A rejected return must never inherit the handover stop, including on DB replay.
+        if m.point == "base" and m.result == "rejected" and m.stop_ns <= m.result_ns:
+            return False
         return bool(m.stop_ns) and now - m.stop_ns <= self.freshness
 
     # C-A9 #8 (A's request of 12-21, user request): a return stopped by A's emergency
@@ -1489,6 +1523,10 @@ class Controller:
                 or goal not in (m.stop_goals() if event == 'stopped' else {m.goal})):
             self._late(m, event, goal, session, now, stamp)
             return
+        # A late stop may arrive before the next supervision tick.
+        if not m.recovering and self._pending_stop_expired(m, now):
+            self._lock(m, now, 'stop_timeout')
+            self._record('lock', m)
         if m.recovering and event not in RESULTS | {'rejected', 'stopped', 'recover'}:
             return
         if event == 'claim' and m.phase == 'pending':
@@ -1609,8 +1647,13 @@ class Controller:
         elif event in RESULTS and m.claim_ns and not m.result:
             if stamp is None or not m.claim_ns <= stamp <= now:
                 return False
+            # A final result can arrive before the first watchdog tick at the deadline.
+            # Record it and require reconciliation. No live action remains to cancel.
+            if not m.recovering and self._return_expired(m, now):
+                m.phase, m.recovering, m.reason = 'failed', True, 'return_timeout'
+                m.stop_ns = 0
             m.result, m.result_ns, m.since_ns = event, stamp, now
-            if m.phase not in ENDING:
+            if m.phase not in ENDING and m.reason != 'return_timeout':
                 m.phase = 'await_stop'
         elif event == 'stopped' and (m.result or m.phase == 'operator_wait'
                                      or (m.phase == 'pending' and m.issued)
