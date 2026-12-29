@@ -6,8 +6,8 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from battery_demo import (can_take, next_to_charge, paths_meet, PEOPLE,  # noqa: E402,I100
-                          pick, required, stop_pose)
+from battery_demo import (can_take, next_corner, next_to_charge, PATROL,  # noqa: E402,I100
+                          paths_meet, PEOPLE, pick, required, robot_ahead, stop_pose)
 
 NEAR = {'r1': 1.8, 'r2': 1.1}
 
@@ -40,6 +40,23 @@ def test_robot_heading_home_can_take_a_job():
     home, charge, shelf = ('집', 0), ('충전', 0), ('선반', 0)
     assert can_take({'r1': [], 'r2': [home]}) == ['r1', 'r2']
     assert can_take({'r1': [charge, home], 'r2': [shelf, home]}) == []      # 충전·전달 중에는 안 받음
+
+
+def test_patrol_goes_round_one_way():
+    for i, (x, y, _) in enumerate(PATROL):
+        for dx, dy in ((0, 0), (0.2, 0.2), (-0.2, -0.2)):       # 조금 못 미쳐 서도 다음 모퉁이로
+            assert next_corner(x + dx, y + dy) == PATROL[(i + 1) % 4]
+    assert next_corner(0.0, -3.54) == PATROL[0]                 # 집에서 시작
+    assert next_corner(1.225, 0.96) == PATROL[1]                # 전달을 마친 통로 가운데에서
+    assert next_corner(-1.225, 0.96) == PATROL[3]
+    assert can_take({'r1': [('순찰', PATROL[0])]}) == ['r1']     # 순찰 중에도 새 일을 받음
+
+
+def test_patrol_waits_for_the_robot_ahead_only():
+    behind, corner = (-0.8, -2.9), PATROL[0][:2]
+    assert robot_ahead(behind, corner, corner)                  # 가려는 모퉁이에 서 있음
+    assert not robot_ahead(corner, PATROL[1][:2], behind)       # 앞 로봇은 안 기다림 (둘 다 멈추지 않게)
+    assert not robot_ahead(behind, corner, (0.7, -3.54))        # 집에서 쉬는 로봇
 
 
 def test_stop_pose_faces_person_from_the_aisle():
