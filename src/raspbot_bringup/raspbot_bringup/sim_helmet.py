@@ -146,9 +146,16 @@ def unload(gz, robot=ROBOT):
     raise RuntimeError('안전모가 떨어지지 않음')
 
 
+def finish():
+    """할 일을 마친 뒤 바로 끝냄. 보통 종료는 그 사이 온 Gazebo 콜백과 겹치면 파이썬이 죽어 실패로 보임 (12-28)."""
+    sys.stdout.flush()
+    os._exit(0)
+
+
 def main():
     if sys.argv[1:2] not in (['load'], ['unload']):
         sys.exit(__doc__)
     gz = Gz()
     (load if sys.argv[1] == 'load' else unload)(gz)
     print('안전모 ' + ('실음' if sys.argv[1] == 'load' else '내림'))
+    finish()

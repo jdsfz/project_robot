@@ -83,7 +83,22 @@ def static_tfs():
                                    composable_node_descriptions=tfs)
 
 
-def robot(name):
+def nav2_params(name, folder):
+    """nav2.yaml 에 다른 로봇·사람 지도 층(fleet_layer)을 더한 사본. 1대·실물 설정은 그대로 둠."""
+    params = yaml.safe_load((PKG / 'config' / 'nav2.yaml').read_text())
+    for costmap in ('local_costmap', 'global_costmap'):
+        p = params[costmap][costmap]['ros__parameters']
+        p['plugins'].insert(p['plugins'].index('inflation_layer'), 'fleet_layer')
+        p['fleet_layer'] = {'plugin': 'nav2_costmap_2d::StaticLayer',
+                            'map_topic': f'/{name}/fleet_obstacles',
+                            'map_subscribe_transient_local': True}
+        p['use_maximum'] = True     # 층 안에 쓰면 무시되고, fleet_layer 의 빈칸이 랙을 지움 (12-28)
+    out = folder / f'nav2_{name}.yaml'
+    out.write_text(yaml.safe_dump(params))
+    return str(out)
+
+
+def robot(name, folder):
     x, y, yaw = STARTS[name]
 
     def node(exe, config=None, **extra):
@@ -107,6 +122,7 @@ def robot(name):
         ]),
         include(PKG / 'launch' / 'nav.launch.py',
                 {'use_sim_time': 'true', 'namespace': name, 'sim_model': name,
+                 'nav2_params': nav2_params(name, folder),
                  'start_x': str(x), 'start_y': str(y), 'start_yaw': str(yaw)}),
     ])
 
@@ -137,7 +153,10 @@ def generate_launch_description():
         Node(package='ros_gz_bridge', executable='parameter_bridge', output='screen',
              parameters=[{'config_file': str(bridge), 'use_sim_time': True}]),
         static_tfs(),
-        *(robot(name) for name in STARTS),
+        *(robot(name, tmp) for name in STARTS),
+        Node(package='raspbot_bringup', executable='fleet_obstacles', output='screen',
+             parameters=[{'robots': list(STARTS),
+                          'people': [float(w[k]) for w in classroom.WORKERS for k in 'xy']}]),
         Node(package='raspbot_bringup', executable='fleet_view', output='screen',
              parameters=[{'robots': list(STARTS)}]),
         Node(package='rviz2', executable='rviz2', output='log',

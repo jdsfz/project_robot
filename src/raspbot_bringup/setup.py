@@ -36,6 +36,7 @@ setup(
             'sim_helmet = raspbot_bringup.sim_helmet:main',
             'stop_test = raspbot_bringup.stop_test:main',
             'fleet_view = raspbot_bringup.fleet_view:main',
+            'fleet_obstacles = raspbot_bringup.fleet_obstacles:main',
         ],
     },
 )

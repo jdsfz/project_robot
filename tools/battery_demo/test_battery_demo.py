@@ -6,8 +6,8 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from battery_demo import (can_take, next_to_charge, PEOPLE, pick,  # noqa: E402,I100
-                          required, stop_pose)
+from battery_demo import (can_take, next_to_charge, paths_meet, PEOPLE,  # noqa: E402,I100
+                          pick, required, stop_pose)
 
 NEAR = {'r1': 1.8, 'r2': 1.1}
 
@@ -47,6 +47,13 @@ def test_stop_pose_faces_person_from_the_aisle():
         sx, sy, yaw = stop_pose(x, y)
         assert abs(sy - y) < 0.05 and 0.4 < abs(x - sx) < 1.0
         assert math.cos(yaw) * (x - sx) > 0
+
+
+def test_second_robot_waits_only_while_paths_meet():
+    shelf, dock, r1, r2 = (1.8, -3.25), (-2.0, -3.46), (0.0, -3.54), (0.7, -3.54)
+    assert paths_meet((r2, dock), (r1, shelf))              # 상황 5: 마주 보고 출발
+    assert not paths_meet((r2, dock), ((1.4, -3.3), shelf))  # r1 이 지나간 뒤
+    assert not paths_meet((r1, dock), (shelf, (1.225, 0.96)))
 
 
 def test_video_captions():
