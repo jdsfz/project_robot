@@ -2,6 +2,13 @@
 
 > C 임의, 다른 파트 미합의 — 통합 시연용 잠정 구성입니다. A·B·D 코드는 고치지 않습니다.
 
+## 판 두 가지
+
+**기본은 CTM1**입니다. `C_TELEMETRY_VERSION=2`를 명시한 때만 **CTM2**(지도·CCTV·비상 정지·heartbeat)로 뜹니다.
+아래에서 [CTM2 절](#ctm2-원격-pc용-확장-c_telemetry_version2) 밖의 「5종류」, 「r1 하나」, 「C를 거치지 않는 지도·비상 정지·CCTV」 설명은
+**CTM1 기준**입니다. CTM2를 받는 것은 지금 **C 소유 임시 어댑터 `telemetry_console`(r1 1대)**뿐입니다. D 정식 수신기
+(`console_node`의 `input_link: telemetry`)는 CTM2를 받지 못하며 D의 병합은 아직입니다.
+
 ## 무엇인가
 
 - `robot_mission.telemetry_server` (C): A·B ROS 입력 5개를 C가 한곳에서 구독해 TCP로 넘깁니다.
@@ -55,16 +62,95 @@
 - 5초마다(값이 바뀐 때만) 로그: 받은 영상, 압축한 영상, 덮인 영상, 같은 영상, 실패, 최근 fps, 격자 재설정 수,
   종류별 발행 수, 손님 수
 
+## CTM2 (원격 PC용 확장, `C_TELEMETRY_VERSION=2`)
+
+> C 임의. D-C4·D-C5 요청에 맞춘 C 구현이며 **D 정식 클라이언트는 아직 병합되지 않았습니다**(D 몫). 그 전에는 C 어댑터로만 봅니다. PC 격리 모의만 했고
+> 실물·SSH 터널은 확인하지 않았습니다.
+
+| 환경 변수 | 기본 | 뜻 |
+|---|---|---|
+| `C_TELEMETRY_VERSION` | `1` | `2`면 CTM2. 그 밖의 값은 시작 거부 |
+| `C_TELEMETRY_ROBOTS` | `r1` | `r1`: 실물 1대, 토픽 접두어 없음. `r1,r2`: **가상 시험 전용**, `/r1`·`/r2` 접두어 |
+
+**머리 10바이트** `!4sBBI` = `b'CTM2'`, 종류, 로봇(0 공통, 1 r1, 2 r2), 본문 길이(한도 4194304). 본문은 CDR.
+
+| 종류 | 토픽 | 로봇 | C 구독 QoS |
+|---|---|---|---|
+| 0 heartbeat | (본문 없음, 길이 0) | 0 | — |
+| 1~5 | CTM1과 같은 5가지 (`{접두어}` 붙음) | 1·2 | CTM1과 같음 (카메라는 `camera_transport`) |
+| 6 지도 | `/map` | 0 | RELIABLE, TRANSIENT_LOCAL, 1 |
+| 7 CCTV 영상 | `/cctv/image_raw/compressed` (JPEG 그대로, 최대 15 fps) | 0 | BEST_EFFORT, 1 |
+| 8 CCTV 관측 | `/perception/cctv/observations` | 0 | RELIABLE, 10 |
+| 9 비상 정지 (받는 쪽 → C) | `{접두어}/safety/estop` 발행 | 0 | 발행 depth 10 |
+
+- 9의 본문: 1바이트(0 해제, 1 켬) + ASCII 대상(빈 값 전체, `r1`, `r2`). 설정에 없는 대상은 내지 않습니다.
+- 중계는 **받을 때마다 받은 값 그대로** 냅니다. 반복, 자동 해제, 시작·종료·끊김 때 발행은 하지 않습니다.
+- heartbeat는 보낼 것이 없을 때의 연결 확인입니다. D 제안 값(1 s 보냄, 3 s 무수신이면 끊김)은 잠정값입니다.
+- 2대 구성의 관측은 `/r1`·`/r2` 접두어 토픽을 구독합니다. **B 인식 노드는 기본으로 접두어 없는 `/perception/observations`에
+  냅니다.** 로봇별 `output_topic`을 주지 않으면 2대의 종류 2는 비어 있습니다.
+- 코드: ROS 연결부 `telemetry_ros2.py`, 형식 `telemetry_wire.py`, 서버 `telemetry_server.py`.
+
+### 다른 PC에서 SSH로 받기
+
+```bash
+# 로봇과 같은 망의 장비 (중계는 127.0.0.1 에만 엶)
+C_TELEMETRY_VERSION=2 C_TELEMETRY_ROBOTS=r1 python3 -m robot_mission.telemetry_server \
+    --ros-args -p camera_transport:=compressed
+# 관제 PC, 터미널 1: 터널 (첫 줄은 자기 값으로 바꿈)
+C_RELAY_SSH=user@relay-host
+ssh -N -L 127.0.0.1:18766:127.0.0.1:18766 "$C_RELAY_SSH"
+# 관제 PC, 터미널 2: C 어댑터 (r1 1대, D 화면)
+C_TELEMETRY_VERSION=2 python3 -m robot_mission.telemetry_console --ros-args \
+    --params-file src/robot_console/config/console.yaml -p camera_transport:=compressed \
+    -p cctv_topic:=/cctv/image_raw/compressed -p cctv_transport:=compressed \
+    -p cctv_observations_topic:=/perception/cctv/observations \
+    -p mission_link:=tcp -p mission_tcp_port:=8765 -p http_port:=8080
+```
+
+- **`-p mission_link:=tcp`는 빼지 않습니다.** D 설정 기본값은 `mock`이고, 어댑터는 `tcp`가 아니면 시작을 거부합니다(종료 코드 2).
+- **실물에서는 임무 포트(8765) 터널을 열지 않습니다.** 터널로 들어온 접속은 로봇에게 loopback으로 보여, 로봇 안에서만
+  허용하려던 승인·재개 같은 명령이 원격에서 실행될 수 있습니다. 그래서 실물 구성에서 임무 칸은 「수신 전」이 정상입니다.
+  관제 PC의 8765에 다른 모의 임무 노드가 떠 있으면 그 임무가 실물 화면에 붙으므로 끄거나 `mission_tcp_port`를 바꿉니다.
+- 임무 상태까지 보려고 8765를 따로 터널로 여는 구성은 **PC 모의에서만** 씁니다.
+
+**C 어댑터의 CTM2 (r1 1대만, 2대는 시작 거부)**
+
+- 지도, CCTV 영상·인식 결과, heartbeat, 비상 정지를 모두 중계로 주고받습니다. CCTV 둘은 위 이름을 준 때만 화면에 보입니다.
+- 비상 정지는 ROS로 직접 내지 않고 **중계로** 보냅니다. 보낼 수 없으면 503으로 거부합니다. 확인은 종류 5로만 합니다.
+- **HTTP 200은 「이 PC의 소켓에 넘겼다」는 뜻뿐입니다.** 중계나 로봇이 받았다는 뜻이 아닙니다.
+- **늦게 닿는 해제:** 해제가 SSH 버퍼에 들어간 뒤 망이 멈췄다가 풀리면 한참 뒤에 로봇에 닿을 수 있습니다. 중계는 자기
+  읽기 루프가 2 s 이상 멈췄으면 그동안 쌓인 **해제를 버리고 연결을 끊습니다**(켬은 그대로 냄). 1 s 넘게 끝나지 않는
+  정지 패킷도 넘기지 않고 끊습니다. 값은 잠정값입니다. 중계는 돌고 있는데 **터널·망 안에서 늦어진 것은 구분하지 못합니다**
+  (전문에 보낸 시각이 없음).
+  **터널만 멈춘 경우 늦은 해제가 로봇 쪽 토픽에 나가는 것을 PC의 가짜 프록시 시험에서 3회 중 3회 재현했습니다**
+  (검토 결과, main 전달). 그래서 **실물의 원격 해제는 보류**합니다. 실물에서는 해제를 로봇 옆에서 합니다.
+  **실물에 적용하기 전에 해제의 신선도 확인 방법(보낸 시각·순번·확인 응답 등)을 C·D·A가 합의해야 합니다.**
+- **끊김과 「확인」 표시:** 연결이 끊겼거나 **지금 연결에서 새 종류 5를 아직 받지 못한 상태**면, 어댑터는 옛 정지 사유를
+  쓰지 않습니다(`/api/state` 기준). 정지 사유 입력은 `ok` → `stale`(받은 적 없는 `never`는 그대로), 비상 정지 판정은 D가
+  켬을 보내는 중이면 「미확인」(`unconfirmed`), 아니면 `none`입니다(`other`도 남기지 않음). `none`은 로봇이 정지 상태가
+  아니라는 뜻이 **아닙니다.** 다시 접속해도 중계는 지난 값을 다시 보내지 않으므로 새 종류 5를 받아야 다시 판정합니다.
+  단절 감지 자체는 늦을 수 있습니다(무수신 3 s). 켬 상태였다면 D의 1 s 반복은 다시 접속되면 이어집니다.
+- 로봇 상태(종류 4) 안의 정지 사유는 D의 `robot_status` 기한(기본 2 s)까지 과거 값이 보일 수 있습니다. 비상 정지 확인 판정에는 쓰지 않습니다(판정은 종류 5만).
+- **화면 문구 오표시:** D 화면·기록의 「비상 정지 … (로봇에 직접)」 문구는 D 코드 그대로라 이 경로에서는 사실과 다릅니다.
+  실제로는 C 중계를 거칩니다. D 문구는 C가 고치지 않았습니다.
+- 아래 「비상 정지 경로」의 「C를 거치지 않는다」는 CTM1 어댑터 설명입니다.
+
+- **중계에는 인증이 없습니다.** 터널 끝이나 중계 장비의 포트에 닿는 사람은 정지 켬뿐 아니라 **해제**도 보낼 수 있습니다.
+  Tailscale·LAN 주소에 직접 열지 않습니다.
+- 원격 정지는 **보조 수단**입니다. 망·터널·중계에 기대며, 연결이 끊겨도 중계는 해제를 보내지 않습니다. A는 받은 마지막
+  값을 기억하고 A를 재시작하면 False로 돌아갑니다. 현장 정지 수단과 `safety_monitor`가 우선입니다.
+- 적용 순서: D가 CTM2 수신을 먼저 병합합니다. 그 전까지 C는 기본값(CTM1)으로 둡니다.
+
 ## 빌드·실행 (예시)
 
 ```bash
 source /opt/ros/jazzy/setup.bash
-cd <작업공간>
+cd "$HOME/project_robot"      # 자기 작업공간 경로로
 colcon build --packages-select project_robot_interfaces raspbot_bringup robot_perception robot_console robot_mission
 source install/setup.bash
 
 # 1) C 임무 노드 (기존 C 임무 TCP)
-ros2 launch robot_mission mission.launch.py env:=gazebo d_tcp_port:=<임무 포트>
+ros2 launch robot_mission mission.launch.py env:=gazebo d_tcp_port:=8765
 
 # 2) C 텔레메트리 서버
 C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_server --ros-args -p use_sim_time:=true
@@ -73,7 +159,7 @@ C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_server --ros-args -p u
 C_TELEMETRY_PORT=18766 python3 -m robot_mission.telemetry_console --ros-args \
     --params-file src/robot_console/config/console.yaml -p use_sim_time:=true \
     -p camera_transport:=compressed -p mission_link:=tcp \
-    -p mission_tcp_port:=<임무 포트> -p http_port:=<웹 포트>
+    -p mission_tcp_port:=8765 -p http_port:=8080
 ```
 
 같은 PC에서 다른 사람과 겹치지 않게 `ROS_DOMAIN_ID`와 포트를 따로 정해 쓰세요.
@@ -301,4 +387,5 @@ python3 -m pytest -q src/robot_mission/test/test_telemetry_server.py src/robot_m
 - 두 측정 모두 3초 넘는 영상 공백이 있었습니다(그 동안 `/clock`도 거의 멈춤).
 - 브라우저 화면의 표시 fps는 재지 않았습니다(D HTTP 새 프레임까지만 측정).
 - 각 조건 1회 측정이며 반복성은 확인하지 않았습니다.
-- CCTV는 텔레메트리로 보내지 않습니다. 켜면 D가 직접 구독합니다(위 「CCTV」). C 임무는 CCTV를 쓰지 않습니다.
+- CTM1은 CCTV를 텔레메트리로 보내지 않습니다(D 직접 구독, 위 「CCTV」). CTM2는 종류 7·8로 보냅니다. 실물(`env=real`) C 임무의
+  온보드 판단은 중계와 별개로 CCTV 토픽을 직접 구독합니다.
