@@ -143,3 +143,14 @@ RF-DETR과 섞이지 않게 별도 가상환경을 씁니다. `head`·`helmet`�
         --predictions yolo11n_416x320.json --data ~/datasets/ppe_b_v1
 
 12-24 결과는 [B 진행기록](../../docs/parts/B_영상인식_대상관리/작업계획_및_진행기록.md) 4장에 있습니다.
+
+## 11. Pi 안전모 모델 입력 640·416×320의 머리 크기별 비교
+
+공개 자료 test를 640×480 화면에 맞춰 넣고 5단계로 줄여, 10절에서 만든 NCNN 모델 두 개(Pi에 넣은 것과
+같은 파일)의 머리·안전모 재현율을 크기 구간별로 셉니다. 사람 검출과 시간 확정은 넣지 않은 참고값입니다.
+PC CPU(12스레드)에서 약 13분 걸렸습니다.
+
+```bash
+V=~/venvs/yolo/bin/python
+$V tools/ppe_training/size_compare.py --out ~/ppe_runs/size_1229
+```
