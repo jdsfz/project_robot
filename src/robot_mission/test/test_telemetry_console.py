@@ -7,6 +7,7 @@ ROS Jazzy와 robot_console(D)이 설치된 환경에서 돈다. 실제 로봇·G
 """
 
 from contextlib import contextmanager
+from copy import deepcopy
 from http.client import HTTPConnection
 import json
 import os
@@ -15,7 +16,7 @@ import threading
 import time
 
 import cv2
-from nav_msgs.msg import Odometry
+from nav_msgs.msg import OccupancyGrid, Odometry
 import numpy as np
 from project_robot_interfaces.msg import (
     PpeState, RobotStatus, TargetObservation, TargetObservationArray)
@@ -42,6 +43,8 @@ def isolated_ros(monkeypatch):
     monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'LOCALHOST')
     monkeypatch.setenv('ROS_DOMAIN_ID', str(DOMAIN))
     monkeypatch.delenv('ROS_STATIC_PEERS', raising=False)
+    monkeypatch.delenv('C_TELEMETRY_VERSION', raising=False)
+    monkeypatch.delenv('C_TELEMETRY_ROBOTS', raising=False)
 
 
 def wait_until(fn, timeout=5.0, step=0.02):
@@ -716,3 +719,320 @@ def test_d_direct_two_robots_stop_and_release_one_or_all():
         assert post_estop(port, on=True, robot='r3')[0] == 400
         time.sleep(0.3)
         assert a.got == before and a.got['bare'] == []
+
+
+# ---- CTM2 (C_TELEMETRY_VERSION=2, D-C4·D-C5) ----
+
+CCTV_V2 = {'cctv_topic': tc.CCTV_TOPIC, 'cctv_transport': 'compressed',
+           'cctv_observations_topic': tc.CCTV_OBSERVATIONS_TOPIC}
+
+
+def send_v2(server, kind, msg=None, robot=None):
+    if robot is None:
+        robot = 1 if kind in wire.KINDS else 0
+    server.send_raw(wire.encode_v2(kind, b'' if msg is None else serialize_message(msg), robot))
+
+
+def grid_msg():
+    m = OccupancyGrid()
+    m.header.frame_id = 'map'
+    m.info.width, m.info.height, m.info.resolution = 3, 2, 0.05
+    m.info.origin.orientation.w = 1.0
+    m.data = [0, 100, -1, 0, 0, 0]
+    return m
+
+
+@contextmanager
+def v2_node(server, monkeypatch, silence=None, **params):
+    """CTM2 어댑터를 띄우고 첫 heartbeat로 연결 확인까지 마친다. (node, http_port)."""
+    monkeypatch.setenv('C_TELEMETRY_VERSION', '2')
+    if silence is not None:
+        monkeypatch.setattr(tc.TelemetryReceiver.__init__, '__defaults__',
+                            tc.TelemetryReceiver.__init__.__defaults__[:-1] + (silence,))
+    with ros(**params) as http_port:
+        node = tc.TelemetryConsoleNode(port=server.port)
+        try:
+            assert server.wait_clients(1)
+            send_v2(server, wire.KIND_HEARTBEAT)
+            assert wait_until(lambda: node.state()['telemetry']['connected'])
+            server.clients[-1].settimeout(3.0)
+            yield node, http_port
+        finally:
+            node.close(2.0)
+
+
+def test_v2_feeds_everything_from_tcp_without_ros(server, monkeypatch):
+    with v2_node(server, monkeypatch, use_sim_time='true', **CCTV_V2) as (node, _):
+        assert {s.topic_name for s in node.subscriptions} == {'/clock'}
+        assert estop_topics(node) == []
+        img = CompressedImage(format='jpeg', data=jpeg_bytes())
+        odom = Odometry()
+        odom.pose.pose.orientation.w = 1.0
+        send_v2(server, wire.KIND_IMAGE, img)
+        send_v2(server, wire.KIND_OBSERVATIONS, observations_msg())
+        send_v2(server, wire.KIND_ODOM, odom)
+        send_v2(server, wire.KIND_ROBOT_STATUS, RobotStatus(session='s', pose_valid=True))
+        send_v2(server, wire.KIND_STOP_REASON, UInt8(data=0))
+        send_v2(server, wire.KIND_MAP, grid_msg())
+        send_v2(server, wire.KIND_CCTV_IMAGE, img)
+        send_v2(server, wire.KIND_CCTV_OBSERVATIONS, observations_msg())
+
+        def all_ok():
+            s = node.state()
+            inputs = s['robots']['r1']['inputs']
+            return (all(s['shared'][n]['status'] == 'ok'
+                        for n in ('observations', 'map', 'cctv', 'cctv_observations'))
+                    and all(inputs[n]['status'] == 'ok'
+                            for n in ('camera', 'odom', 'robot_status', 'stop_reason')) and s)
+        s = wait_until(all_ok)
+        assert s, node.state()
+        grid = s['shared']['map']['value']
+        assert (grid['width'], grid['height']) == (3, 2)
+        assert s['shared']['cctv_observations']['value']['observations'][0]['bbox']['x'] == 10
+        assert node.cctv_jpeg() == bytes(img.data)
+        node._map_publishers_tick()
+        assert node.state()['shared']['map']['value']['publishers'] is None
+        tm = s['telemetry']
+        assert tm['version'] == 2 and tm['dropped'] == 0
+        assert tm['packets'] == {n: 1 for n in tc.KIND_NAMES_V2.values()}
+
+
+def test_v2_cctv_off_is_ignored_and_other_robot_is_dropped(server, monkeypatch):
+    with v2_node(server, monkeypatch) as (node, _):
+        send_v2(server, wire.KIND_CCTV_IMAGE, CompressedImage(format='jpeg', data=jpeg_bytes()))
+        send_v2(server, wire.KIND_STOP_REASON, UInt8(data=ESTOP), robot=2)
+        assert wait_until(lambda: node.state()['telemetry']['dropped'] == 1)
+        s = node.state()
+        assert s['shared']['cctv']['status'] == 'never'
+        assert s['robots']['r1']['inputs']['stop_reason']['status'] == 'never'
+        assert s['telemetry']['connects'] == 1
+
+
+def test_v2_estop_goes_back_over_tcp_only(server, monkeypatch):
+    with v2_node(server, monkeypatch) as (node, port):
+        a = FakeA()
+        try:
+            with spinning(node, a.node):
+                conn = server.clients[-1]
+                assert post_estop(port, on=True)[0] == 200
+                assert wire.recv_estop(conn) == (True, 'r1')
+                assert wire.recv_estop(conn) == (True, 'r1')        # 1 s 반복
+                assert node.state()['estop']['confirmation'] in ('waiting', 'unconfirmed')
+                send_v2(server, wire.KIND_STOP_REASON, UInt8(data=ESTOP))
+                assert wait_until(lambda: node.state()['estop']['confirmation'] == 'confirmed')
+                assert post_estop(port, on=False, robot='r1')[0] == 200
+                while True:
+                    on, target = wire.recv_estop(conn)
+                    if not on:
+                        break
+                assert target == 'r1'
+                assert post_estop(port, on=True, robot='r2')[0] == 400
+                conn.settimeout(1.3)
+                with pytest.raises(socket.timeout):     # 해제 뒤 반복 없음, 모르는 로봇도 안 나감
+                    wire.recv_estop(conn)
+                assert a.got == NOTHING
+                assert [a.node.count_publishers(t) for t in ESTOP_TOPICS.values()] == [0, 0, 0]
+        finally:
+            a.node.destroy_node()
+
+
+def test_v2_estop_without_link_is_refused_and_repeats_resume(server, monkeypatch):
+    with v2_node(server, monkeypatch) as (node, port):
+        with spinning(node):
+            assert post_estop(port, on=True)[0] == 200
+            assert wire.recv_estop(server.clients[-1]) == (True, 'r1')
+            server.drop_client()
+            assert wait_until(lambda: not node.telemetry.connected)
+            # 다시 붙어도 첫 패킷 전에는 보낼 수 있다고 보지 않는다
+            assert server.wait_clients(2)
+            for on in (True, False):
+                status, body = post_estop(port, on=on)
+                assert status == 503 and '보낼 수 없음' in body['error']
+            assert node.state()['estop']['sending'] is True      # 거부된 해제가 켬을 지우지 않는다
+            send_v2(server, wire.KIND_HEARTBEAT)
+            server.clients[-1].settimeout(3.0)
+            assert wire.recv_estop(server.clients[-1]) == (True, 'r1')
+
+
+def confirmations(node):
+    s = node.state()
+    return (s['estop']['confirmation'], s['estop']['per_robot']['r1']['confirmation'])
+
+
+BOTH_CONFIRMED, BOTH_UNCONFIRMED = ('confirmed',) * 2, ('unconfirmed',) * 2
+
+
+def confirm_estop(server, node):
+    """켬을 보내고 지금 연결로 정지 사유를 받아 「확인됨」까지 간다."""
+    node.set_estop(True, 'tester')
+    send_v2(server, wire.KIND_STOP_REASON, UInt8(data=ESTOP))
+    assert wait_until(lambda: confirmations(node) == BOTH_CONFIRMED)
+
+
+def test_v2_confirmation_never_outlives_its_connection(server, monkeypatch):
+    with v2_node(server, monkeypatch) as (node, _):
+        confirm_estop(server, node)
+        server.drop_client()
+        seen = []
+        end = time.monotonic() + 0.4            # D의 정지 사유 입력 기한보다 짧다
+        while time.monotonic() < end:
+            s = node.state()
+            seen.append((s['telemetry']['connected'], s['estop']['confirmation'],
+                         s['estop']['per_robot']['r1']['confirmation']))
+        assert (False,) + BOTH_UNCONFIRMED in seen
+        assert not [x for x in seen if not x[0] and x[1:] != BOTH_UNCONFIRMED]
+        # 옛 값이 D 안에서는 아직 유효한 때였다 (가려야 할 값이 실제로 있었다). 화면에는 단절로 준다
+        assert d_node.ConsoleNode.state(node)['robots']['r1']['inputs']['stop_reason'][
+            'status'] == 'ok'
+        assert s['robots']['r1']['inputs']['stop_reason']['status'] == 'stale'
+        assert s['robots']['r1']['inputs']['stop_reason']['status_label'] == '단절'
+        # 다시 붙고 다른 패킷이 와도, 종류 5가 새로 오기 전에는 확인됨이 아니다
+        assert server.wait_clients(2)
+        send_v2(server, wire.KIND_HEARTBEAT)
+        send_v2(server, wire.KIND_ROBOT_STATUS, RobotStatus(session='s', pose_valid=True))
+        assert wait_until(lambda: node.state()['telemetry']['packets']['robot_status'] == 1)
+        assert node.state()['telemetry']['connected']
+        assert confirmations(node) == BOTH_UNCONFIRMED
+        # 처리하지 못한 종류 5(깨진 본문)도 새 수신으로 치지 않는다
+        dropped = node.telemetry.dropped
+        server.send_raw(wire.encode_v2(wire.KIND_STOP_REASON, b'x', 1))
+        assert wait_until(lambda: node.telemetry.dropped == dropped + 1)
+        assert confirmations(node) == BOTH_UNCONFIRMED
+        send_v2(server, wire.KIND_STOP_REASON, UInt8(data=ESTOP))
+        assert wait_until(lambda: confirmations(node) == BOTH_CONFIRMED)
+
+
+def test_v2_stop_from_elsewhere_is_not_kept_across_connections(server, monkeypatch):
+    """관제가 켜지 않은 비상 정지('other')도 옛 연결의 값이면 남기지 않는다."""
+    def seen(node):
+        s = node.state()
+        return confirmations(node) + (s['robots']['r1']['inputs']['stop_reason']['status'],)
+    with v2_node(server, monkeypatch) as (node, _):
+        assert seen(node) == ('none', 'none', 'never')          # 받은 적 없음은 단절로 바꾸지 않는다
+        send_v2(server, wire.KIND_STOP_REASON, UInt8(data=ESTOP))
+        assert wait_until(lambda: seen(node) == ('other', 'other', 'ok'))
+        server.drop_client()
+        assert wait_until(lambda: not node.telemetry.connected)
+        assert seen(node) == ('none', 'none', 'stale')
+        original = d_node.ConsoleNode.state(node)
+        assert original['estop']['confirmation'] == 'other'     # D 판정은 아직 옛 값
+        kept = deepcopy(original)
+        assert node._tm_without_stop_reason(original)['estop']['confirmation'] == 'none'
+        assert original == kept                                 # 받은 객체를 고치지 않는다
+        assert server.wait_clients(2)
+        send_v2(server, wire.KIND_HEARTBEAT)
+        assert wait_until(lambda: node.telemetry.connected)
+        assert seen(node) == ('none', 'none', 'stale')
+        send_v2(server, wire.KIND_STOP_REASON, UInt8(data=ESTOP))
+        assert wait_until(lambda: seen(node) == ('other', 'other', 'ok'))
+
+
+@pytest.mark.parametrize('reconnect', [False, True])
+def test_v2_link_change_while_building_state_is_not_confirmed(server, monkeypatch, reconnect):
+    """D가 옛 값으로 판정한 직후에 끊기거나, 다시 붙어 종류 5까지 새로 받은 경우."""
+    with v2_node(server, monkeypatch) as (node, _):
+        confirm_estop(server, node)
+        original = d_node.ConsoleNode.state
+        inner = []
+
+        def slow_state(self):
+            state = original(self)
+            inner.append(state['estop']['confirmation'])
+            server.drop_client()
+            assert wait_until(lambda: self.telemetry.disconnects == 1)
+            if reconnect:
+                assert server.wait_clients(2)
+                send_v2(server, wire.KIND_STOP_REASON, UInt8(data=NO_STOP))
+                assert wait_until(lambda: self.telemetry.view()['stop_reason_current'])
+            return state
+        with monkeypatch.context() as m:
+            m.setattr(d_node.ConsoleNode, 'state', slow_state)
+            assert confirmations(node) == BOTH_UNCONFIRMED
+        assert inner == ['confirmed']
+
+
+def test_v2_failed_release_is_reported(server, monkeypatch):
+    with v2_node(server, monkeypatch) as (node, port):
+        monkeypatch.setattr(node.telemetry, 'send_estop', lambda on, target='r1': False)
+        status, body = post_estop(port, on=False)
+        assert status == 503 and '해제를 다시' in body['error']
+
+
+def test_v2_silence_disconnects_but_heartbeats_keep_the_link(server, monkeypatch):
+    with v2_node(server, monkeypatch, silence=0.6) as (node, _):
+        for _i in range(8):                                    # 1.6 s, 무음 한도의 두 배 넘게
+            time.sleep(0.2)
+            send_v2(server, wire.KIND_HEARTBEAT)
+        tm = node.state()['telemetry']
+        assert tm['connected'] and tm['connects'] == 1 and tm['packets']['heartbeat'] >= 8
+        t0 = time.monotonic()
+        assert wait_until(lambda: node.telemetry.disconnects == 1, 3.0)
+        assert 0.4 < time.monotonic() - t0 < 1.5
+        assert not node.telemetry.connected
+        assert server.wait_clients(2)                         # 멈춘 서버에도 TCP는 다시 붙는다
+        assert not node.telemetry.connected
+
+
+def test_v2_default_silence_is_three_seconds(server):
+    r = tc.TelemetryReceiver('127.0.0.1', server.port, lambda *a: None, wire.recv_v2, version=2)
+    r.start()
+    try:
+        assert server.wait_clients(1)
+        t0 = time.monotonic()
+        assert wait_until(lambda: r.disconnects == 1, 5.0)
+        assert 2.7 < time.monotonic() - t0 < 3.8
+        assert '받은 것 없음' in r.view()['last_error']
+    finally:
+        assert r.close(2.0)
+
+
+def test_v2_estop_can_be_sent_while_a_big_first_packet_is_arriving(server):
+    got = []
+    r = tc.TelemetryReceiver('127.0.0.1', server.port, lambda *a: got.append(a), wire.recv_v2,
+                             version=2)
+    r.start()
+    try:
+        assert server.wait_clients(1)
+        assert r.send_estop(True) is False
+        packet = wire.encode_v2(wire.KIND_MAP, bytes(1000000))
+        server.send_raw(packet[:500000])
+        assert wait_until(lambda: r.connected)
+        assert got == [] and r.send_estop(True) is True
+        server.clients[-1].settimeout(2.0)
+        assert wire.recv_estop(server.clients[-1]) == (True, 'r1')
+        server.send_raw(packet[500000:])
+        assert wait_until(lambda: got == [(wire.KIND_MAP, bytes(1000000), 0)])
+    finally:
+        assert r.close(2.0)
+
+
+def test_v2_and_v1_servers_are_not_mixed(server, monkeypatch):
+    monkeypatch.setenv('C_TELEMETRY_VERSION', '2')
+    with ros():
+        node = tc.TelemetryConsoleNode(port=server.port)
+        try:
+            assert server.wait_clients(1)
+            server.send(wire.KIND_STOP_REASON, UInt8(data=0))      # CTM1 서버
+            assert wait_until(lambda: node.telemetry.disconnects == 1)
+            assert 'CTM1' in node.telemetry.last_error and not node.telemetry.connected
+        finally:
+            node.close(2.0)
+
+
+@pytest.mark.parametrize('params, env, text', [
+    ({'cctv_topic': '/cctv/image_raw'}, {}, 'cctv_topic'),
+    ({'cctv_topic': tc.CCTV_TOPIC, 'cctv_transport': 'raw'}, {}, 'cctv_transport'),
+    ({'cctv_observations_topic': '/perception/observations'}, {}, 'cctv_observations_topic'),
+    ({'map_topic': '/other_map'}, {}, 'map_topic'),
+    (TWO_ROBOTS, {}, '로봇'),
+    ({}, {'C_TELEMETRY_ROBOTS': 'r1,r2'}, 'C_TELEMETRY_ROBOTS'),
+    ({}, {'C_TELEMETRY_VERSION': '3'}, 'C_TELEMETRY_VERSION'),
+])
+def test_v2_rejects_unsupported_setup(server, monkeypatch, params, env, text):
+    for key, value in {'C_TELEMETRY_VERSION': '2', **env}.items():
+        monkeypatch.setenv(key, value)
+    with ros(**params) as http_port:
+        with pytest.raises(ValueError, match=text):
+            tc.TelemetryConsoleNode(port=server.port)
+        assert not port_open(http_port)
+        assert server.clients == []
