@@ -27,7 +27,7 @@ const pick = (name) => {
   return src.slice(i, j);
 };
 const hms = (v) => 'HMS' + v;
-eval(['notWornCount', 'obsCountHtml', 'obsLostMark'].map(pick).join(''));
+eval(['obsVerdict', 'notWornCount', 'obsCountHtml', 'obsLostMark'].map(pick).join(''));
 const out = {};
 for (const [k, ob] of Object.entries(cases)) {
   const n = notWornCount(ob);

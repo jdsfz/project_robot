@@ -37,8 +37,8 @@ const pick = (name) => {
 };
 const line = (re) => src.match(re)[0];
 eval(line(/const pad2 = .*;/) + line(/const hms = .*;/) + line(/const secs = .*;/)
-     + ['notWornCount', 'notWornExcluded', 'notWornExcludedHtml', 'obsCountHtml', 'obsLostMark',
-        'attentionAgo', 'stageNote'].map(pick).join('')
+     + ['obsVerdict', 'notWornCount', 'notWornExcluded', 'notWornExcludedHtml', 'obsCountHtml',
+        'obsLostMark', 'attentionAgo', 'stageNote'].map(pick).join('')
      + ';globalThis.f = {notWornCount, notWornExcluded, notWornExcludedHtml, obsCountHtml,'
      + ' obsLostMark, attentionAgo, stageNote};');
 const text = (h) => h.replace(/<[^>]*>/g, '');
@@ -61,7 +61,8 @@ def obs(status, *items):
     if status == 'never':
         return {'status': 'never', 'value': None, 'last_received': None}
     return {'status': status, 'last_received': WALL,
-            'value': {'observations': [{'helmet_confirmed': h, 'position_valid': v}
+            'value': {'source_status': 'CAMERA_OK',   # 작업 34: 실제 상태에는 늘 있는 키
+                      'observations': [{'helmet_confirmed': h, 'position_valid': v}
                                        for h, v in items]}}
 
 
