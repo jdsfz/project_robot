@@ -644,11 +644,15 @@ class Controller:
                 and now - m.claim_ns >= self.return_timeout_ns)
 
     def _pending_stop_expired(self, m, now):
-        # P2 only. A receipt must not leave an unissued return waiting indefinitely
-        # for a fresh stop. Use the existing Gazebo stop timeout (C provisional).
-        return (self.return_timeout_ns and m.phase == 'pending' and m.point == 'base'
-                and m.received and self.settings.stop_timeout_ns and not self._stopped(m, now)
-                and now - m.basis['receipt']['received_ns'] >= self.settings.stop_timeout_ns)
+        # Only a previously issued goal requires renewed stop evidence.
+        # Idle returns have no earlier goal and must not inherit this timer.
+        limit = self.settings.stop_timeout_ns
+        if not (self.return_timeout_ns and limit and m.phase == 'pending'
+                and m.point == 'base' and m.issued and not self._stopped(m, now)):
+            return False
+        if m.received:
+            return now - m.basis['receipt']['received_ns'] >= limit
+        return m.unreceived and now - m.since_ns >= limit
 
     def _lock_reason(self, m, inputs, now):
         """Return why an issued goal can no longer be followed up, or ''."""
@@ -748,6 +752,8 @@ class Controller:
             # follows, the operator has to switch auto mode on again.
             m.next_goal()   # before the point changes: it keeps the finished goal's ID
             m.point, m.unreceived, m.reason = 'base', True, 'load_timeout'
+            if self.return_timeout_ns:
+                m.since_ns = now
             self._auto_off(['load_timeout'], now)
             return True, None
         limit = self.settings.receipt_timeout_ns
@@ -1277,6 +1283,8 @@ class Controller:
             self._log('return_unreceived', now, {'operator': operator}, request_id)
             m.next_goal()
             m.point, m.unreceived, m.last_ns = 'base', True, now
+            if self.return_timeout_ns:
+                m.since_ns = now
             self._record('return_unreceived', m)
             return []
 

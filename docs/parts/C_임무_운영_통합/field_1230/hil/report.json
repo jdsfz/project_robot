@@ -1,0 +1,73 @@
+{
+  "rows": 218,
+  "duration_s": 10.1297,
+  "sample_period_s": 0.046899999999999054,
+  "still_threshold": 0.002,
+  "stop_phases": [
+    "estop",
+    "stop"
+  ],
+  "distance": {
+    "total": {
+      "commanded_m": 0.24049261677535322,
+      "odom_m": 0.24600000000000644,
+      "seconds": 10.1297,
+      "error_m": -0.005507383224653217,
+      "error_percent": -2.2387736685581596
+    },
+    "phases": {
+      "ready": {
+        "commanded_m": 0.0,
+        "odom_m": -7.062025127788005e-20,
+        "seconds": 0.5998,
+        "error_m": 7.062025127788005e-20
+      },
+      "forward": {
+        "commanded_m": 0.2376883269902471,
+        "odom_m": 0.23978999999928574,
+        "seconds": 4.1023,
+        "error_m": -0.0021016730090386293
+      },
+      "stop": {
+        "commanded_m": 0.002804289785106114,
+        "odom_m": 0.006210000000726634,
+        "seconds": 1.2318000000000007,
+        "error_m": -0.0034057102156205203
+      },
+      "turn": {
+        "commanded_m": 0.0,
+        "odom_m": 1.2490009027033011e-15,
+        "seconds": 1.6414999999999997,
+        "error_m": -1.2490009027033011e-15
+      },
+      "estop": {
+        "commanded_m": 0.0,
+        "odom_m": -7.188694084447889e-15,
+        "seconds": 2.5542999999999996,
+        "error_m": 7.188694084447889e-15
+      }
+    }
+  },
+  "stops": [
+    {
+      "phase": "stop",
+      "t_start_s": 4.7489,
+      "duration_s": 1.1850000000000005,
+      "rows": 27,
+      "target_zero_s": 0.0,
+      "wheels_zero_s": 0.0472999999999999,
+      "odom_still_s": 0.14149999999999974,
+      "travel_after_m": 0.0041700000007264815
+    },
+    {
+      "phase": "estop",
+      "t_start_s": 7.6186,
+      "duration_s": 2.5111,
+      "rows": 55,
+      "target_zero_s": 0.0,
+      "wheels_zero_s": 0.0461999999999998,
+      "odom_still_s": 0.27449999999999974,
+      "travel_after_m": -7.216449660063518e-15
+    }
+  ]
+}

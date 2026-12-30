@@ -276,3 +276,10 @@ python3 tools/c_link_eval/p2_fixed_report.py "$fixed"
 ```
 
 `--simulated-retest`는 세 조합만 판정하고 실제 Haiku 기록은 받지 않는다. 기본 P0 판정기는 모의 기록을 받지 않는다. 고정 위치 시험은 정상 두 번, 복귀 후 정지 이벤트 차단, 복귀 요청 거절 순이다. 각 회차에 별도 임무 DB를 쓰며 거절 후에는 인계점에 남으므로 마지막에 실행한다. Gazebo 위치는 계측기만 읽는다. 원본 로그의 과거 주행 재구성은 `python3 tools/c_link_eval/p2_drift.py --help`를 참고한다.
+
+## 교실 SLAM과 Pi 바퀴 연동 시험
+
+[HIL 시험 절차와 시나리오](../../docs/parts/C_임무_운영_통합/HIL_시나리오.md)를 참고한다.
+저장소 루트에서 `bash tools/c_link_eval/hil_stack.sh`를 실행하면 PC의 격리된 Gazebo만 움직인다.
+실행마다 새로 만든 `build/hil-*` 경로를 첫 줄에 출력한다. 결과 판정은 종료 코드와
+`summary.json`을 함께 본다. 도중에 실패해도 남은 `trace.jsonl`로 구간을 분석할 수 있다.

@@ -1,0 +1,34 @@
+{
+  "checks": {
+    "forward": true,
+    "turn": true,
+    "estop": true,
+    "receiver": true,
+    "distance": true,
+    "stop_held": true,
+    "estop_held": true
+  },
+  "counts": {
+    "safe": 321,
+    "reason": 321,
+    "clock": 8144,
+    "info": 159,
+    "image": 159,
+    "scan": 107,
+    "odom": 310,
+    "map": 6
+  },
+  "x": 0.24600000000000644,
+  "target_m": 0.24049261677535322,
+  "frames": [
+    640,
+    480
+  ],
+  "map": [
+    167,
+    52
+  ],
+  "pi": true,
+  "a_input": "mock",
+  "peak_temp": 37.5
+}

@@ -416,6 +416,33 @@ def report(*, post_install=False, ws=None, sysroot=Path('/'), run=run_command,
     return result
 
 
+def inventory(root=Path('/')):
+    """Device.board_id와 같은 식별값. 명령 인자·일련번호 원문은 저장하지 않는다."""
+    board = None
+    for path in ('proc/device-tree/serial-number', 'sys/firmware/devicetree/base/serial-number'):
+        serial = read_text(root / path)
+        if re.fullmatch('[0-9a-fA-F]+', serial) and int(serial, 16):
+            board = hashlib.sha256(('robot_mission:board:' + serial.lower()).encode()).hexdigest()[:32]
+            break
+    watch = {'raspbot_driver', 'safety_monitor', 'mission_node', 'mission_watchdog',
+             'controller_server', 'bt_navigator', 'usb_cam_node_exe', 'device_agent'}
+    active = []
+    for proc in (root / 'proc').glob('[0-9]*'):
+        try:
+            argv = (proc / 'cmdline').read_bytes().split(b'\0')
+        except FileNotFoundError:
+            continue
+        except OSError:
+            active.append('unreadable')
+            continue
+        for arg in argv[:3]:
+            name = Path(os.fsdecode(arg)).stem
+            if name in watch:
+                active.append(name)
+                break
+    return {'board_id': board, 'processes': sorted(active)}
+
+
 def default_ws():
     """이 파일이 저장소 안에 있으면 그 저장소, 아니면 두 설치 안내의 위치 ~/project_robot."""
     here = Path(__file__).resolve().parents
@@ -426,6 +453,7 @@ def default_ws():
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[1])
+    ap.add_argument('--inventory', action='store_true', help='JSON에 보드 식별값 및 주요 실행 프로세스 포함')
     ap.add_argument('--post-install', action='store_true', help='ROS·빌드·장치 파일도 점검')
     ap.add_argument('--ws', type=Path, default=default_ws(), help='저장소 경로 (기본: %(default)s)')
     ap.add_argument('--json', action='store_true')
@@ -433,6 +461,8 @@ def main(argv=None):
                     help='나눠 쓰는 장치의 역할 (DEC-012 제안, 잠정). 없으면 Pi 5 한 대 구성')
     args = ap.parse_args(argv)
     result = report(post_install=args.post_install, ws=args.ws, role=args.role)
+    if args.inventory:
+        result['inventory'] = inventory()
     if args.json:
         print(json.dumps(result, ensure_ascii=False, indent=1))
     else:

@@ -944,3 +944,37 @@ def test_close_on_site_is_refused_only_while_c_sees_motion(make, moving, refused
     if refused:
         assert r.log('refused')[-1]['robot_moving'] is True
         assert r.controller.close_on_site('c2', 'op', 'seen', robot_moving=False, **args) == []
+
+
+@pytest.mark.parametrize('first', ['watch', 'stopped', 'claim'])
+def test_p2_unreceived_return_missing_stop_locks_at_deadline(make, first):
+    r = receipt(make(stop_timeout_ns=4 * SEC))
+    r.controller.return_timeout_ns = 45 * SEC
+    r.send('cancel')
+    assert unreceived(r) == []
+    deadline = r.now + 4 * SEC
+    r.now = deadline - MS
+    r.watch()
+    assert not r.state.recovering
+    if first == 'watch':
+        r.now = deadline
+        r.watch()
+    elif first == 'claim':
+        r.send('claim', ready=True, inputs=r.inputs())
+    else:
+        r.send('stopped')
+    assert r.state.recovering and r.state.reason == 'stop_timeout'
+    r.send('stopped')
+    r.send('claim', ready=True, inputs=r.inputs())
+    assert r.sentlist == [MOVE1]
+
+
+def test_p2_unreceived_return_refreshed_before_deadline(make):
+    r = receipt(make(stop_timeout_ns=4 * SEC))
+    r.controller.return_timeout_ns = 45 * SEC
+    r.send('cancel')
+    assert unreceived(r) == []
+    r.now += 4 * SEC - 2 * MS
+    r.send('stopped')
+    r.send('claim', ready=True, inputs=r.inputs())
+    assert r.sentlist == [MOVE1, BASE]

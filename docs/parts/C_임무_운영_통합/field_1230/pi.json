@@ -1,0 +1,143 @@
+{
+  "baseline": {
+    "model": "EXAONE-4.0-1.2B-Q4_K_M.gguf",
+    "sha256": "7b5e753540183ae4d56e6febd9b48cdd944de53386e6faa8f51c8f98cb2b47df",
+    "load_s": 3.74,
+    "peak_mib": 1747.4,
+    "correct": 40,
+    "valid": 40,
+    "n": 40,
+    "median_ms": 2054.4300000000003,
+    "p95_ms": 2187.6,
+    "temperature_peak_c": 55.1,
+    "flags": [
+      "throttled=0x0"
+    ],
+    "samples": 87,
+    "min_available_kib": 6180440,
+    "end_available_kib": 7176888,
+    "end_server_count": 0
+  },
+  "combined": {
+    "model": "EXAONE-4.0-1.2B-Q4_K_M.gguf",
+    "sha256": "7b5e753540183ae4d56e6febd9b48cdd944de53386e6faa8f51c8f98cb2b47df",
+    "load_s": 4.87,
+    "peak_mib": 1746.8,
+    "correct": 40,
+    "valid": 40,
+    "n": 40,
+    "median_ms": 4519.34,
+    "p95_ms": 4858.67,
+    "temperature_peak_c": 60.05,
+    "flags": [
+      "throttled=0x0"
+    ],
+    "samples": 172,
+    "min_available_kib": 5911248,
+    "end_available_kib": 6926752,
+    "end_server_count": 0
+  },
+  "demand": [
+    {
+      "camera": true,
+      "result": [
+        "hold",
+        "인터넷 연결 확인 필요"
+      ],
+      "load_s": 3.742,
+      "total_s": 7.248,
+      "closed": true
+    },
+    {
+      "camera": false,
+      "result": [
+        "hold",
+        "인터넷과 CCTV 입력 확인 필요"
+      ],
+      "load_s": 3.723,
+      "total_s": 7.254,
+      "closed": true
+    }
+  ],
+  "distributed_nav_mock": [
+    {
+      "stage": "before",
+      "inputs": {
+        "ok": true,
+        "samples": 39,
+        "unmet": {},
+        "summary": {
+          "battery_percent": 99.9,
+          "charging": false,
+          "pose_valid": true,
+          "pose_xy": [
+            0.0,
+            -3.2
+          ],
+          "stop_reason": 0,
+          "battery_range": {
+            "last": 99.9,
+            "min": 99.9,
+            "max": 99.9
+          },
+          "sessions": 1,
+          "direct_stop_reason": 0,
+          "odom": {
+            "speed_mps": 0.0,
+            "turn_radps": 0.0,
+            "standstill": true
+          }
+        }
+      },
+      "counts": [
+        157,
+        0,
+        157
+      ]
+    },
+    {
+      "stage": "held",
+      "inputs": {
+        "ok": false,
+        "samples": 20,
+        "unmet": {
+          "estop": 100
+        },
+        "summary": {
+          "battery_percent": 99.8,
+          "charging": false,
+          "pose_valid": true,
+          "pose_xy": [
+            0.0,
+            -3.2
+          ],
+          "stop_reason": 2,
+          "battery_range": {
+            "last": 99.8,
+            "min": 99.8,
+            "max": 99.8
+          },
+          "sessions": 1,
+          "direct_stop_reason": 2,
+          "odom": {
+            "speed_mps": 0.0,
+            "turn_radps": 0.0,
+            "standstill": true
+          }
+        }
+      },
+      "counts": [
+        80,
+        0,
+        80
+      ]
+    }
+  ],
+  "static_real": [
+    "temperature 38.05 throttled=0x0",
+    "temperature 36.4 throttled=0x0",
+    "startup {'stop': 45, 'velocity': 44, 'status': 13, 'odom': 45}",
+    "temperature 36.4 throttled=0x0",
+    "held {'stop': [80, [2]], 'velocity': [82, [0.0]], 'status': [21, [2]], 'odom': [81, [0.0]]}"
+  ]
+}
