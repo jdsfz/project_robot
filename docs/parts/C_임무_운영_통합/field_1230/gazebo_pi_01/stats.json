@@ -1,0 +1,125 @@
+{
+  "link": {
+    "kst": [
+      "2026-12-30T15:27:16,873390990+09:00",
+      "2026-12-30T15:27:36,377709574+09:00"
+    ],
+    "count": 155,
+    "seq_ok": true,
+    "nonzero": 0,
+    "nonzero_reason": 0,
+    "rtt_ms": [
+      45.81,
+      91.64,
+      134.84
+    ],
+    "temperature_c": [
+      40.25,
+      46.85
+    ],
+    "sim_span_s": [
+      1404.062,
+      1412.056
+    ],
+    "camera_skew_ms": [
+      0.0,
+      67.0
+    ],
+    "unique": {
+      "/clock": 155,
+      "/odom": 155,
+      "/tf": 155,
+      "/camera/image_raw": 114,
+      "/cctv/camera_info": 114,
+      "/camera/camera_info": 114,
+      "/ultrasonic": 81,
+      "/cctv/image_raw": 114,
+      "/scan": 81
+    },
+    "timeout": false
+  },
+  "stack3": {
+    "kst": [
+      "2026-12-30T15:30:09,062917293+09:00",
+      "2026-12-30T15:30:46,275785300+09:00"
+    ],
+    "count": 163,
+    "seq_ok": true,
+    "nonzero": 0,
+    "nonzero_reason": 0,
+    "rtt_ms": [
+      90.47,
+      138.6,
+      173.0
+    ],
+    "temperature_c": [
+      43.0,
+      53.45
+    ],
+    "sim_span_s": [
+      1565.469,
+      1580.844
+    ],
+    "camera_skew_ms": [
+      0.0,
+      67.0
+    ],
+    "unique": {
+      "/clock": 163,
+      "/odom": 163,
+      "/tf": 163,
+      "/cctv/camera_info": 156,
+      "/camera/camera_info": 156,
+      "/ultrasonic": 143,
+      "/cctv/image_raw": 157,
+      "/scan": 141,
+      "/camera/image_raw": 159
+    },
+    "timeout": true
+  },
+  "stack4": {
+    "kst": [
+      "2026-12-30T15:31:27,846017688+09:00",
+      "2026-12-30T15:32:32,245523283+09:00"
+    ],
+    "count": 359,
+    "seq_ok": true,
+    "nonzero": 0,
+    "nonzero_reason": 0,
+    "rtt_ms": [
+      91.78,
+      140.99,
+      179.64
+    ],
+    "temperature_c": [
+      43.55,
+      56.75
+    ],
+    "sim_span_s": [
+      1637.233,
+      1672.2
+    ],
+    "camera_skew_ms": [
+      0.0,
+      67.0
+    ],
+    "unique": {
+      "/clock": 359,
+      "/camera/image_raw": 351,
+      "/odom": 359,
+      "/tf": 359,
+      "/cctv/camera_info": 350,
+      "/camera/camera_info": 350,
+      "/ultrasonic": 321,
+      "/cctv/image_raw": 351,
+      "/scan": 324
+    },
+    "timeout": false,
+    "odom": [
+      1029,
+      6.196956354090071e-19,
+      1.2906660632605026e-18,
+      1.9351286581215834e-18
+    ]
+  }
+}

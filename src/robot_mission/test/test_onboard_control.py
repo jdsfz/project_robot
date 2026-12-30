@@ -567,9 +567,13 @@ def test_pi_mission_hooks_use_both_b_streams_and_report_same_decision(ros, monke
     make, _ = ros
     judge, feed = Judge(), Feed()
     monkeypatch.setattr(onboard_inference, 'pi_inference', lambda: judge)
-    monkeypatch.setattr(decision_feed, 'DecisionFeed', lambda **kw: feed)
+    monkeypatch.setenv('C_DECISION_URL', 'off')
+    targets = []
+    monkeypatch.setattr(decision_feed, 'DecisionFeed',
+                        lambda **kw: targets.append(kw['url']) or feed)
     node = make(GAZEBO + [('gazebo_pi', True), ('use_sim_time', True)])
     try:
+        assert targets == ['off']
         assert node.p0 is None
         assert node.onboard.base_xy == (-2.0, -3.455)
         assert node.bridge.onboard == node.onboard.block
