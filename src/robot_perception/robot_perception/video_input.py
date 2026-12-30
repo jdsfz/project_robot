@@ -49,6 +49,10 @@ class Frame:
     image: Optional[np.ndarray]   # 원래 encoding 그대로. 해석 못 하면 None
     seq: int
     source: str = ''        # 파일 입력이면 '경로#프레임번호'
+    # 아래 셋은 진단 로그 전용, 노드가 채운다 (received_ros는 노드 시계, 나머지는 steady)
+    received_ros: float = 0.0
+    infer_start: float = 0.0
+    infer_end: float = 0.0
 
     @property
     def empty(self):

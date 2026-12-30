@@ -8,6 +8,8 @@
 A 기록(test/A/시뮬_시험기록.md "Nav2가 켜지다 멈춤"): lifecycle manager가 change_state 응답을 놓치면
 끝없이 기다린다. 그래서 각 노드의 /<노드>/get_state를 직접 물어 모두 active(3)이고 /navigate_to_pose
 액션 서버가 보일 때만 통과시킨다. 다시 띄우거나 상태를 바꾸지 않는다.
+nav.log에 Nav2 노드의 change_state 응답 전송 실패가 있으면 manager가 그 응답을 끝없이 기다리므로
+시한 전에 바로 실패한다. get_state 등의 같은 경고는 성공한 실행에도 나와 보지 않는다.
 시한은 단조 시계로 since(Nav2를 띄운 시각)부터 limit초이고 늘리지 않는다. 이미 지났으면 묻지 않고 실패.
 --nav-only(맨 끝에만): Nav2 노드와 액션 서버만 보고 C 한도는 확인하지 않는다. c_yaml은 읽지 않는다
 (다른 설정으로 C를 띄우는 test/C 시험용. run.sh는 쓰지 않음).
@@ -30,6 +32,8 @@ C_NODE = 'mission_node'
 C_KEYS = ('sim_frame_timeout_ns', 'sim_frame_receipt_timeout_ns')
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 HINT = re.compile(r'lifecycle_manager|change_state|\[ERROR\]|\[FATAL\]|process has died', re.I)
+LOST = re.compile(r'failed to send response to \S*/(?:%s)/change_state \(timeout\)'
+                  % '|'.join(NAV_NODES))
 
 
 def not_active(states):
@@ -52,6 +56,16 @@ def log_hints(path, count=6):
     except OSError as e:
         return [f'nav.log 읽기 실패: {e}']
     return [line[:300] for line in lines if HINT.search(line)][-count:]
+
+
+def lost_change_state(path):
+    """nav.log에 change_state 응답 전송 실패가 있으면 그 문구, 없거나 못 읽으면 ''."""
+    try:
+        with open(path, encoding='utf-8', errors='replace') as f:
+            found = LOST.search(f.read())
+    except OSError:
+        return ''
+    return found[0] if found else ''
 
 
 def expected_limits(path):
@@ -131,7 +145,8 @@ class Probe:
         self.rclpy.try_shutdown()
 
 
-def wait_ready(probe, want, since, limit, clock=time.monotonic, sleep=time.sleep):
+def wait_ready(probe, want, since, limit, clock=time.monotonic, sleep=time.sleep,
+               nav_log=None):
     """모두 준비될 때까지 시한 안에서 되풀이해 묻는다. want=None이면 C 한도는 보지 않는다."""
     end = since + limit
     while True:
@@ -141,14 +156,16 @@ def wait_ready(probe, want, since, limit, clock=time.monotonic, sleep=time.sleep
         if want is not None and not bad and action:
             got = probe.limits(min(end, clock() + ROUND_SEC))
         problem = '' if want is None or bad or not action else limits_problem(want, got)
-        ok = not bad and action and not problem
+        lost = lost_change_state(nav_log) if nav_log else ''
+        ok = not bad and action and not problem and not lost
         # 값이 다르게 온 것은 기다려도 바뀌지 않는다
         # 남은 시간이 너무 짧으면 더 묻지 않는다: 잘린 회차는 멀쩡한 노드도 '응답 없음'으로 만든다
-        if ok or end - clock() < 0.5 + MIN_ROUND_SEC or (problem and got is not None):
+        if ok or lost or end - clock() < 0.5 + MIN_ROUND_SEC or (problem and got is not None):
             return {'ok': ok, 'nav_only': want is None, 'limit_s': limit,
                     'elapsed_s': round(clock() - since, 1),
                     'nav_not_active': bad, 'navigate_to_pose_server': action,
-                    'c_limits': got, 'c_limits_expected': want, 'c_problem': problem}
+                    'c_limits': got, 'c_limits_expected': want, 'c_problem': problem,
+                    'change_state_lost': lost}
         sleep(0.5)
 
 
@@ -163,6 +180,8 @@ def report(result, nav_log):
                 '  조치: colcon build --packages-select robot_mission 뒤 다시 실행. mission.log도 확인']
     out = [f'NAV_READY FAIL Nav2 준비 안 됨 (Nav2 시작 뒤 {result["elapsed_s"]} s, '
            f'시한 {result["limit_s"]:g} s)']
+    if result['change_state_lost']:
+        out.append(f'  시한 전에 끝냄: {result["change_state_lost"]}')
     out += [f'  {name}: {why}' for name, why in result['nav_not_active'].items()]
     if not result['navigate_to_pose_server']:
         out.append('  /navigate_to_pose: 액션 서버 안 보임')
@@ -190,7 +209,7 @@ def main(argv):
         return 2
     probe = Probe()
     try:
-        result = wait_ready(probe, want, since, limit)
+        result = wait_ready(probe, want, since, limit, nav_log=nav_log)
     finally:
         probe.close()
     lines = report(result, nav_log)

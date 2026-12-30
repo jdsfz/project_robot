@@ -84,6 +84,25 @@ def test_hung_map_server_stops_at_deadline_even_if_action_visible(tmp_path):
     assert '\x1b' not in text and 'unrelated' not in text and '자동으로 다시 띄우지 않음' in text
 
 
+# 12-29·12-30 실행의 nav.log에서 옮긴 줄 (시각·뒷부분 줄임)
+LOST_LINE = ('[map_server-2] \x1b[33m[WARN] [1.0] [map_server.rclcpp]: failed to send response to '
+             '/map_server/change_state (timeout): client will not receive response\x1b[0m\n')
+OK_LINES = ''.join(
+    f'[{n}] [WARN] [1.0] [{n}.rclcpp]: failed to send response to /{n}/get_state (timeout): '
+    'client will not receive response\n' for n in ('behavior_server', 'velocity_smoother'))
+
+
+def test_lost_change_state_fails_at_once(tmp_path):
+    log, hung = tmp_path / 'nav.log', UP | {'map_server': (2, 'inactive')}
+    log.write_text(OK_LINES + LOST_LINE)
+    f = Fake([hung])
+    r = nr.wait_ready(f, WANT, 100.0, 60.0, f.clock, f.sleep, log)
+    assert not r['ok'] and f.now == 100.0 and '시한 전에 끝냄' in '\n'.join(nr.report(r, log))
+    log.write_text(OK_LINES)
+    f = Fake([hung, UP])
+    assert nr.wait_ready(f, WANT, 100.0, 60.0, f.clock, f.sleep, log)['ok']
+
+
 def test_no_truncated_last_round():
     f, spans = Fake([UP | {'map_server': '응답 없음'}]), []
     ask = f.nav
