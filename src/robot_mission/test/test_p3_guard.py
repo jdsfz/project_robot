@@ -36,6 +36,7 @@ UNSAFE_REAL = [('heartbeat_enable', False), ('sim_min_battery', 0.0),
                ('sim_config_version', 'mission.gazebo.yaml_2026-12-20'),
                ('sim_config_version', 'mission.gazebo_demo.yaml_2026-12-22')]
 REFUSED = UNSAFE_REAL + [
+    ('gazebo_pi', True),
     ('use_sim_time', True), ('demo_approve_once', True),
     ('p0_enabled', True), ('p0_haiku', True), ('p0_locker', True),
     ('sim_locker_enabled', True),

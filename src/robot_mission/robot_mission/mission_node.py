@@ -199,6 +199,10 @@ class MissionNode(Node):
         haiku = declare('p0_haiku', False)
         locker = declare('p0_locker', False)
         dispatch = declare('cctv_dispatch', False)
+        self.gazebo_pi = declare('gazebo_pi', False)
+        if self.gazebo_pi and (env != 'gazebo' or p0 or once
+                               or not self.get_parameter('use_sim_time').value):
+            type_problems.append('gazebo_pi requires Gazebo clock, no P0 and no demo approval')
         if (haiku or locker) and not p0:
             type_problems.append('simulation options require p0_enabled')
         if p0 and (env != 'gazebo' or not self.get_parameter('use_sim_time').value
@@ -350,14 +354,14 @@ class MissionNode(Node):
         # graph cannot be reached from another machine (onboard_control.ros_local_only).
         self.onboard, self._onboard_told, self.ros_local = None, None, True
         self.p0 = self.dual = None
-        if p0 or dispatch:
+        if p0 or dispatch or self.gazebo_pi:
             from robot_mission.p0_observations import P0Observations
             self.dual = P0Observations()
             if p0:
                 from robot_mission.p0_runtime import Simulation, p2_return_timeout_ns
                 self.bridge.controller.return_timeout_ns = p2_return_timeout_ns(os.environ)
                 self.p0 = Simulation(haiku, local_llm=os.getenv('P0_LOCAL_LLM') == '1')
-        if env == 'real' or p0:
+        if env == 'real' or p0 or self.gazebo_pi:
             self._start_onboard(points, tcp)
         if p0 and os.getenv('P1_BATTERY') == '1':
             from robot_mission.p1_battery_gazebo import BatteryAdapter
@@ -460,16 +464,20 @@ class MissionNode(Node):
         if self.p0:
             from robot_mission.p0_runtime import Diagnostics
             judge, feed = self.p0, Diagnostics(self, self.p0)
+        elif self.gazebo_pi:
+            from robot_mission.decision_feed import DecisionFeed
+            from robot_mission.onboard_inference import pi_inference
+            judge, feed = pi_inference(), DecisionFeed(url='http://127.0.0.1:18770')
         else:
             judge, feed = onboard_parts()
         base = points.get('base') or ()
         self.onboard = onboard_control.OnboardControl(
             judge, feed, base_xy=tuple(base[:2]) if len(base) >= 2 else None,
-            start_mono=time.monotonic_ns())
+            start_mono=time.monotonic_ns(), require_position=self.gazebo_pi)
         self.bridge.onboard = self.onboard.block
         if self.dual:
             self.ros_local = onboard_control.ros_local_only(os.environ)
-            self.bridge.p0_idle_return = True
+            self.bridge.p0_idle_return = not self.gazebo_pi
             self.bridge.p0_base_xy = tuple(base[:2]) if len(base) >= 2 else None
             self.bridge.p0_target = self.dual.receipt_target
             self.onboard.cctv = self
@@ -530,6 +538,7 @@ class MissionNode(Node):
         event = self.onboard.update(
             mono, mission_id=m.mid if active else '', phase=m.phase if active else '',
             robot_xy=self.link.readiness(mono)['robot_xy'],
+            stopped=self.robot_moving(mono) is False if self.gazebo_pi else None,
             advice_allowed=bool(active and m.phase == 'operator_wait' and not m.recovering
                                 and m.point != 'base' and m.reason != 'estop'
                                 and self.bridge.estop_state(mono)[0] == 'released'),

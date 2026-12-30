@@ -110,7 +110,8 @@ def at_base(robot_xy, base_xy, radius=AT_BASE_RADIUS_M):
 class OnboardControl:
     """파일 맨 위 설명 참고. judge 는 OnboardInference, feed 는 DecisionFeed (시험은 가짜를 넣는다)."""
 
-    def __init__(self, judge, feed, *, base_xy, start_mono):
+    def __init__(self, judge, feed, *, base_xy, start_mono, require_position=False):
+        self.require_position = require_position
         self.judge, self.feed, self.base_xy = judge, feed, base_xy
         self.cctv = CctvMonitor()
         self.start_mono = start_mono
@@ -133,14 +134,22 @@ class OnboardControl:
         return self._block
 
     def update(self, mono, *, mission_id='', phase='', robot_xy=None, candidate_id='',
-               advice_allowed=False):
+               advice_allowed=False, stopped=None):
         """판단을 새로 하고 feed 에 넘긴다. 기다리지 않고 예외도 내지 않는다. 넘긴 판단을 돌려준다."""
         cctv = self.cctv.state(mono)
         context = {'mission_id': mission_id or '', 'phase': phase or '',
                    'at_base': at_base(robot_xy, self.base_xy), 'cctv_ok': cctv == 'ok',
                    'candidate_id': candidate_id or ''}
+        if self.require_position:
+            try:
+                if not math.isfinite(math.dist(robot_xy, self.base_xy)):
+                    context['at_base'] = None
+            except (TypeError, ValueError):
+                context['at_base'] = None
         try:
             request = dict(context)
+            if stopped is not None:
+                request['stopped'] = stopped
             if advice_allowed and self.lost == INTERNET_LOST and robot_xy is not None:
                 request['advice_allowed'] = True
             result = {**UNKNOWN, **self.judge.update(request)}
@@ -172,6 +181,10 @@ class OnboardControl:
 
     def _decide(self, context, result, checking, cctv, mono):
         """(적용 조치, 공개용 이유)를 돌려주고 block 값을 정한다."""
+        if context['at_base'] is None:
+            self._api_wait = None
+            self._block = ('', CHECKING, self.lost)
+            return 'operator_needed', '위치 미확인 · 모델 요청과 출동 보류'
         away = not context['at_base']   # 대기점 밖이거나 위치를 모른다: 둘을 구분하지 못한다
         key = tuple(context.values())
         if result['api'] in VERDICTS:

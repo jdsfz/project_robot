@@ -10,8 +10,8 @@ import subprocess
 import time
 
 
-@contextmanager
-def local_server(config, port, call):
+def check_files(config):
+    """Check the same executable and model the mission would use, without starting either."""
     server = shutil.which(config.get('LLAMA_SERVER') or 'llama-server')
     model = Path(config.get('ONBOARD_MODEL_FILE') or '')
     threads = config.get('ONBOARD_THREADS') or '2'
@@ -20,6 +20,12 @@ def local_server(config, port, call):
     with model.open('rb') as stream:
         if stream.read(4) != b'GGUF':
             raise OSError('invalid model')
+    return server, model, threads
+
+
+@contextmanager
+def local_server(config, port, call):
+    server, model, threads = check_files(config)
     host = '127.0.0.1'
     # An existing listener belongs to someone else. Never use or stop it.
     with socket.socket() as check:
@@ -60,3 +66,11 @@ def local_server(config, port, call):
                     proc.wait(timeout=1)
                 except subprocess.TimeoutExpired:
                     proc.kill()
+
+
+if __name__ == '__main__':
+    try:
+        check_files(os.environ)
+    except OSError as error:
+        raise SystemExit(f'Local model files unavailable: {error}') from None
+    print('Local model executable and GGUF header checked. Inference not tested.')

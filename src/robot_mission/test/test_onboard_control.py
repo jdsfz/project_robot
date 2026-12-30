@@ -549,3 +549,37 @@ def test_sim_node_has_no_onboard_decision(ros, monkeypatch):  # noqa: F811
     node.on_timer()
     answer = node.on_approve(None, NS(success=None, message='')).message
     assert answer != oc.REFUSED
+
+
+def test_pi_unknown_position_is_not_away():
+    r = Rig(api='proceed')
+    r.control.require_position = True
+    for position in (None, (float('nan'), 0.)):
+        event = r.tick(robot_xy=position)
+        assert event['at_base'] is None
+        assert event['action'] == 'operator_needed'
+        assert r.block[1] == oc.CHECKING
+    assert r.tick()['at_base'] is True
+
+
+def test_pi_mission_hooks_use_both_b_streams_and_report_same_decision(ros, monkeypatch):
+    from robot_mission import onboard_inference, decision_feed
+    make, _ = ros
+    judge, feed = Judge(), Feed()
+    monkeypatch.setattr(onboard_inference, 'pi_inference', lambda: judge)
+    monkeypatch.setattr(decision_feed, 'DecisionFeed', lambda **kw: feed)
+    node = make(GAZEBO + [('gazebo_pi', True), ('use_sim_time', True)])
+    try:
+        assert node.p0 is None
+        assert node.onboard.base_xy == (-2.0, -3.455)
+        assert node.bridge.onboard == node.onboard.block
+        assert not node.bridge.p0_idle_return
+        assert {'/perception/cctv/observations', '/perception/observations'} <= set(own(node)['sub'])
+        node._onboard_tick()
+        assert judge.seen[-1]['stopped'] is False
+        assert judge.seen[-1]['at_base'] is None
+        event = feed.events[-1]
+        state = node._state_data(node.now(), time.monotonic_ns())
+        assert state['onboard_decision']['action'] == event['action'] == 'operator_needed'
+    finally:
+        node.close_onboard()

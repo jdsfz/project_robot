@@ -153,3 +153,14 @@ def test_launch_declares_and_forwards_the_three_arguments():
     for name in ML.P0_ARGS:
         assert f"DeclareLaunchArgument('{name}', default_value='false'" in source
     assert 'for name in names + P0_ARGS}' in source
+
+
+def test_pi_decisions_require_real_gazebo_inputs():
+    assert 'gazebo_pi' not in mission(plan())[1]
+    params = mission(plan(gazebo_pi='true'))[1]
+    assert params['gazebo_pi'] and params['use_sim_time']
+    assert not params['demo_approve_once']
+    for options in (dict(env='real'), dict(env='mock'), dict(p0='true'),
+                    dict(params_file=''), dict(use_sim_time='false'), dict(use_fake_b='true')):
+        with pytest.raises(ValueError):
+            plan(gazebo_pi='true', **options)

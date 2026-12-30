@@ -147,3 +147,43 @@ def test_rule_decision_independent_of_advice(monkeypatch):
         assert control.lost == oc.INTERNET_LOST
     finally:
         control.close()
+
+
+def test_model_preflight_without_start(tmp_path, monkeypatch):
+    from robot_mission import local_process
+    monkeypatch.setattr(local_process.subprocess, 'Popen', lambda *a, **k: pytest.fail('started'))
+    model = tmp_path / 'model.gguf'
+    cfg = dict(ONBOARD_MODEL_FILE=str(model), LLAMA_SERVER='/bin/true')
+    with pytest.raises(OSError):
+        local_process.check_files(cfg)
+    model.write_bytes(b'bad!')
+    with pytest.raises(OSError):
+        local_process.check_files(cfg)
+    model.write_bytes(b'GGUF')
+    assert local_process.check_files(cfg)[1] == model
+    with pytest.raises(OSError):
+        local_process.check_files(dict(cfg, LLAMA_SERVER=str(tmp_path / 'missing')))
+
+
+@pytest.mark.skipif(os.getenv('TEST_REAL_EXAONE') != '1', reason='optional local GGUF')
+def test_gazebo_pi_offline_model_after_stop(monkeypatch):
+    monkeypatch.setattr(oi, 'tcp_probe', lambda targets: False)
+    judge = oi.pi_inference()
+    try:
+        for change in (dict(stopped=False), dict(stopped=True, at_base=None),
+                       dict(stopped=True, phase='moving'), dict(stopped=True, online=True)):
+            tick(judge, **change)
+        assert judge.local_requests == 0
+        deadline = time.monotonic() + oi.WAIT_SEC + oi.LOCAL_TIMEOUT_SEC + 2
+        while time.monotonic() < deadline:
+            event = tick(judge, stopped=True)
+            if event['local'] == 'hold' or judge._local.done:
+                break
+            time.sleep(.02)
+        assert event['local'] == 'hold', event
+        assert event['api'] == 'unavailable' and judge.local_requests == 1
+        assert tick(judge, stopped=False)['local'] == 'unavailable'
+        assert tick(judge, stopped=True)['local'] == 'unavailable'
+        assert judge.local_requests == 1
+    finally:
+        judge.close()

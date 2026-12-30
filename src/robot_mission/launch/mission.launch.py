@@ -174,7 +174,7 @@ def real_problems(params_file, given, environ=None):
 def plan(env, *, params_file, namespace='', db_path='', use_sim_time='auto',
          use_fake_b='auto', demo_approve_once='auto', demo_clock='false', travel_sec='1.0',
          d_tcp_enable='auto', d_tcp_port='', p0='false', p0_locker='false',
-         p0_haiku='false', environ=None):
+         p0_haiku='false', gazebo_pi='false', environ=None):
     """
     Decide which nodes to start. Plain dicts so tests can check them without ROS.
 
@@ -192,6 +192,9 @@ def plan(env, *, params_file, namespace='', db_path='', use_sim_time='auto',
     namespace = namespace.strip()
     p0, locker, haiku = (_flag(name, value) for name, value in zip(
         P0_ARGS, (p0, p0_locker, p0_haiku)))
+    pi = _flag('gazebo_pi', gazebo_pi)
+    if pi and (env != 'gazebo' or p0 or not params_file or not _auto('use_sim_time', use_sim_time, True)):
+        raise ValueError('gazebo_pi requires Gazebo, a map configuration, simulation time and p0 off')
     if (locker or haiku) and not p0:
         raise ValueError('p0_locker and p0_haiku need p0:=true')
     if p0 and env != 'gazebo':
@@ -223,6 +226,8 @@ def plan(env, *, params_file, namespace='', db_path='', use_sim_time='auto',
         'demo_approve_once': approve and fake_b,
     }
     # [C 제안](D 미합의, C-D1.6): only set when given, so the file value stays otherwise.
+    if pi:
+        mission_params['gazebo_pi'] = True
     if tcp_enable is not None:
         mission_params['d_tcp_enable'] = tcp_enable
     if tcp_port is not None:
@@ -290,9 +295,11 @@ def _launch(context):
     from launch.event_handlers import OnProcessExit
     from launch_ros.actions import Node
     names = ('env', 'params_file', 'namespace', 'db_path', 'use_sim_time', 'use_fake_b',
-             'demo_approve_once', 'demo_clock', 'travel_sec', 'd_tcp_enable', 'd_tcp_port')
+             'demo_approve_once', 'demo_clock', 'travel_sec', 'd_tcp_enable', 'd_tcp_port', 'gazebo_pi')
     arg = {name: context.launch_configurations[name] for name in names + P0_ARGS}
     env = arg.pop('env')
+    if arg['gazebo_pi'] == 'true' and not arg['params_file']:
+        raise ValueError('gazebo_pi requires explicit params_file for the simulated map')
     params_file = pick_params_file(env, arg.pop('params_file'), arg['p0'])
     specs = plan(env, params_file=params_file, **arg)
     print(f'[mission.launch] env={env} params_file={params_file} '
@@ -333,6 +340,8 @@ def generate_launch_description():
         DeclareLaunchArgument('d_tcp_port', default_value='',
                               description='D TCP server port; empty = params file '
                                           '([C 제안] D 미합의, C-D1.6)'),
+        DeclareLaunchArgument('gazebo_pi', default_value='false', choices=list(BOOL),
+                              description='Pi mission decisions from Gazebo B observations and /clock'),
         DeclareLaunchArgument('p0', default_value='false', choices=list(BOOL),
                               description='single AMR P0, gazebo + sim time + params_file '
                                           'only ([C 임의] 다른 파트 미합의)'),
