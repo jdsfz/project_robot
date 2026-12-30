@@ -13,6 +13,7 @@ from rclpy.parameter import Parameter
 from robot_perception import perception_node
 from robot_perception.frame_health import SOURCE_CAMERA_OK
 from robot_perception.perception_node import PerceptionNode
+from robot_perception.video_input import Frame
 from sensor_msgs.msg import Image
 
 TOPIC = '/test_perception/image_raw'
@@ -654,6 +655,55 @@ def test_result_is_dropped_after_disconnect(ros):
     assert pipeline.calls >= 1
     assert got[-1].source_status == Obs.SOURCE_DISCONNECTED
     assert all(m.observations == [] for m in got)
+
+
+@pytest.mark.parametrize('timing_log', [False, True])
+def test_timing_logs(ros, monkeypatch, timing_log):
+    """상태 전환 로그의 rx 값, 발행·버림의 frame_timing, 기본 꺼짐."""
+    import numpy as np
+
+    params = [Parameter('image_topic', value=TOPIC + '_timing'),
+              Parameter('output_topic', value=OUT + '_timing')]
+    if timing_log:
+        params.append(Parameter('timing_log', value=True))
+    node = PerceptionNode(pipeline=FakePipeline(), parameter_overrides=params)
+    lines = []
+
+    class Log:
+        def info(self, text, **kwargs):
+            lines.append(text)
+        warning = error = info
+
+    monkeypatch.setattr(node, 'get_logger', Log)
+
+    def submit(seq):
+        node._on_frame(Frame(
+            'cam', 'cam_optical', node._now(), node._steady(), 8, 6, 'rgb8',
+            np.zeros((6, 8, 3), np.uint8), seq))
+        if seq == 1:
+            node._on_timer()      # 첫 CAMERA_OK, 추론 요청
+        else:
+            node._submit(node._next_message())
+        end = time.monotonic() + 3.0
+        while node.done is None and time.monotonic() < end:
+            time.sleep(0.005)
+        assert node.done is not None
+
+    try:
+        submit(1)
+        node._on_result()
+        submit(2)
+        node.health.status = Obs.SOURCE_STALE   # 추론 중에 상태가 나빠진 경우
+        node._on_result()
+        status = [t for t in lines if t.startswith('source_status')]
+        assert ' rx_age=' in status[0] and ' rx_delay=' in status[0]
+        timing = [t for t in lines if t.startswith('frame_timing')]
+        got = [(t.split(' seq=')[1].split()[0], t.split(' result=')[1].split()[0])
+               for t in timing]
+        assert got == ([('1', 'published'), ('2', 'dropped_input')]
+                       if timing_log else [])
+    finally:
+        node.destroy_node()
 
 
 def test_inference_error_reaches_node_thread(ros):

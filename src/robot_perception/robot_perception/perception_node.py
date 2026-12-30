@@ -31,6 +31,7 @@ import os
 import secrets
 import signal
 import threading
+import time
 
 from builtin_interfaces.msg import Time
 import cv2
@@ -106,6 +107,7 @@ class PerceptionNode(Node):
         output_topic = p('output_topic', '/perception/observations').value
         rate = p('publish_rate_hz', 5.0).value
         self.log_period = p('frame_log_period_sec', 5.0).value
+        self.timing_log = bool(p('timing_log', False).value)
 
         cfg = HealthConfig(
             max_latency_sec=p('health.max_latency_sec', 0.5).value,
@@ -310,7 +312,8 @@ class PerceptionNode(Node):
 
     def _on_frame(self, frame):
         self.last_frame = frame
-        self.health.on_frame(frame, self._now())
+        frame.received_ros = self._now()
+        self.health.on_frame(frame, frame.received_ros)
         if self.last_log is None or (
                 frame.received - self.last_log >= self.log_period):
             self.last_log = frame.received
@@ -339,12 +342,15 @@ class PerceptionNode(Node):
         msg.source_status = st.status
         if st.changed or st.new_session:
             f = self.last_frame
+            # rx_age: 마지막 수신 뒤 경과, rx_delay: 그 프레임의 촬영→수신
+            rx = (f' rx_age={self._steady() - f.received:.3f}'
+                  f' rx_delay={f.received_ros - f.stamp:.3f}') if f else ''
             self.get_logger().info(
                 f'source_status {STATUS_NAMES.get(self.prev_status, "-")}'
                 f' -> {STATUS_NAMES[st.status]} camera_id={self.camera_id}'
                 f' session={msg.session_id}'
                 f' last_stamp={st.last_stamp:.3f}'
-                f' last_seq={f.seq if f else 0}'
+                f' last_seq={f.seq if f else 0}{rx}'
                 + (f' reason={st.reason}' if st.reason else ''))
             self.prev_status = st.status
         if st.new_session:
@@ -353,10 +359,10 @@ class PerceptionNode(Node):
             self.prev_positions = {}
             if self.zone_tracker:
                 self.zone_tracker.reset()
-            self.pending = None
+            self._drop_pending()
         # TF를 기다리던 프레임을 먼저 내보낸다 (입력이 정상이 아니게 됐으면 버림)
         if not ok:
-            self.pending = None
+            self._drop_pending()
         elif (self.pending
               and self._steady() - self.pending_since >= 0.5 * self.period):
             self._flush_pending()
@@ -371,7 +377,26 @@ class PerceptionNode(Node):
     def _flush_pending(self):
         held, self.pending = self.pending, None
         if held:
-            self._publish_frame(*held)
+            self._publish_frame(*held, result='published_tf_wait')
+
+    def _drop_pending(self):
+        held, self.pending = self.pending, None
+        if held:
+            self._log_timing(held[0], held[1], 'dropped_input')
+
+    def _log_timing(self, msg, f, result, pub=None):
+        """처리한 프레임 한 장의 시각. stamp_ns는 발행한 header.stamp와 같다."""
+        if not self.timing_log:
+            return
+        stamp = _to_time(f.stamp)
+        pub_mono, pub_ros = (f'{t:.6f}' for t in pub) if pub else ('-', '-')
+        self.get_logger().info(
+            f'frame_timing camera_id={msg.camera_id} session_id={msg.session_id}'
+            f' seq={f.seq} stamp_ns={stamp.sec * 1_000_000_000 + stamp.nanosec}'
+            f' result={result}'
+            f' cap_ros={f.stamp:.6f} rx_ros={f.received_ros:.6f} pub_ros={pub_ros}'
+            f' rx_mono={f.received:.6f} infer_start_mono={f.infer_start:.6f}'
+            f' infer_end_mono={f.infer_end:.6f} pub_mono={pub_mono}')
 
     def _submit(self, msg):
         """추론 스레드가 쉬고 있고 새 프레임이 있으면 넘긴다."""
@@ -392,10 +417,14 @@ class PerceptionNode(Node):
             if self.closing:
                 return
             f = self.job[1]
+            # time.monotonic은 steady 시계와 같은 기준이고 ROS 객체를 건드리지 않는다
+            f.infer_start = time.monotonic()
             try:
-                self.done = (self._infer(f), None)
+                inferred, error = self._infer(f), None
             except Exception as e:  # noqa: B902  ROS 스레드에서 다시 올림
-                self.done = (None, e)
+                inferred, error = None, e
+            f.infer_end = time.monotonic()
+            self.done = (inferred, error)
             try:
                 self.result_ready.trigger()
             except Exception:  # noqa: B902  종료 중에는 버림
@@ -422,6 +451,8 @@ class PerceptionNode(Node):
         if ok and inferred is not None:
             self._flush_pending()
             self._handle(msg, f, *inferred)
+        else:
+            self._log_timing(msg, f, 'dropped_decode' if ok else 'dropped_input')
         # 추론이 주기보다 길면 다음 타이머를 기다리지 않는다 (발행은 주기 이하)
         if (self.health.status == SOURCE_CAMERA_OK
                 and self._steady() - self.last_submit >= 0.95 * self.period):
@@ -439,6 +470,7 @@ class PerceptionNode(Node):
         """검출 결과 하나를 추적에 반영하고 발행(또는 TF 대기)한다."""
         outputs = self.tracker.update(f.stamp, result.people)
         if outputs is None:       # 촬영 시각이 거꾸로
+            self._log_timing(msg, f, 'dropped_order')
             return
         self._log_tracks(outputs, f, elapsed)
         msg.header.stamp = _to_time(f.stamp)
@@ -472,7 +504,7 @@ class PerceptionNode(Node):
             if rclpy.ok(context=self.context):
                 raise  # 종료 때문이 아닌 발행 실패는 숨기지 않음
 
-    def _publish_frame(self, msg, f, outputs):
+    def _publish_frame(self, msg, f, outputs, result='published'):
         """인식한 프레임 하나에 위치를 붙여 발행한다."""
         pose, why, _ = self.camera_pose(f)
         if pose is None and self.camera_model is not None and any(
@@ -493,7 +525,9 @@ class PerceptionNode(Node):
         if self.zone_tracker:
             self.zone_tracker.forget({o.track_id for o in outputs})
         self._log_positions(positions, f)
+        pub = (self._steady(), self._now())
         self._publish(msg)
+        self._log_timing(msg, f, result, pub)
 
     def _log_tracks(self, outputs, f, elapsed):
         """트랙 상태나 확정 상태가 바뀐 것만 남긴다 (시간별 상태 로그)."""
