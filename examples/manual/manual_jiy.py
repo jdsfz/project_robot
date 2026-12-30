@@ -57,8 +57,8 @@ PAN_ID = 1               # 좌우 서보 번호
 TILT_ID = 2              # 상하 서보 번호
 PAN_RANGE = (0, 180)     # 좌우 허용 각도
 TILT_RANGE = (0, 110)    # 상하 허용 각도 (설명서의 안전 범위로 맞추기!)
-PAN_CENTER = 90
-TILT_CENTER = 90
+PAN_CENTER = 122         # 정면. raspbot.yaml 의 camera_pan 과 같음
+TILT_CENTER = 49         # 위로 20° (25 = 수평, 클수록 위). raspbot.yaml 의 camera_tilt 와 같음
 SERVO_STEP = 10          # 버튼 한 번에 움직일 각도
 
 # --- 카메라 화질 ---
@@ -133,9 +133,9 @@ def move_camera(direction):
     elif direction == "RIGHT":
         servo_state["pan"] = clamp(servo_state["pan"] - SERVO_STEP, *PAN_RANGE)
     elif direction == "UP":
-        servo_state["tilt"] = clamp(servo_state["tilt"] - SERVO_STEP, *TILT_RANGE)
-    elif direction == "DOWN":
         servo_state["tilt"] = clamp(servo_state["tilt"] + SERVO_STEP, *TILT_RANGE)
+    elif direction == "DOWN":
+        servo_state["tilt"] = clamp(servo_state["tilt"] - SERVO_STEP, *TILT_RANGE)
     elif direction == "CENTER":
         servo_state["pan"] = PAN_CENTER
         servo_state["tilt"] = TILT_CENTER
