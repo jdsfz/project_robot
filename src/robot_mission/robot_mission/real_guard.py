@@ -41,7 +41,7 @@ import re
 REAL = 'real'
 # Launch arguments and node parameters that switch a simulation on.
 SIM_SWITCHES = ('use_sim_time', 'use_fake_b', 'demo_clock', 'p0_enabled', 'p0_haiku',
-                'p0_locker', 'sim_locker_enabled')
+                'p0_locker', 'sim_locker_enabled', 'gazebo_pi')
 # Approval without an operator.
 AUTO_APPROVAL = ('demo_approve_once',)
 # Values that stand in for something the real robot or A reports itself.

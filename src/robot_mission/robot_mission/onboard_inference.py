@@ -28,6 +28,7 @@ C 임의, 다른 파트 미합의 (시간·주기·선택지·포트 모두). �
 """
 from http.client import HTTPConnection, HTTPSConnection
 from robot_mission.local_process import local_server
+from pathlib import Path
 import ipaddress
 import json
 import os
@@ -509,6 +510,22 @@ def _key(environ):
     return (key, '') if re.fullmatch(r'[\x21-\x7e]{1,512}', key) else ('', 'API 키 형식 오류')
 
 
+def relay_api(facts, call):
+    """Read the current SSH session token on the worker, including after reconnect."""
+    try:
+        key = (Path(os.environ['XDG_RUNTIME_DIR']) / 'c-haiku-relay.key').read_text().strip()
+    except (KeyError, OSError, UnicodeError):
+        raise _Failed('API 중계 키 없음') from None
+    if not re.fullmatch('[0-9a-f]{64}', key):
+        raise _Failed('API 중계 키 형식 오류')
+    return ask_api(facts, call, key, lambda t: HTTPConnection('127.0.0.1', 18771, timeout=t))
+
+
+def pi_inference():
+    # Same on-demand operator checklist as real missions. No cloud key on the Pi.
+    return OnboardInference(api=relay_api)
+
+
 class OnboardInference:
     """파일 맨 위 설명 참고. 인자는 시험용이며 실제로는 비워 둔다."""
 
@@ -517,7 +534,7 @@ class OnboardInference:
         environ = os.environ if environ is None else environ
         self._closed = False
         key, self._api_off = _key(environ)
-        if api is ask_haiku_cli:
+        if api is ask_haiku_cli or api is relay_api:
             self._api_off = ''
         port = environ.get('ONBOARD_LOCAL_PORT', '').strip() or str(LOCAL_PORT)
         valid = re.fullmatch(r'[0-9]{1,5}', port) and 0 < int(port) < 65536
@@ -529,6 +546,7 @@ class OnboardInference:
                 targets = []                    # 설정이 틀리면 끊긴 것으로 본다
             probe = (lambda: tcp_probe(targets))
         api = api or (lambda facts, call: ask_api(facts, call, key))
+        self.pi_relay = api is relay_api
         self.benchmark = benchmark
         self._pending = self._attempted = self._active = None
         self.local_requests = 0
@@ -543,7 +561,7 @@ class OnboardInference:
                     return operator_advice(facts, call, int(port))
             local = consult
         local = local or (lambda facts, call: ask_local(facts, call, int(port)))
-        self._api = _Judge('onboard-api', api, API_TIMEOUT_SEC, API_GAP_SEC,
+        self._api = _Judge('onboard-api', api, API_TIMEOUT_SEC, 1.0 if self.pi_relay else API_GAP_SEC,
                            'API 서버에 연결하지 못함')
         self._local = _Judge('onboard-local', local, LOCAL_TIMEOUT_SEC, LOCAL_GAP_SEC,
                              '로컬 모델 서버가 없음', once=not benchmark)
@@ -567,9 +585,17 @@ class OnboardInference:
         if self._closed:
             api = local = (UNAVAILABLE, '종료됨')
         else:
-            api = self._side(self._api, key, facts, ('API 비활성' if not api_enabled else self._api_off) or (
+            paused = ''
+            if context.get('at_base', False) is None:
+                paused = '위치 미확인'
+            elif self.pi_relay and context.get('stopped') is not True:
+                paused = '정지 미확인'
+            elif self.pi_relay and mission and phase not in ('pending', 'operator_wait', 'receipt', 'loading'):
+                paused = '정지 대기 단계 외 추론 보류'
+            api = self._side(self._api, key, facts, paused or (
+                'API 비활성' if not api_enabled else self._api_off) or (
                 '' if online else '인터넷 확인 중' if online is None else '인터넷 연결 안 됨'))
-            off = self._local_off or ('인터넷 확인 중' if online is None else '')
+            off = paused or self._local_off or ('인터넷 확인 중' if online is None else '')
             if not self.benchmark:
                 eligible = (not off and online is False and mission and phase == 'operator_wait'
                             and context.get('at_base') is False

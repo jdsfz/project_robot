@@ -525,3 +525,34 @@ def test_threads_end_after_close(make):
     for thread in (judge._net._thread, judge._api._thread, judge._local._thread):
         thread.join(1)
         assert not thread.is_alive()
+
+
+def test_relay_missing_key_and_rotation(tmp_path, monkeypatch):
+    monkeypatch.setenv('XDG_RUNTIME_DIR', str(tmp_path))
+    monkeypatch.setattr(oi, 'ask_api', lambda facts, call, key, conn: (key, conn(1).host))
+    with pytest.raises(oi._Failed):
+        oi.relay_api({}, None)
+    for key in ('a' * 64, 'b' * 64):
+        (tmp_path / 'c-haiku-relay.key').write_text(key)
+        assert oi.relay_api({}, None) == (key, '127.0.0.1')
+
+
+def test_pi_inference_only_when_stopped_with_pose(monkeypatch):
+    sent = []
+    monkeypatch.setattr(oi, 'tcp_probe', lambda targets: True)
+    monkeypatch.setattr(oi, 'relay_api', lambda facts, call: sent.append(facts) or ('hold', 'test'))
+    judge = oi.pi_inference()
+    try:
+        idle = dict(BASE, mission_id='', phase='', stopped=True)
+        for context in (dict(idle, at_base=None), dict(idle, stopped=False),
+                        dict(BASE, stopped=True), BASE):
+            result = judge.update(context, simulated_internet=True)
+            assert result['api'] == result['local'] == 'unavailable'
+            assert judge._api._want is judge._local._want is None
+        assert not sent
+        until(judge, lambda r: r['api'] == 'hold', idle)
+        assert sent == [dict(FACTS, has_mission=False, phase='none')]
+        assert judge.update(BASE)['api'] == 'unavailable'
+        assert judge._api._want is None
+    finally:
+        judge.close()

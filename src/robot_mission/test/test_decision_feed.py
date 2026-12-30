@@ -364,3 +364,17 @@ def test_end_to_end_on_loopback_ignores_reply(server):
                                     "token='long uniqueValue with spaces'"])
 def test_secret_in_diagnostic_text(reason):
     assert 'uniqueValue' not in feed_module.sanitize({'reason': reason})['reason']
+
+
+@pytest.mark.parametrize('args, expected', [([], 'real'), (['--log-env', 'gazebo'], 'gazebo')])
+def test_project_log_profile(tmp_path, monkeypatch, args, expected):
+    from robot_mission import project_logs
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(project_logs, 'log_root', lambda: tmp_path)
+    server = SimpleNamespace(server_address=('127.0.0.1', 0), store=FeedStore(),
+                             serve_forever=lambda: None, server_close=lambda: None)
+    monkeypatch.setattr(feed_module, 'make_server', lambda *a, **kw: server)
+    feed_module.main(args)
+    assert [path.name for path in tmp_path.iterdir()] == [expected]
+    assert len(list(tmp_path.glob(f'{expected}/*/*/.c-log-complete'))) == 1

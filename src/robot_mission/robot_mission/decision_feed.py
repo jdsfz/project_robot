@@ -704,6 +704,8 @@ def main(argv=None):
     parser.add_argument('--allow-host', action='append', default=[],
                         help='브라우저가 쓰는 다른 이름 (예: MagicDNS 이름)')
     parser.add_argument('--d-url', default='', help='새 탭에서 열 D 운영 화면 주소 (기본: 링크 없음)')
+    parser.add_argument('--log-env', choices=('real', 'gazebo'), default='real',
+                        help='판단 기록을 분리할 환경 (기본 real)')
     parser.add_argument('--no-project-log', action='store_true', help='메모리에만 보관')
     args = parser.parse_args(argv)
     try:
@@ -716,7 +718,7 @@ def main(argv=None):
     if not args.no_project_log:
         from robot_mission import project_logs
         try:
-            run = project_logs.new_run('real')
+            run = project_logs.new_run(args.log_env)
             server.store.remember(journaled(run.parents[1]))
             server.store.journal = lambda row: project_logs.append_decision(run, row)
             print(f'C logs: {run}', flush=True)
