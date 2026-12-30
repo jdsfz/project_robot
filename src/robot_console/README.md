@@ -51,7 +51,9 @@ launch 인자는 다음과 같습니다.
 | `use_sim_time` | `false` | Gazebo와 함께 쓸 때 `true` |
 | `camera_transport` | 안 주면 `console.yaml` 값(`raw`) | 탑재 카메라 수신 방식. `raw`(`/camera/image_raw`) 또는 `compressed`(`/camera/image_raw/compressed`, 실물 Pi). 다른 값이면 노드가 시작하지 않음 (작업 27) |
 | `mission_link` | 안 주면 `console.yaml` 값(`mock`) | 임무 연결. `mock`(모의) 또는 `tcp`(임무 서버, 주소는 `console.yaml`의 `mission_tcp_host`·`mission_tcp_port`) (작업 27) |
-`camera_transport`·`mission_link`와 아래 로봇 목록 세 인자는 **준 경우에만** 노드에 넘깁니다(작업 30). 안 주면 `config/console.yaml`의 같은 이름 값이 쓰이므로, yaml만 고쳐도 launch 실행에 반영됩니다. 괄호 안은 저장소 `console.yaml`의 지금 값입니다. 나머지 인자(`fake_observations`·`scenario`·`mock_mode`·`use_sim_time`)는 전과 같이 표의 기본값이 항상 넘어갑니다.
+`camera_transport`·`mission_link`와 아래 로봇 목록 세 인자는 **준 경우에만** 노드에 넘깁니다(작업 30). 안 주면 `config/console.yaml`의 같은 이름 값이 쓰이므로, yaml만 고쳐도 launch 실행에 반영됩니다. 괄호 안은 저장소 `console.yaml`의 지금 값입니다. 중계 인자 넷(`input_link`·`telemetry_version`·`telemetry_host`·`telemetry_port`, 「중계 입력」)도 같습니다. 나머지 인자(`fake_observations`·`scenario`·`mock_mode`·`use_sim_time`)는 전과 같이 표의 기본값이 항상 넘어갑니다. 그래서 `mock_mode`만은 `console.yaml`의 값을 고쳐도 launch 실행에서는 인자 기본값 `normal`이 덮습니다(launch로 띄울 때는 `mock_mode:=…` 인자로 바꿉니다).
+
+관제 노드가 스스로 0이 아닌 값으로 끝나면(아래의 설정 오류로 시작 거부 등) launch가 「관제 노드(console_node)가 종료 코드 N로 끝났습니다」를 내고 함께 띄운 가짜 관측 노드를 내린 뒤 `ros2 launch`도 1로 끝납니다(작업 36). Ctrl+C로 끝낼 때는 전과 같이 0입니다.
 
 | `mock_mode` | 동작 | 확인할 화면 |
 |---|---|---|
@@ -74,7 +76,7 @@ Gazebo 영상과 위치까지 보려면 다른 터미널에서 `raspbot_bringup`
 | `robot_names` | 안 주면 `console.yaml` 값(`[R1]`) | 화면에 보일 이름 목록 |
 | `robot_prefixes` | 안 주면 `console.yaml` 값(`['']`) | 로봇별 토픽 접두어 목록. 빈 값이면 접두어 없는 토픽(`/odom` 등) |
 
-ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 길이가 다르거나 이 규칙을 어기면 launch가 고쳐 주지 않고 노드가 사유를 로그에 남기고 시작하지 않습니다(이때 노드 프로세스는 1로 끝나지만 `ros2 launch` 자체는 0으로 끝납니다).
+ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴이며 서로 달라야 합니다. 길이가 다르거나 이 규칙을 어기면 launch가 고쳐 주지 않고 노드가 사유를 로그에 남기고 시작하지 않습니다(노드 프로세스가 1로 끝나고 `ros2 launch`도 1로 끝납니다. 작업 36 전에는 launch가 0으로 끝났습니다).
 
 값은 한 대여도 대괄호로 묶은 문자열 목록으로 씁니다. `robots:=r1`처럼 목록이 아니거나 `robot_names:=[1,2]`처럼 문자열 목록이 아니면 고쳐서 받지 않고, 어느 인자가 틀렸는지와 형식 예를 담은 사유로 끝납니다(작업 30). launch 실행은 노드를 띄우기 전에 launch가 이 사유를 내고 1로 끝나고, `ros2 run … -p robots:=r1`처럼 노드를 직접 띄우면 노드가 같은 사유를 로그에 남기고 1로 끝납니다.
 
@@ -418,4 +420,4 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
     colcon test --packages-select robot_console
     colcon test-result --verbose --test-result-base build/robot_console
 
-`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를를, `test_display_fixes.py`는 미착용(확정) 수 옆 「위치 무효 N건 제외」 문구, 단조 시계 경과 값(벽시계가 뒤로 가도 줄지 않음), 「겹쳐 보임」 문구, 지도 위 줄이 두 줄일 때 프레임 줄 자리를 시험합니다. `test_source_status.py`는 영상 입력 이상일 때의 「판정 불가」 표시(지도 위 줄·목록·입력 연결 표가 같은 결론, 0명·판정 불가·단절 구분, 대상 표식을 그리지 않음), `source_status` 이름·숫자 문자열, `/api/state` 키 유지, 중계 2판 2대의 공통 칸을 시험합니다.
+`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_low_launch.py`는 중계 인자 넷의 yaml 값·인자 우선순위, 잘못된 설정에서 launch가 0이 아닌 값으로 끝나고 Ctrl+C에서는 0으로 끝나는 것, 비상 정지 확인 기한이 단조 시각으로만 정해지는 것을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를를, `test_display_fixes.py`는 미착용(확정) 수 옆 「위치 무효 N건 제외」 문구, 단조 시계 경과 값(벽시계가 뒤로 가도 줄지 않음), 「겹쳐 보임」 문구, 지도 위 줄이 두 줄일 때 프레임 줄 자리를 시험합니다. `test_source_status.py`는 영상 입력 이상일 때의 「판정 불가」 표시(지도 위 줄·목록·입력 연결 표가 같은 결론, 0명·판정 불가·단절 구분, 대상 표식을 그리지 않음), `source_status` 이름·숫자 문자열, `/api/state` 키 유지, 중계 2판 2대의 공통 칸을 시험합니다.
