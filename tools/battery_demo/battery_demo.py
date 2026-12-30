@@ -119,13 +119,6 @@ def paths_meet(a, b):
     return any(math.dist(p, q) < APART for p in points(a) for q in points(b))
 
 
-def sim_speed(marks):
-    """[(시뮬 시각, 벽시계), …] 의 처음과 끝으로 잰 시뮬 배속. 1 이면 실제 시간과 같음."""
-    if len(marks) < 2 or marks[-1][1] <= marks[0][1]:
-        return None
-    return round((marks[-1][0] - marks[0][0]) / (marks[-1][1] - marks[0][1]), 2)
-
-
 def body_gap(a, b):
     """두 로봇 (x, y, yaw) 의 차체 사이 간격 m. 0 이면 닿음."""
     def one_way(p, q):          # p 의 네 모서리에서 q 의 차체까지
@@ -157,22 +150,7 @@ def stop_pose(x, y, broken=()):
     return ax, ay, 0.0 if x > ax else math.pi
 
 
-def dashboard(robots):
-    """D 의 대시보드(http://127.0.0.1:8080)와, 그 CCTV 칸에 보일 라벨 영상을 띄울 명령."""
-    many = len(robots) > 1
-    values = {'cctv_topic': '/cctv/labeled',
-              'cctv_observations_topic': '/perception/cctv/observations',
-              'robots': list(robots), 'robot_names': [r.upper() for r in robots],
-              'robot_prefixes': [f'/{r}' if many else '' for r in robots]}
-    # ros2 run 은 SIGINT 를 노드에 전하지 않아 상황마다 20 초씩 늦게 꺼지므로 실행 파일을 바로 띄움
-    console = REPO / 'install' / 'robot_console' / 'lib' / 'robot_console' / 'console_node'
-    return [(['python3', str(Path(__file__).with_name('label_view.py'))], {}),
-            ([str(console), '--ros-args', '--params-file',
-              str(REPO / 'src' / 'robot_console' / 'config' / 'console.yaml'),
-              *(a for k, v in values.items() for a in ('-p', f'{k}:={v}'))], {})]
-
-
-def commands(number, gui, start, out, record=False, mock=False, board=False):
+def commands(number, gui, start, out, record=False, mock=False):
     """이 상황에 띄울 (명령, 추가 환경 변수) 목록."""
     if mock:
         return [(['ros2', 'launch', 'raspbot_bringup', 'two_robots.launch.py',
@@ -181,17 +159,15 @@ def commands(number, gui, start, out, record=False, mock=False, board=False):
     site = VENV / 'lib' / 'python3.12' / 'site-packages'
     cctv = (['ros2', 'launch', 'robot_perception', 'cctv_perception.launch.py'],
             {'PYTHONPATH': f"{os.environ.get('PYTHONPATH', '')}:{site}"})
-    extra = dashboard(start) if board else []
     if len(start) > 1:
         return [(['ros2', 'launch', 'raspbot_bringup', 'two_robots_gazebo.launch.py',
                   f'gui:={str(gui).lower()}', 'rviz:=false',
                   f'battery_speed:={GAZEBO_SPEED if number == 9 else PAIR_SPEED}',
                   *(f'{r}_battery:={float(b)}' for r, b in start.items())], {}),
-                # 모의 알림 상황도 라벨을 보려면 인식이 필요함
-                *([cctv] if board or SCENES[number][3] is None else []), *extra]
+                *([cctv] if SCENES[number][3] is None else [])]
     from record import make_world       # 장면 카메라와 씌워 줄 안전모를 넣은 월드 사본
-    extra += [(['ros2', 'run', 'ros_gz_image', 'image_bridge', '/rec/main'], {}),
-              (['python3', str(RECORD), '--live', str(out)], {})] if record else []
+    extra = [(['ros2', 'run', 'ros_gz_image', 'image_bridge', '/rec/main'], {}),
+             (['python3', str(RECORD), '--live', str(out)], {})] if record else []
     return [(['ros2', 'launch', 'raspbot_bringup', 'sim.launch.py',
               f"world:={make_world(out / 'world.sdf')}",
               f"gz_flags:={'-r' if gui else '-r -s'}", f"battery:={float(start['r1'])}",
@@ -204,11 +180,9 @@ def run_scene(number, args):
     """Launch 를 띄우고 상황 하나를 끝까지 돌려 결과 dict 를 돌려준다."""
     from action_msgs.msg import GoalStatus
     from nav2_msgs.action import NavigateToPose
-    from nav_msgs.msg import Odometry
     from project_robot_interfaces.msg import PpeState, RobotStatus, TargetObservationArray
     import rclpy
     from rclpy.action import ActionClient
-    from rclpy.qos import qos_profile_sensor_data
     from std_msgs.msg import Bool
     from std_srvs.srv import Trigger
     from visualization_msgs.msg import Marker, MarkerArray
@@ -225,8 +199,7 @@ def run_scene(number, args):
         command, env={**os.environ, **env}, stdout=log, stderr=subprocess.STDOUT,
         start_new_session=True,
         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.default_int_handler))
-        for command, env in commands(number, args.gui, start, args.out, args.record, args.mock,
-                                     args.dashboard)]
+        for command, env in commands(number, args.gui, start, args.out, args.record, args.mock)]
     rclpy.init()
     node = rclpy.create_node('battery_demo')
     result = {'scene': number, 'title': title, 'rule': use_rule, 'start': start, 'events': []}
@@ -242,12 +215,6 @@ def run_scene(number, args):
         nav_active[r] = node.create_client(Trigger,
                                            f'{ns}/lifecycle_manager_navigation/is_active')
         stops[r] = node.create_publisher(Bool, f'{ns}/safety/estop', 10)
-    sim_time = []                       # [(시뮬 시각, 벽시계)] 처음과 마지막. 시뮬이 느려졌는지 결과에 남김
-
-    def on_odom(m):
-        sim_time[1:] = [(m.header.stamp.sec + m.header.stamp.nanosec * 1e-9, time.monotonic())]
-    node.create_subscription(Odometry, '/r1/odom' if len(homes) > 1 else '/odom', on_odom,
-                             qos_profile_sensor_data)
     markers = node.create_publisher(MarkerArray, '/fleet/markers', 10)
 
     def spin(seconds):
@@ -256,7 +223,7 @@ def run_scene(number, args):
             rclpy.spin_once(node, timeout_sec=0.05)
         for p in launches:
             if p.poll() is not None:
-                raise RuntimeError(f"launch 가 먼저 끝남: {' '.join(p.args[:4])} (코드 {p.returncode})")
+                raise RuntimeError(f'launch 가 먼저 끝남: {p.args[3]} (코드 {p.returncode})')
 
     def move_helmet(*what):
         # Gazebo 안전모를 받침판에 싣거나 사람에게 씌움. 끝날 때까지 로봇은 그 자리에 서 있음
@@ -585,7 +552,6 @@ def run_scene(number, args):
                       closest_m=round(closest, 2) if len(homes) > 1 else None,
                       gap_m=round(gap, 3) if len(homes) > 1 else None, lowest=lowest,
                       seconds=round(time.monotonic() - t0, 1),
-                      sim_speed=sim_speed(sim_time),
                       end={r: round(b, 1) for r, b in battery().items()})
         say(f"끝: 전달 {len(done)}/{wanted}, 꺼진 로봇 {sorted(dead) or '없음'}")
     finally:
@@ -609,8 +575,6 @@ def main():
     parser = argparse.ArgumentParser(description='배터리 상황 시연')
     parser.add_argument('scenes', nargs='*', type=int, default=[1, 2, 3, 4, 5])
     parser.add_argument('--gui', action='store_true', help='화면 (Gazebo, --mock 이면 RViz)')
-    parser.add_argument('--dashboard', action='store_true',
-                        help='대시보드를 같이 띄움 (CCTV 에 미착용 라벨, http://127.0.0.1:8080)')
     parser.add_argument('--mock', action='store_true',
                         help='상황 1~5 를 Gazebo 없이 모의 로봇으로 (빠름, 서로 통과함)')
     parser.add_argument('--record', action='store_true',
@@ -624,8 +588,6 @@ def main():
         parser.error(f'상황 번호는 {list(SCENES)} 중에서')
     if args.mock and any(SCENES[n][3] is None for n in args.scenes):
         parser.error('--mock 은 상황 1~5 만')
-    if args.mock and args.dashboard:
-        parser.error('--mock 에는 CCTV 가 없어 --dashboard 를 쓸 수 없음')
     if args.record and args.scenes != [6]:
         parser.error('--record 는 상황 6 하나만')
     signal.signal(signal.SIGINT, signal.default_int_handler)    # 백그라운드 실행도 끌 수 있게
@@ -635,14 +597,13 @@ def main():
         title, use_rule = SCENES[number][:2]
         print(f'[{number}] {title}', flush=True)
         r = run_scene(number, args)
-        solved = r['delivered'] == r['wanted'] and len(r['dead']) == (number in BREAKS) \
-            and 'timeout' not in r
-        r['as_expected'] = solved == use_rule       # 규칙 없는 상황은 문제가 나야 예상대로
-        ok &= r['as_expected']
         (args.out / f'scene{number}.json').write_text(json.dumps(r, ensure_ascii=False, indent=1))
         if args.record:
             from record import compose
             compose(args.out)
+        solved = r['delivered'] == r['wanted'] and len(r['dead']) == (number in BREAKS) \
+            and 'timeout' not in r
+        ok &= solved == use_rule        # 규칙 없는 상황은 문제가 나야 예상대로
     print(f"{'모두 예상대로' if ok else '예상과 다른 상황 있음'}. 기록: {args.out}")
     return 0 if ok else 1
 
