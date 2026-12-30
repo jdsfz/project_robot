@@ -131,6 +131,8 @@
   .pill { display:inline-flex; align-items:center; gap:4px; padding:1px 8px; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; }
   .p-ok { background:var(--ok-soft); color:var(--ok); } .p-wait { background:var(--wait-soft); color:var(--wait); }
   .p-unk { background:var(--unk-soft); color:var(--unk); border:1px dashed #f3b78f; }
+  /* 영상 이상 알약 (작업 34): 문구가 길어 좁은 칸에서는 줄을 바꾼다 (잘리지 않게) */
+  .pill.src { white-space:normal; border-radius:9px; max-width:100%; line-height:1.35; }
   .p-bad { background:var(--bad-soft); color:var(--bad); } .p-off { background:#f1f2f4; color:var(--sub); }
   .p-acc { background:var(--acc-soft); color:var(--acc); }
   .p-mock { background:repeating-linear-gradient(135deg,#fff 0 5px,#efe9dc 5px 10px); color:#7a5b1d; border:1px dashed #d8c69c; }
@@ -715,16 +717,42 @@ function relayAttentionNote(s, it) {
   if (L.status === 'silent') return ' · 중계에서 값이 오지 않음 (중계 멈춤 또는 입력이 모두 끊김)';
   return ' · 중계 연결이 끊겨 있음';
 }
+// 인식 결과 한 입력의 판단 (작업 34 R3). 지도 위 줄·인식 결과 목록·입력 연결 표가 이 함수 하나의 결과를 쓴다.
+//   never  받은 적 없음 (입력 없음 포함)        → 「수신 전」
+//   ok     source_status가 CAMERA_OK            → 수를 보인다 (비어 있으면 0명)
+//   bad    그 밖의 모든 값 (모르는 숫자·값 없음 포함) → 「판정 불가」. 0으로 쓰지 않는다
+// lost는 수신 만료(단절)이고 kind와 따로 둔다: 단절이면 kind는 마지막으로 받은 값의 판단이다.
+// 받은 메시지 한 건의 source_status만 본다. 유예·평활은 만들지 않는다 (받은 값만 보인다).
+function obsVerdict(ob) {
+  if (!ob || ob.status === 'never' || !ob.value) return {kind: 'never', lost: false, source: null, text: ''};
+  const lost = ob.status === 'stale';
+  const source = ob.value.source_status;
+  if (source === 'CAMERA_OK') return {kind: 'ok', lost, source, text: ''};
+  // 문구는 인식 쪽 설계서 5.2절의 뜻을 따른다: STALE 촬영 지연·수신 느림, DISCONNECTED 프레임 없음, INVALID 형식·시각 이상
+  const known = {STALE: '영상 지연', DISCONNECTED: '영상 끊김', INVALID: '영상 무효', UNKNOWN: '영상 상태 모름'};
+  const name = source === undefined || source === null || source === '' ? '값 없음' : String(source);
+  const text = Object.prototype.hasOwnProperty.call(known, name) ? `${known[name]} (${name})` : `모르는 영상 상태 (${name})`;
+  return {kind: 'bad', lost, source: name, text};
+}
+// 영상 이상 알약 (작업 34 R4): 수신 알약 옆에 붙인다. 수신은 정상이어도 영상이 이상하면 초록 알약만 보이지 않게 한다.
+// 단절이면 마지막으로 받은 값의 상태라 흐리게 한다. 정상·수신 전이면 붙이지 않는다
+function obsSourcePill(ob) {
+  const v = obsVerdict(ob);
+  if (v.kind !== 'bad') return '';
+  return ` <span class="pill p-unk src${v.lost ? ' old' : ''}" title="인식 결과는 오지만 영상 입력이 정상이 아니라 대상 유무를 판정할 수 없습니다. 0명이 아닙니다.">? 판정 불가 · ${esc(v.text)}</span>`;
+}
 // 인식 결과 한 묶음 (작업 25 R5): 영상원(받은 camera_id 그대로)·source_status·frame_id·입력 상태 알약. 표 열은 같다.
 // 탑재 카메라 쪽의 값·문구는 전과 같다 (수신 전이면 「수신 전」).
 function obsGroupHtml(title, ob, isCctv) {
-  const head = `<div class="sec">${esc(title)} ${ob && ob.enabled === false ? '' : inputPill(ob)}</div>`;
+  const head = `<div class="sec">${esc(title)} ${ob && ob.enabled === false ? '' : inputPill(ob)}${ob && ob.enabled === false ? '' : obsSourcePill(ob)}</div>`;
   if (!ob) return head + '<div class="empty">값 없음</div>';
   if (ob.enabled === false) return head + '<div class="empty">꺼짐 (설정 없음)</div>';
   if (ob.status === 'never') return head + '<div class="empty">수신 전</div>';
   const v = ob.value;
+  // 작업 34 R3: 지도 위 줄과 같은 판단. 정상 영상의 빈 목록은 0명, 영상 이상은 판정 불가(0명 아님)
+  const verdict = obsVerdict(ob);
   const rows = v.observations.length === 0
-    ? `<tr><td colspan="5" class="off-t">${v.source_status === 'CAMERA_OK' ? '정상 영상, 대상 미검출' : '영상 입력 이상: 관측 없음'}</td></tr>`
+    ? `<tr><td colspan="5" class="${verdict.kind === 'ok' ? 'off-t' : 'unk-t'}">${verdict.kind === 'ok' ? '정상 영상, 대상 미검출 (0명)' : `판정 불가 — ${esc(verdict.text)}: 관측 없음`}</td></tr>`
     : v.observations.map((o) => `<tr><td class="mono">${o.track_id}</td><td>${esc(o.track_state)}</td>` +
       `<td><b style="color:${helmetColor(o.helmet_confirmed)}">${esc(helmetText(o.helmet_confirmed))}</b><br><span class="off-t">${esc(helmetText(o.helmet))} ${o.confidence}</span></td>` +
       `<td class="mono">${o.position_valid ? o.position.join(', ') : '<span class="off-t">위치 무효</span>'}</td><td class="off-t">${esc(o.helmet_reason)}</td></tr>`).join('');
@@ -1446,19 +1474,28 @@ function closeStopHtml(v) {
 }
 // 지도 위 줄의 미착용(확정) 수 (작업 26 R3): 위치가 유효한 대상 중 확정 미착용만 센다. 프레임이 달라 그리지 않은 대상도 센다.
 // 탑재 카메라 쪽과 CCTV 쪽에 같은 규칙을 쓴다. 받은 적 없으면 null (0으로 쓰지 않는다)
+// 영상 이상(작업 34 R1)이어도 null: 셀 수 없는 것이지 0명이 아니다
 function notWornCount(ob) {
-  if (!ob || ob.status === 'never') return null;
+  if (obsVerdict(ob).kind !== 'ok') return null;
   return ob.value.observations.filter((o) => o.position_valid && o.helmet_confirmed === 'NOT_WORN').length;
 }
 // 지도 위 줄의 수 하나 (작업 26 R4): 수신 전이면 「수신 전」, 정상은 수만, 단절이면 마지막 값을 흐리게 한다
+// 영상 이상(작업 34 R1·R2)이면 n을 쓰지 않고 「판정 불가」를 보인다. 단절이면 그것도 흐리게 한다 (흐린 0이 아니다).
+// 받은 상태 문구는 미착용 수 자리(n이 null)에만 붙인다: CCTV 줄은 대상 수와 미착용 수 두 자리가 있어 한 번만 적는다
 function obsCountHtml(ob, n) {
-  if (!ob || ob.status === 'never') return '<b>수신 전</b>';
-  return ob.status === 'stale' ? `<b class="old">${n}</b>` : `<b>${n}</b>`;
+  const v = obsVerdict(ob);
+  if (v.kind === 'never') return '<b>수신 전</b>';
+  const old = v.lost ? ' old' : '';
+  if (v.kind === 'bad') {
+    return `<b class="unk-t${old}" title="영상 입력이 정상이 아니라 대상 유무를 판정할 수 없습니다. 0명이 아닙니다.">판정 불가</b>` +
+      (n === null ? ` <i class="excl unk-t${old}">· ${esc(v.text)}</i>` : '');
+  }
+  return v.lost ? `<b class="old">${n}</b>` : `<b>${n}</b>`;
 }
 // 위치가 무효라 위 수에서 빠진 확정 미착용 대상 수 (작업 32 R1·R2). 세는 규칙은 그대로 두고 빠진 건수만 알린다.
-// 받은 적 없으면 null
+// 받은 적 없거나 영상 이상이면 null (작업 34 R1: 판정 불가일 때는 제외 건수도 붙이지 않는다)
 function notWornExcluded(ob) {
-  if (!ob || ob.status === 'never') return null;
+  if (obsVerdict(ob).kind !== 'ok') return null;
   return ob.value.observations.filter((o) => !o.position_valid && o.helmet_confirmed === 'NOT_WORN').length;
 }
 // 미착용(확정) 수 옆에 붙이는 「위치 무효 N건 제외」. 0건·수신 전이면 붙이지 않는다. 단절이면 마지막 값이라 흐리게 한다
@@ -1466,6 +1503,17 @@ function notWornExcludedHtml(ob) {
   const n = notWornExcluded(ob);
   if (!n) return '';
   return ` <i class="excl${ob.status === 'stale' ? ' old' : ''}" title="확정 미착용이지만 위치가 무효라 지도에 그리지 않고 수에서 뺀 대상입니다. 인식 결과 목록에는 보입니다.">· 위치 무효 ${n}건 제외</i>`;
+}
+// 지도에 그릴 대상 (작업 34 R5): 영상이 정상인 값의 위치 유효 대상만. 수신 전·영상 이상이면 그리지 않는다.
+// 영상 이상일 때 받은 observations는 비어 있는 것이 계약이다. 비어 있지 않게 와도 판정 불가인 동안은 지도에 올리지 않는다
+// (인식 결과 목록에는 받은 그대로 보인다).
+function obsDrawable(ob) {
+  if (obsVerdict(ob).kind !== 'ok') return [];
+  return ob.value.observations.filter((o) => o.position_valid);
+}
+// 지도 「대상」 단추의 수 (작업 34 R4): 탑재 카메라 쪽을 셀 수 있을 때만 그린 대상 수. 수신 전·영상 이상이면 null(수 없음)
+function targetsLayerCount(ob, drawn) {
+  return obsVerdict(ob).kind === 'ok' ? drawn : null;
 }
 // 단절인 영상원의 수 옆에 붙이는 표시: 수는 마지막으로 받은 값이다
 function obsLostMark(ob) {
@@ -1485,7 +1533,7 @@ function renderMap(s) {
       stale: inp.status === 'stale', last: inp.last_received, frame_id: inp.value.frame_id}));
   const frame = mm ? mm.frame_id : (robots.length ? robots[0].frame_id : null);
   const ob = s.shared.observations;
-  const allObs = ob.status === 'never' ? [] : ob.value.observations.filter((o) => o.position_valid);
+  const allObs = obsDrawable(ob);
   // 프레임이 다른 대상은 같은 좌표처럼 겹쳐 그리지 않는다.
   const obsFrame = ob.status === 'never' ? null : ob.value.frame_id;
   const obStale = ob.status === 'stale';
@@ -1493,7 +1541,7 @@ function renderMap(s) {
   const cc = s.shared.cctv_observations;
   const ccOn = !!cc && cc.enabled !== false;
   const ccRecv = ccOn && cc.status !== 'never';
-  const ccAll = ccRecv ? cc.value.observations.filter((o) => o.position_valid) : [];
+  const ccAll = ccRecv ? obsDrawable(cc) : [];
   const ccFrame = ccRecv ? cc.value.frame_id : null;
   const ccStale = ccRecv && cc.status === 'stale';
   const baseFrame = frame || obsFrame || ccFrame;
@@ -1510,7 +1558,7 @@ function renderMap(s) {
 
   const notWorn = notWornCount(ob);
   const lostRobots = s.robot_order.filter((rid) => robotLost(s, rid)).length;
-  const layers = [['all', '전체', null], ['robots', '로봇', robots.length], ['targets', '대상', obs.length]];
+  const layers = [['all', '전체', null], ['robots', '로봇', robots.length], ['targets', '대상', targetsLayerCount(ob, obs.length)]];
   const infoSpans = `<span class="info">⨯ 단절 로봇 <b>${lostRobots}</b></span>` +
     `<span class="info">▲ 미착용(확정) ${obsCountHtml(ob, notWorn)}${notWornExcludedHtml(ob)}${obsLostMark(ob)}</span>` +
     // CCTV 쪽 미착용 수는 탑재 카메라 쪽 수와 더하지 않고 따로 보인다: 두 영상원이 같은 사람을 볼 수 있다 (작업 26 R3)
@@ -1770,7 +1818,7 @@ function relayLine(s) {
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
   $('inputs-shared').innerHTML = relayLine(s) + Object.entries(s.shared).map(([k, v]) =>
-    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : v.enabled === false ? '<span class="pill p-off">꺼짐 (설정 없음)</span>' : inputPill(v)}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
+    `<div><b>${esc(v.label)}</b><span>${k === 'map' ? mapPill(v) : v.enabled === false ? '<span class="pill p-off">꺼짐 (설정 없음)</span>' : inputPill(v) + (k === 'observations' || k === 'cctv_observations' ? obsSourcePill(v) : '')}${k === 'mission' && v.value && v.value.source === 'mock' ? ' <span class="pill p-mock">모의</span>' : ''}` +
     `${k === 'mission' ? linkPill(s) : ''}</span></div>`).join('');
   // 로봇별 입력: 열 제목 한 줄, 행은 robot_order 순서
   const rn = ['odom', 'robot_status', 'camera', 'battery', 'stop_reason'];

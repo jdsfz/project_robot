@@ -95,8 +95,10 @@ class EstopController:
         stop_inputs는 {robot_id: 그 로봇의 stop_reason 입력 view}. D가 보낸 것(sending·시각)과
         A 확인(confirmation)을 나눠 준다. 보냈다는 것만으로 정지라고 하지 않는다.
 
-        now(monotonic)를 주면 A 확인 기한을 켠 뒤 지난 monotonic 시간으로 잰다 (노드는 늘 준다.
-        벽시계가 뒤로 가도 기한이 늘어나지 않게, 작업 28 R3). 안 주면 벽시계 차이로 잰다.
+        now(monotonic)를 주면 A 확인 기한을 켠 뒤 지난 monotonic 시간으로 잰다 (벽시계가 뒤로 가도
+        기한이 늘어나지 않게, 작업 28 R3). 안 주면 벽시계 차이로 잰다. 노드는 이 메서드를 쓰지 않고
+        EstopFleet.view(단조 시각만)를 쓴다. 벽시계 경로는 기존 시험(test_estop.py)이 now 없이
+        부르고 있어 남겼다 (작업 36 R3).
         """
         since, at = (self.on_since_wall, wall) if now is None else (self.on_since, now)
         return {
@@ -242,9 +244,12 @@ class EstopFleet:
             self.log[-1]['failed'] = failed   # 내보내지 못한 요청 (사유). 보낸 요청에는 이 키가 없다
         del self.log[:-LOG_KEEP]
 
-    def view(self, stop_inputs, wall, now=None):
+    def view(self, stop_inputs, wall, now):
         """
         화면에 줄 상태를 만든다. 기존 키(로봇 전체 기준)는 그대로 두고 로봇별 값을 더한다.
+
+        now(monotonic)는 꼭 준다: 확인 기한은 켠 뒤 지난 monotonic 시간으로만 잰다 (작업 36 R3에서
+        벽시계로 재는 경로를 지웠다). wall은 판정에 쓰이지 않는다 (호출 형태를 바꾸지 않으려고 남긴 자리).
 
         기존 키의 뜻 (로봇이 1대면 EstopController.view와 같은 값):
           sending       한 대에라도 켬을 보내는 중
@@ -256,7 +261,6 @@ class EstopFleet:
         """
         per_robot = {}
         for rid, unit in self.units.items():
-            since, at = (unit.on_since_wall, wall) if now is None else (unit.on_since, now)
             # 그 로봇의 입력이 없으면 수신 전으로 본다 (빈 입력을 「확인」으로 치지 않게)
             inp = stop_inputs.get(rid, {'status': 'never', 'timeout_s': 0, 'value': None})
             per_robot[rid] = {
@@ -264,7 +268,7 @@ class EstopFleet:
                 'on_since': unit.on_since_wall,
                 'last_on': unit.last_on_wall,
                 'last_off': unit.last_off_wall,
-                'confirmation': confirmation(unit.on, since, {rid: inp}, at),
+                'confirmation': confirmation(unit.on, unit.on_since, {rid: inp}, now),
             }
         on_walls = [u.on_since_wall for u in self.units.values()
                     if u.on and u.on_since_wall is not None]

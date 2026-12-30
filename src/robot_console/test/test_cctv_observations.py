@@ -220,7 +220,8 @@ const hms = () => 'HMS';
 const secs = (v) => String(v);
 const ui = {s: null};
 const HELMET_TEXT = {WORN: '착용', NOT_WORN: '미착용', UNKNOWN: '알 수 없음'};
-eval(['helmetText', 'helmetColor', 'relayWhy', 'inputPill', 'obsGroupHtml'].map(pick).join(''));
+eval(['helmetText', 'helmetColor', 'relayWhy', 'inputPill', 'obsVerdict', 'obsSourcePill',
+      'obsGroupHtml'].map(pick).join(''));
 console.log(JSON.stringify({
   onboard: obsGroupHtml('탑재 카메라 쪽', cases.onboard, false),
   cctv: obsGroupHtml('CCTV 쪽', cases.cctv, true),

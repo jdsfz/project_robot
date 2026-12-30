@@ -12,6 +12,9 @@ mission_link:=tcp 를 붙인다.
 camera_transport·mission_link·robots·robot_names·robot_prefixes와 input_link·telemetry_version·
 telemetry_host·telemetry_port는 준 경우에만 노드에 넘긴다. 안 주면 console.yaml의 값이 쓰인다 (작업 30 R2).
 
+관제 노드가 스스로 0이 아닌 값으로 끝나면(설정 오류로 시작 거부 등) 함께 띄운 것을 내리고 ros2 launch도
+1로 끝난다 (작업 36 R2). Ctrl+C로 끝낼 때는 전과 같이 0이다.
+
 입력을 중계 2판(CTM2)으로 받기 (ROS 구독·발행 없음, 비상 정지도 중계 경유. README 「중계 입력」):
     ros2 launch robot_console console.launch.py fake_observations:=false \
         input_link:=telemetry telemetry_version:=2
@@ -27,8 +30,9 @@ from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, RegisterEventHandler
 from launch.conditions import IfCondition
+from launch.event_handlers import OnProcessExit
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from robot_console.console_state import check_string_list
@@ -42,13 +46,38 @@ FROM_YAML = '안 주면 console.yaml 값'
 ROBOT_LISTS = ('robots', 'robot_names', 'robot_prefixes')
 
 
-def console_node(context):
+class ConsoleNodeFailed(RuntimeError):
+    """관제 노드가 스스로 0이 아닌 값으로 끝났다. launch가 사유를 내고 1로 끝나게 하는 예외."""
+
+
+def exit_failure(returncode, shutting_down):
     """
-    인자를 준 것만 덮어쓰는 값으로 넘겨 console_node를 만든다.
+    관제 노드 종료가 launch를 실패로 끝낼 일이면 사유 문구를, 아니면 None을 돌려준다.
+
+    launch가 이미 내려가는 중(Ctrl+C 등)이면 종료 코드와 관계없이 실패로 보지 않는다. 노드가 스스로
+    0으로 끝난 것도 실패가 아니다 (전과 같이 launch는 그대로 둔다).
+    """
+    if shutting_down or returncode == 0:
+        return None
+    return (f'관제 노드(console_node)가 종료 코드 {returncode}로 끝났습니다. '
+            '사유는 위 노드 로그에 있습니다. launch를 끝냅니다')
+
+
+def _on_console_exit(event, context):
+    message = exit_failure(event.returncode, context.is_shutdown)
+    if message:
+        raise ConsoleNodeFailed(message)   # launch가 사유를 적고 나머지를 내린 뒤 1로 끝난다
+
+
+def console_node(context, extra_parameters=()):
+    """
+    인자를 준 것만 덮어쓰는 값으로 넘겨 console_node와 그 종료 감시를 만든다.
+
+    extra_parameters는 맨 뒤에 덧붙일 파라미터(dict)들이다. 시험이 HTTP 포트를 바꿔 띄울 때만 쓴다.
 
     로봇 목록 인자가 문자열 목록이 아니면 노드를 띄우지 않고 사유(ValueError)로 launch를 끝낸다.
-    노드도 같은 검사를 하지만, 노드만 죽으면 ros2 launch가 0으로 끝나고 [r1,2]처럼 섞인 목록은
-    launch_ros의 영어 형 오류만 나오기 때문에 여기서 먼저 본다 (작업 30 R1).
+    노드도 같은 검사를 하지만, [r1,2]처럼 섞인 목록은 launch_ros의 영어 형 오류만 나오기 때문에
+    여기서 먼저 본다 (작업 30 R1).
     """
     overrides = {
         'mock_mode': LaunchConfiguration('mock_mode'),
@@ -65,11 +94,14 @@ def console_node(context):
                 value = text                 # 대괄호를 닫지 않은 값 등: 받은 글자 그대로 사유에 보인다
             check_string_list(name, value)
         overrides[name] = LaunchConfiguration(name)
-    return [Node(
+    node = Node(
         package='robot_console', executable='console_node',
-        parameters=[str(CONFIG), overrides],
+        parameters=[str(CONFIG), overrides, *extra_parameters],
         output='screen',
-    )]
+    )
+    # 노드만 죽고 ros2 launch가 0으로 끝나지 않게 한다 (작업 36 R2)
+    return [node, RegisterEventHandler(OnProcessExit(target_action=node,
+                                                     on_exit=_on_console_exit))]
 
 
 def generate_launch_description():
@@ -81,7 +113,7 @@ def generate_launch_description():
         DeclareLaunchArgument('mock_mode', default_value='normal',
                               description='모의 C 응답 normal|c_reject|c_silent|a_silent|a_fail'),
         DeclareLaunchArgument('use_sim_time', default_value='false'),
-        # 아래 다섯 인자의 기본값은 빈 값(= 안 줌)이다. 모르는 값·잘못된 목록이면 노드가 시작하지 않는다
+        # 아래 인자들(YAML_BACKED)의 기본값은 빈 값(= 안 줌)이다. 모르는 값·잘못된 목록이면 노드가 시작하지 않는다
         DeclareLaunchArgument('camera_transport', default_value='',
                               description='탑재 카메라 수신 방식 raw|compressed (실물 Pi는 compressed). '
                                           f'{FROM_YAML}(raw)'),
