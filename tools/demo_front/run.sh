@@ -23,7 +23,8 @@
 #   LOCKER(0) — 1이면 출동할 때 안전모 보관함에 먼저 들르고, 운영자가 적재를 확인해야 인계점으로 간다
 #     (C 임의, 다른 파트 미합의, README.md '보관함 들르기'). 확인은 사람이 하므로 auto와 함께 쓸 수 없다
 #     인계점도 이때만 (-0.40, 2.9)로 바뀐다 (C 실험값, 미합의). YAML은 그대로다
-#   NAV_WAIT(60, 1~60) — Nav2를 띄운 뒤 모든 노드가 active가 될 때까지의 시한(초). 넘으면 출동 없이 끝낸다
+#   NAV_WAIT(60, 1~60) — Nav2를 띄운 뒤 모든 노드가 active가 될 때까지의 시한(초). 실패하면 Nav2만 끝내고
+#     1회 다시 띄운다(시한도 새로 셈). 두 번째도 실패하거나 이미 승인된 임무가 있으면 출동 없이 끝낸다
 #   AUTO_TIMEOUT(420) D_LINK_WAIT(90) SIM_WAIT(12) STACK_WAIT(25) OUT(~/ppe_runs/demo_front/<시각>)
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 HERE=$ROOT/tools/demo_front
@@ -220,7 +221,7 @@ if [ "$D_CCTV" = 1 ]; then D_CMD+=(-p cctv_topic:="$CCTV_TOPIC" -p cctv_transpor
   fi
   echo "c_yaml=$C_YAML sha256=$(sha256sum "$C_YAML" | cut -c1-16)"
   echo "c_install_vs_src=$C_BUILD c_pkg=$C_PKG $(grep -oE '^ *sim_frame_(receipt_)?timeout_ns: *[0-9]+' "$C_YAML" | tr -s ' \n' ' ')"
-  echo "nav_ready: 모든 Nav2 노드 active, 시한 ${NAV_WAIT}s (Nav2 시작부터, 단조 시계), 자동 재시작 없음"
+  echo "nav_ready: 모든 Nav2 노드 active, 시한 ${NAV_WAIT}s (Nav2 시작부터, 단조 시계), 실패하면 승인 전에만 Nav2 재시작 1회"
   echo "b_yaml=$B_YAML sha256=$(sha256sum "$B_YAML" | cut -c1-16) (src sha256=$(sha256sum src/robot_perception/config/perception.yaml | cut -c1-16))"
   echo "b_mode=$B_MODE use_fake_b=false b_pythonpath_extra=$VENV_SITE (B only)"
   echo "d_console=$D_CONSOLE d_http=127.0.0.1:$D_HTTP_PORT c_tcp=127.0.0.1:$D_TCP_PORT mission_link=tcp"
@@ -263,14 +264,47 @@ stop() {
 trap stop EXIT
 trap 'exit 130' INT TERM
 
+NAV_I=1                                                  # PIDS에서 Nav2 자리 (0은 sim)
+start_nav() {      # $1 = 로그. 시한은 띄울 때마다 새로 센다
+  NAV_T0=$(python3 -c 'import time; print(time.monotonic())') || die "단조 시각 읽기 실패"
+  set -m
+  ros2 launch "${NAV_ARGS[@]}" > "$1" 2>&1 & PIDS[NAV_I]=$!
+  set +m
+}
+check_nav() {      # $1 = 로그, $2 = 결과 json. 종료 코드 3 = Nav2가 준비 안 됨
+  python3 "$HERE/nav_ready.py" "$C_YAML" "$1" "$2" "$NAV_T0" "$NAV_WAIT"
+}
+stop_nav() {       # Nav2 그룹만 끝낸다. 남은 프로세스가 없으면 0
+  # 첫 SIGINT는 launch(그룹 대장)에만. 그룹에 보내면 launch의 전달까지 두 번 받은 노드가 정리 중 죽어 ros_gz 브리지가 멈춘다
+  local pg=${PIDS[NAV_I]} to i
+  for to in "-INT $pg" "-KILL -- -$pg"; do
+    kill $to 2>/dev/null
+    for ((i=0; i<40; i++)); do
+      kill -0 -- -"$pg" 2>/dev/null || return 0
+      sleep 0.2
+    done
+  done
+  return 1
+}
+no_mission_yet() { # C 임무 DB에 승인이 없으면 0. DB·표가 아직 없으면 C가 뜨는 중. 못 읽으면 1(재시작 안 함)
+  python3 - "$MISSION_DB" <<'PY'
+import os, sqlite3, sys
+from urllib.parse import quote
+path = sys.argv[1]
+if os.path.exists(path):
+    db = sqlite3.connect(f'file:{quote(path)}?mode=ro', uri=True, timeout=2)
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='approvals'").fetchone():
+        sys.exit(1 if db.execute('SELECT 1 FROM approvals LIMIT 1').fetchone() else 0)
+PY
+}
+
 set -m
 ros2 launch "${SIM_ARGS[@]}" > "$OUT/sim.log" 2>&1 & PIDS+=($!)
 set +m
 sleep "${SIM_WAIT:-12}"
 python3 "$HERE/place.py" > "$OUT/place.log" 2>&1 || die "place.py 실패 ($OUT/place.log)"
-NAV_T0=$(python3 -c 'import time; print(time.monotonic())') || die "단조 시각 읽기 실패"
+start_nav "$OUT/nav.log"
 set -m
-ros2 launch "${NAV_ARGS[@]}" > "$OUT/nav.log" 2>&1 & PIDS+=($!)
 PYTHONPATH="$B_PYTHONPATH" "${B_CMD[@]}" > "$OUT/perception.log" 2>&1 & PIDS+=($!)
 "${C_CMD[@]}" > "$OUT/mission.log" 2>&1 & PIDS+=($!)
 if [ "$D_CONSOLE" = 1 ]; then
@@ -288,8 +322,20 @@ set +m
 
 # 출동 전 확인: Nav2 lifecycle이 모두 active, C가 시연 수신 한도로 실행 중 (auto·손 시연 공통).
 # 이 스크립트의 auto·'준비됨'만 막는다. C·D는 이미 떠 있어서 그 사이 D 화면·서비스로 직접 승인하는 것은 못 막는다.
-python3 "$HERE/nav_ready.py" "$C_YAML" "$OUT/nav.log" "$OUT/nav_ready.json" "$NAV_T0" "$NAV_WAIT" \
-  || die "출동 전 준비 확인 실패 — 준비 안 됨 ($OUT/nav_ready.json, nav.log)"
+check_nav "$OUT/nav.log" "$OUT/nav_ready.json"; nav_rc=$?
+if [ "$nav_rc" = 3 ]; then      # Nav2만 1회 다시 띄운다 (사용자 승인 12-30). C·D 등은 그대로 둔다
+  no_mission_yet || die "Nav2 준비 실패. 승인된 임무가 있거나 임무 DB를 읽을 수 없어 재시작하지 않음 ($OUT/nav_ready.json)"
+  why=$(python3 -c 'import json, sys; print(" /".join(json.load(open(sys.argv[1]))["report"][:2]))' "$OUT/nav_ready.json")
+  if ! stop_nav; then
+    echo "nav_restart=0 $(date +%T) Nav2 프로세스가 남아 다시 띄우지 않음 (그룹 ${PIDS[NAV_I]}). 첫 실패 이유: $why" | tee -a "$OUT/run_args.txt"
+    die "Nav2 종료 실패 — 준비 안 됨 ($OUT/run_args.txt)"
+  fi
+  echo "nav_restart=1 $(date +%T) 이유: $why (첫 로그 nav.log, 재시작 로그 nav_retry.log)" | tee -a "$OUT/run_args.txt"
+  start_nav "$OUT/nav_retry.log"
+  check_nav "$OUT/nav_retry.log" "$OUT/nav_ready_retry.json"; nav_rc=$?
+  echo "nav_restart_exit=$nav_rc" | tee -a "$OUT/run_args.txt"
+fi
+[ "$nav_rc" = 0 ] || die "출동 전 준비 확인 실패 — 준비 안 됨 ($OUT/nav_ready*.json, nav*.log)"
 # 나머지 기동 대기: Nav2를 띄운 때부터 모두 STACK_WAIT초가 되게 남은 만큼만
 rest=$(python3 -c 'import sys, time; print(max(0.0, float(sys.argv[1]) - (time.monotonic() - float(sys.argv[2]))))' \
   "$STACK_WAIT" "$NAV_T0") || die "남은 기동 대기 계산 실패"

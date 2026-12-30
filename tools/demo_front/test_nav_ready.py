@@ -81,7 +81,7 @@ def test_hung_map_server_stops_at_deadline_even_if_action_visible(tmp_path):
                    '/map_server/change_state (timeout)\x1b[0m\n[x] unrelated\n')
     text = '\n'.join(nr.report(r, log))
     assert 'map_server: 응답 없음' in text and '/map_server/change_state (timeout)' in text
-    assert '\x1b' not in text and 'unrelated' not in text and '자동으로 다시 띄우지 않음' in text
+    assert '\x1b' not in text and 'unrelated' not in text and 'Nav2만 1회 다시 띄움' in text
 
 
 # 12-29·12-30 실행의 nav.log에서 옮긴 줄 (시각·뒷부분 줄임)
@@ -101,6 +101,18 @@ def test_lost_change_state_fails_at_once(tmp_path):
     log.write_text(OK_LINES)
     f = Fake([hung, UP])
     assert nr.wait_ready(f, WANT, 100.0, 60.0, f.clock, f.sleep, log)['ok']
+
+
+def test_lost_change_state_wins_over_silent_c(tmp_path, monkeypatch):
+    # 노드는 모두 active인데 유실 문구가 있고, 그 회차에 C 응답이 없음 → Nav2 실패(3)
+    log, out, f = tmp_path / 'nav.log', tmp_path / 'o.json', Fake([UP], limits=None)
+    f.close = lambda: None
+    monkeypatch.setattr(nr, 'Probe', lambda: f)
+    log.write_text(LOST_LINE)
+    assert nr.main(['x', str(C_YAML), str(log), str(out)]) == 3
+    r = json.loads(out.read_text())
+    assert r['c_problem'] and 'Nav2 준비 안 됨' in r['report'][0]
+    assert 'colcon build' not in '\n'.join(r['report'])
 
 
 def test_no_truncated_last_round():
@@ -210,14 +222,12 @@ def test_obs_summary(tmp_path):
     assert '누계 없음' in obs_summary.text(obs_summary.summarize([]))[1]
 
 
-def test_run_sh_checks_before_dispatch_and_never_restarts():
+def test_run_sh_checks_before_dispatch():
     text = (HERE / 'run.sh').read_text()
-    check = text.index('nav_ready.py" "$C_YAML"')
-    assert text.index('ros2 launch "${NAV_ARGS[@]}" >') < check
+    check = text.index('check_nav "$OUT/nav.log"')
+    assert text.index('start_nav "$OUT/nav.log"') < check
     assert check < text.index('auto.py" "${@:2}"') and check < text.index('echo "준비됨.')
-    assert '|| die' in text[check:check + 260]
-    assert text.count('ros2 launch "${NAV_ARGS[@]}" >') == 1
-    assert check < text.index('sleep "$rest"')
+    assert check < text.index('[ "$nav_rc" = 0 ] || die') < text.index('sleep "$rest"')
     assert 'python3.12/site-packages/robot_mission' not in text
     assert text.index('kill -KILL') < text.index('obs_summary.py" "$OUT/mission.log"')
     assert subprocess.run(['bash', '-n', str(HERE / 'run.sh')]).returncode == 0
@@ -231,7 +241,7 @@ def test_run_sh_job_control_only_while_launching():
         code = line.strip()
         if code.startswith(('sleep ', 'python3 "$HERE', 'timeout ', 'wait')):
             assert not on, line
-        if code.endswith('PIDS+=($!)'):
+        if code.endswith(('PIDS+=($!)', 'PIDS[NAV_I]=$!')):
             assert on, line
 
 
@@ -240,3 +250,139 @@ def test_run_sh_rejects_nav_wait(tmp_path, value):
     from test_demo_front import run_sh
     r = run_sh(tmp_path, NAV_WAIT=value)
     assert r.returncode != 0 and 'NAV_WAIT' in r.stderr and not (tmp_path / 'out').exists()
+
+
+# ---- Nav2 1회 재시작: run.sh를 그대로 돌리고 ros2·sleep·nav_ready의 ROS 부분만 가짜로 바꾼다 ----
+# 가짜 Nav2: FAILS번째까지는 응답 유실 줄을 남기고, SIGINT를 무시하는 자식을 둔다
+FAKE_ROS2 = r'''() {
+  case "$*" in
+    *nav.launch.py*)
+      n=$(($(cat "$T/n" 2>/dev/null || echo 0) + 1)); echo $n > "$T/n"
+      if [ $n -gt 1 ] && kill -0 $(cat "$T/nav_pids") 2>/dev/null; then
+        echo alive > "$T/overlap"
+      fi
+      if [ $n -le "$FAILS" ]; then cat "$T/lost"; fi
+      (trap '' INT; exec sleep 60) & echo $! >> "$T/nav_pids"; wait ;;
+    *) echo "$*" >> "$T/others"; exec sleep 60 ;;
+  esac
+}'''
+FAKE_PYTHON = r'''() {
+  case "$1" in
+    */place.py) ;;
+    */nav_ready.py) shift; command python3 "$T/fake_ready.py" "$@" ;;
+    *) command python3 "$@" ;;
+  esac
+}'''
+FAKE_READY = '''
+import os, sys, time
+sys.path.insert(0, os.environ["HERE_DIR"])
+end = time.monotonic() + 20
+while not os.path.exists(os.environ["T"] + "/c_up") and time.monotonic() < end:
+    time.sleep(0.02)
+import nav_ready as nr
+class P:
+    def nav(self, end):
+        bad = int(open(os.environ["T"] + "/n").read()) <= int(os.environ["FAILS"])
+        return {n: (2, "inactive") if bad else (3, "active") for n in nr.NAV_NODES}
+    def action_ready(self): return True
+    def limits(self, end):
+        good = nr.expected_limits(sys.argv[1])
+        return dict.fromkeys(good, 1) if os.environ["BAD_C"] else good
+    def close(self): pass
+nr.Probe = P
+sys.exit(nr.main(sys.argv))
+'''
+
+
+def run_fake_stack(tmp_path, fails, approved=None, bad_c='', **extra):
+    """(run.sh 결과, OUT). approved: C 임무 DB의 승인 수, None이면 C가 아직 DB를 안 만듦."""
+    from test_demo_front import run_sh
+    (tmp_path / 'venv/lib/python3.12/site-packages/rfdetr').mkdir(parents=True)
+    (tmp_path / 'fake_ready.py').write_text(FAKE_READY)
+    (tmp_path / 'lost').write_text(LOST_LINE)
+    c = tmp_path / 'fake_c'                  # C: 승인이 든 DB를 만든다
+    c.write_text('#!/usr/bin/env python3\nimport sqlite3, sys, time\n'
+                 'path = [a for a in sys.argv if a.startswith("db_path:=")][0][9:]\n'
+                 f'n = {approved!r}\nif n is not None:\n'
+                 '    db = sqlite3.connect(path, isolation_level=None)\n'
+                 '    db.execute("CREATE TABLE approvals(mid TEXT, obs TEXT)")\n'
+                 '    [db.execute("INSERT INTO approvals VALUES (1, 1)") for i in range(n)]\n'
+                 f'open({str(tmp_path / "c_up")!r}, "w").close()\ntime.sleep(60)\n')
+    c.chmod(0o755)
+    # 끝의 wait 대신 바로 끝나게 하고, 기다리는 sleep은 줄인다
+    env = {'BASH_FUNC_ros2%%': FAKE_ROS2, 'BASH_FUNC_python3%%': FAKE_PYTHON,
+           'BASH_FUNC_sleep%%': '() { if [ "$1" = 8 ]; then command sleep 0.3; '
+                                'elif [ "$1" = 0.2 ]; then command sleep 0.02; '
+                                'else command sleep "$@"; fi; }',
+           'BASH_FUNC_wait%%': '() { [ $BASHPID != $$ ] || return 0; builtin wait "$@"; }'} | extra
+    r = run_sh(tmp_path, DRY_RUN='0', D_CONSOLE='0', SIM_WAIT='0', STACK_WAIT='0', T=str(tmp_path),
+               FAILS=str(fails), BAD_C=bad_c, HERE_DIR=str(HERE), MISSION_CMD=str(c),
+               PPE_VENV=str(tmp_path / 'venv'), **env)
+    for pid in (tmp_path / 'nav_pids').read_text().split():
+        assert not Path('/proc', pid).exists(), '가짜 Nav2가 남음'
+    assert not (tmp_path / 'overlap').exists(), '첫 Nav2가 남은 채로 다시 띄움'
+    return r, tmp_path / 'out'
+
+
+def starts(tmp_path):
+    return int((tmp_path / 'n').read_text())
+
+
+def test_nav_ok_first_time_is_not_restarted(tmp_path):
+    r, out = run_fake_stack(tmp_path, 0)
+    assert r.returncode == 0 and '준비됨.' in r.stdout, r.stderr
+    assert starts(tmp_path) == 1 and not (out / 'nav_retry.log').exists()
+    assert 'nav_restart=' not in (out / 'run_args.txt').read_text()
+
+
+@pytest.mark.parametrize('approved', [None, 0])
+def test_nav_restarted_once_and_logs_kept_apart(tmp_path, approved):
+    r, out = run_fake_stack(tmp_path, 1, approved)
+    assert r.returncode == 0 and '준비됨.' in r.stdout, r.stderr
+    assert starts(tmp_path) == 2
+    assert (out / 'nav.log').read_text() == LOST_LINE
+    assert 'failed to send' not in (out / 'nav_retry.log').read_text()
+    assert not json.loads((out / 'nav_ready.json').read_text())['ok']
+    assert json.loads((out / 'nav_ready_retry.json').read_text())['ok']
+    args = (out / 'run_args.txt').read_text()
+    assert re.search(r'^nav_restart=1 .*이유: NAV_READY FAIL.*map_server/change_state', args, re.M)
+    assert 'nav_restart_exit=0' in args
+    others = (tmp_path / 'others').read_text().splitlines()
+    assert len(others) == len(set(others)) == 2, others        # sim·B는 한 번씩만 띄움
+
+
+def test_second_nav_failure_ends_without_ready(tmp_path):
+    r, out = run_fake_stack(tmp_path, 9)
+    assert r.returncode == 1 and '준비됨.' not in r.stdout and '준비 안 됨' in r.stderr
+    assert starts(tmp_path) == 2 and 'nav_restart_exit=3' in (out / 'run_args.txt').read_text()
+
+
+def test_no_restart_after_mission_approved(tmp_path):
+    r, out = run_fake_stack(tmp_path, 1, approved=1)
+    assert r.returncode == 1 and '재시작하지 않음' in r.stderr
+    assert starts(tmp_path) == 1 and not (out / 'nav_retry.log').exists()
+
+
+def test_no_restart_for_c_limits_problem(tmp_path):
+    r, _ = run_fake_stack(tmp_path, 0, bad_c='1')
+    assert r.returncode == 1 and '준비됨.' not in r.stdout and starts(tmp_path) == 1
+
+
+def test_restart_not_recorded_when_nav_will_not_stop(tmp_path):
+    r, out = run_fake_stack(        # kill -0이 늘 성공 = 프로세스가 계속 남아 보임
+        tmp_path, 1, **{'BASH_FUNC_kill%%': '() { [ "$1" = -0 ] || builtin kill "$@"; }'})
+    args = (out / 'run_args.txt').read_text()
+    assert r.returncode == 1 and starts(tmp_path) == 1 and 'nav_restart=1' not in args
+    assert re.search(r'^nav_restart=0 .*남아.*NAV_READY FAIL.*change_state', args, re.M)
+
+
+def test_stop_nav_interrupts_each_node_once(tmp_path):
+    # launch처럼 SIGINT를 자식에게 전달하는 가짜 Nav2. 그룹에 보내면 자식이 두 번 받는다
+    child = '''(trap 'echo INT >> "$T/ints_$n"' INT; for i in {1..400}; do command sleep 0.05
+        if [ -s "$T/ints_$n" ]; then command sleep 0.4; exit; fi; done) &
+      c=$!; echo $c >> "$T/nav_pids"; trap 'command sleep 0.1; kill -INT $c' INT; wait; wait $c ;;'''
+    old = """(trap '' INT; exec sleep 60) & echo $! >> "$T/nav_pids"; wait ;;"""
+    assert old in FAKE_ROS2
+    r, _ = run_fake_stack(tmp_path, 1, **{'BASH_FUNC_ros2%%': FAKE_ROS2.replace(old, child)})
+    assert r.returncode == 0 and starts(tmp_path) == 2, r.stderr
+    assert (tmp_path / 'ints_1').read_text() == 'INT\n'
