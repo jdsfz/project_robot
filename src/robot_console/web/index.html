@@ -6,79 +6,129 @@
 <title>관제</title>
 <style>
   /* 외부 글꼴·CDN을 쓰지 않는다 (시험망 오프라인). 시스템 글꼴만 쓴다. */
-  :root { --bg:#eef0f3; --card:#fff; --line:#e6e8ec; --ink:#15171c; --sub:#6b7079; --faint:#a4a9b1;
-          --acc:#f25c1f; --acc-soft:#fff2eb; --navy:#15171c;
-          --ok:#16a34a; --ok-soft:#e9f7ee; --wait:#b7791f; --wait-soft:#fdf6e3;
-          --unk:#c2560c; --unk-soft:#fff1e6; --bad:#dc2626; --bad-soft:#fdeded; }
+  /* 색 토큰 (작업 47): 색은 여기 두 묶음에만 적는다. 아래 규칙과 스크립트는 토큰 이름만 쓴다.
+     밝은 테마가 기본이고, 어두운 테마는 <html data-theme="dark">일 때 같은 이름의 값을 바꾼다.
+     강조(청록)는 「선택·현재」에만, 상태색(초록·노랑·주황·빨강)은 상태에만 쓴다. 로봇 식별색(파랑·보라)은 둘과 겹치지 않는다.
+     -ink는 옅은 바탕 위 글자용(대비 4.5:1 이상), on-은 채운 바탕 위 글자다. */
+  :root { color-scheme:light;
+    /* 바탕·글자·선 */
+    --bg:#F4F5F7; --shell:#F4F5F7; --card:#FFFFFF; --sunk:#fafafb; --mute:#eceef2; --mute2:#e3e6eb;
+    --line:#e3e5ea; --line-soft:#f0f1f3; --line-strong:#c7cad0; --dash:#9ca3af;
+    --ink:#111827; --sub:#5b6472; --faint:#636b7a;
+    /* 강조 (선택·현재) */
+    --acc:#0F766E; --acc-soft:#e6f4f2; --acc-ink:#0F766E; --acc-deep:#134e4a; --acc-line:#b5dbd6; --acc-glow:rgba(15,118,110,.12); --on-acc:#ffffff; --on-acc-sub:#dcf5f1;
+    /* 주요 단추 (출동 승인·요청 보내기·켜진 필터) */
+    --pri:#111827; --on-pri:#ffffff;
+    /* 상태: 정상 · 대기 · 확인 안 됨 · 단절/장애 */
+    --ok:#16a34a; --ok-soft:#e9f7ee; --ok-ink:#15803d;
+    --wait:#b7791f; --wait-soft:#fdf6e3; --wait-ink:#8a5a0a; --wait-line:#e3c77f;
+    --unk:#c2560c; --unk-soft:#fff1e6; --unk-ink:#a8480a; --unk-line:#f3b78f;
+    --bad:#dc2626; --bad-soft:#fdeded; --bad-ink:#b91c1c; --on-bad:#ffffff;
+    /* 비상 정지 묶음: 화면에서 가장 진한 빨강 */
+    --es:#c0152a; --es-edge:#c0152a; --es-fill:#c0152a; --es-dk:#8f0f1f; --es-soft:#fff5f5; --es-line:#e3b3ba; --es-ok:#0b7a3b; --es-btn:#ffffff; --on-es:#ffffff;
+    /* 로봇 식별색: 설정 순서로 첫째 파랑, 둘째 보라, 그 밖 회색 */
+    --r1:#2563EB; --r2:#9333EA; --r-other:#6b7280; --on-rb:#ffffff;
+    /* 빗금 세 가지: 위쪽 줄 칩 · 모의 알약 · 단절된 로봇 카드 */
+    --hatch-a:#ffffff; --hatch-chip:#f6f1e7; --hatch-mock:#eadfc4; --hatch-lost:#eef0f3; --hatch-line:#d8c69c; --hatch-ink:#7a5b1d;
+    /* 지도 */
+    --mp-bg-a:#f7f7f5; --mp-bg-b:#eeeeea; --mp-floor:#fbfbfa; --mp-edge:#d9d9d4; --mp-grid:#ecece8; --mp-axis:#c9c9c2; --mp-dash:#9ca3af;
+    --mp-dim:#5b6472; --mp-tag:#ffffff; --mp-tag-line:#e2e2dd; --mp-ink:#17181c; --mp-sub:#5b6472;
+    --mp-shadow:rgba(0,0,0,.10); --mp-stale:rgba(255,255,255,.7); --mp-goal:#0F766E; --mp-goal-badge:#16181f; --mp-unk-badge:#6b7280; --on-badge:#ffffff;
+    /* 카메라·CCTV 칸: 두 테마 모두 어두운 바탕 */
+    --stage-a:#3a3f4a; --stage-b:#1b1e25; --stage-ink:#cbd5e1; --stage-hi:#f3f4f6; --stage-dash:#9ca3af; --stage-scrim:rgba(0,0,0,.55); --stage-glass:rgba(255,255,255,.06); --stage-void:#000000;
+    --pane-line:#ffffff; --tagbg:rgba(20,22,28,.78); --on-tag:#ffffff;
+    /* 겹쳐 놓는 칸·그림자 */
+    --glass:rgba(255,255,255,.85); --glass-2:rgba(255,255,255,.92); --veil:rgba(20,22,28,.35);
+    --sh-1:rgba(0,0,0,.05); --sh-2:rgba(0,0,0,.25); --sh-3:rgba(0,0,0,.28); --sh-4:rgba(0,0,0,.4); }
+  html[data-theme=dark] { color-scheme:dark;
+    --bg:#0B1120; --shell:#0B1120; --card:#111827; --sunk:#0f172a; --mute:#1F2937; --mute2:#273244;
+    --line:#1F2937; --line-soft:#1a2332; --line-strong:#374151; --dash:#64748b;
+    --ink:#e5e7eb; --sub:#94A3B8; --faint:#8391a7;
+    --acc:#2DD4BF; --acc-soft:rgba(45,212,191,.18); --acc-ink:#5eead4; --acc-deep:#99f6e4; --acc-line:rgba(45,212,191,.4); --acc-glow:rgba(45,212,191,.18); --on-acc:#0B1120; --on-acc-sub:#0f3f3c;
+    --pri:#e5e7eb; --on-pri:#0B1120;
+    --ok:#22C55E; --ok-soft:rgba(34,197,94,.16); --ok-ink:#4ade80;
+    --wait:#FBBF24; --wait-soft:rgba(251,191,36,.15); --wait-ink:#FBBF24; --wait-line:rgba(251,191,36,.45);
+    --unk:#fb923c; --unk-soft:rgba(251,146,60,.16); --unk-ink:#fb923c; --unk-line:rgba(251,146,60,.5);
+    --bad:#F43F5E; --bad-soft:rgba(244,63,94,.16); --bad-ink:#fb7185; --on-bad:#0B1120;
+    --es:#fb7185; --es-edge:#F43F5E; --es-fill:#e11d48; --es-dk:#9f1239; --es-soft:rgba(244,63,94,.12); --es-line:rgba(244,63,94,.45); --es-ok:#4ade80; --es-btn:#111827; --on-es:#ffffff;
+    --r1:#60A5FA; --r2:#C084FC; --r-other:#94A3B8; --on-rb:#0B1120;
+    --hatch-a:#111827; --hatch-chip:#2c2513; --hatch-mock:#3d3215; --hatch-lost:#243044; --hatch-line:#8a6d2f; --hatch-ink:#e7d9b0;
+    --mp-bg-a:#0f172a; --mp-bg-b:#0c1424; --mp-floor:#111a2e; --mp-edge:#334155; --mp-grid:#1a2540; --mp-axis:#334155; --mp-dash:#64748b;
+    --mp-dim:#94A3B8; --mp-tag:#111827; --mp-tag-line:#334155; --mp-ink:#e5e7eb; --mp-sub:#94A3B8;
+    --mp-shadow:rgba(0,0,0,.45); --mp-stale:rgba(148,163,184,.25); --mp-goal:#2DD4BF; --mp-goal-badge:#e5e7eb; --mp-unk-badge:#94A3B8; --on-badge:#0B1120;
+    --stage-a:#1a2233; --stage-b:#05080f;
+    --pane-line:#334155;
+    --glass:rgba(17,24,39,.85); --glass-2:rgba(17,24,39,.92); --veil:rgba(0,0,0,.6);
+    --sh-1:rgba(0,0,0,.3); --sh-2:rgba(0,0,0,.5); --sh-3:rgba(0,0,0,.55); --sh-4:rgba(0,0,0,.6); }
   * { box-sizing:border-box; }
   html, body { height:100%; }
   body { margin:0; background:var(--bg); color:var(--ink);
          font:13px/1.45 "Pretendard","Noto Sans KR","Malgun Gothic",system-ui,sans-serif;
          font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; }
   .mono { font-family:Consolas,"Cascadia Mono","DejaVu Sans Mono",monospace; }
-  button { font:inherit; cursor:pointer; }
+  button { font:inherit; cursor:pointer; color:var(--ink); }
   .app { height:100vh; display:grid; grid-template-rows:auto auto 1fr; padding:12px; gap:0; }
-  .shell { background:#fafbfc; border:1px solid var(--line); border-radius:16px; display:grid; grid-template-rows:auto auto 1fr; overflow:hidden; min-height:0; grid-row:1 / 4; }
+  .shell { background:var(--shell); border:1px solid var(--line); border-radius:16px; display:grid; grid-template-rows:auto auto 1fr; overflow:hidden; min-height:0; grid-row:1 / 4; }
 
   /* 위쪽 줄 */
-  .top { display:flex; align-items:center; gap:12px; min-height:54px; padding:6px 18px; background:#fff; border-bottom:1px solid var(--line); }
-  .top .lg { width:30px; height:30px; border-radius:9px; background:var(--acc); color:#fff; display:grid; place-items:center; font-weight:800; }
+  .top { display:flex; align-items:center; gap:12px; min-height:54px; padding:6px 18px; background:var(--card); border-bottom:1px solid var(--line); }
+  .top .lg { width:30px; height:30px; border-radius:9px; background:var(--acc); color:var(--on-acc); display:grid; place-items:center; font-weight:800; }
   .top h1 { margin:0; font-size:17px; }
   .top .meta { color:var(--sub); font-size:12px; }
   .live { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; border:1px solid var(--line); font-size:12px; color:var(--sub); }
   .live::before { content:'●'; color:var(--ok); font-size:10px; }
-  body.offline .live { border-color:var(--bad); color:var(--bad); font-weight:600; }
+  body.offline .live { border-color:var(--bad-ink); color:var(--bad-ink); font-weight:600; }
   body.offline .live::before { content:'⨯'; color:var(--bad); }
   /* 비상 정지 (작업 12): 요청 버튼과 떨어진 머리줄에 늘 보인다. C를 거치지 않고 A로 바로 간다 */
-  #estop { display:flex; align-items:center; gap:8px; margin-left:12px; padding:4px 10px; border:2px solid #c0152a; border-radius:10px; background:#fff5f5; }
+  #estop { display:flex; align-items:center; gap:8px; margin-left:12px; padding:4px 10px; border:2px solid var(--es-edge); border-radius:10px; background:var(--es-soft); }
   #estop button { font:inherit; font-weight:700; border-radius:8px; padding:6px 12px; cursor:pointer; }
-  #estop .es-on { background:#c0152a; color:#fff; border:2px solid #8f0f1f; }
-  #estop .es-off { background:#fff; color:#c0152a; border:2px solid #c0152a; }
+  #estop .es-on { background:var(--es-fill); color:var(--on-es); border:2px solid var(--es-dk); }
+  #estop .es-off { background:var(--es-btn); color:var(--es); border:2px solid var(--es-edge); }
   #estop .es-txt { font-size:11.5px; line-height:1.3; color:var(--sub); max-width:330px; }
   #estop .es-txt b { color:var(--ink); }
-  #estop .es-txt .es-bad { color:#c0152a; font-weight:800; }
-  #estop .es-txt .es-ok { color:#0b7a3b; font-weight:700; }
-  #estop.es-alarm { background:#c0152a; }
-  #estop.es-alarm .es-txt, #estop.es-alarm .es-txt b, #estop.es-alarm .es-txt .es-bad, #estop.es-alarm .es-txt .es-ok { color:#fff; }
+  #estop .es-txt .es-bad { color:var(--es); font-weight:800; }
+  #estop .es-txt .es-ok { color:var(--es-ok); font-weight:700; }
+  #estop.es-alarm { background:var(--es-fill); }
+  #estop.es-alarm .es-txt, #estop.es-alarm .es-txt b, #estop.es-alarm .es-txt .es-bad, #estop.es-alarm .es-txt .es-ok { color:var(--on-es); }
   /* 로봇별 비상 정지 줄 (작업 31): 로봇이 2대 이상일 때만 카드 바로 아래에 붙는다. 카드가 버튼이라 안에 넣지 않는다 */
   /* 카드와 비상 정지 줄이 로봇끼리 같은 행을 나눠 써서 윗변·아랫변이 맞는다 */
   .rcw { display:grid; grid-row:span 2; grid-template-rows:subgrid; row-gap:4px; min-width:0; }
   .rcw .rcc { display:grid; min-width:0; }
-  .re { display:flex; align-items:center; gap:6px; padding:4px 8px; border:1px solid #e3b3ba; border-radius:10px; background:#fff5f5; font-size:11.5px; line-height:1.35; color:var(--sub); }
+  .re { display:flex; align-items:center; gap:6px; padding:4px 8px; border:1px solid var(--es-line); border-radius:10px; background:var(--es-soft); font-size:11.5px; line-height:1.35; color:var(--sub); }
   .re .re-t { flex:1; min-width:0; word-break:keep-all; overflow-wrap:break-word; }
   .re .re-t b { color:var(--ink); }
-  .re .es-bad { color:#c0152a; font-weight:800; } .re .es-ok { color:#0b7a3b; font-weight:700; }
+  .re .es-bad { color:var(--es); font-weight:800; } .re .es-ok { color:var(--es-ok); font-weight:700; }
   .re button { flex:none; font:inherit; font-weight:700; border-radius:7px; padding:4px 8px; cursor:pointer; white-space:nowrap; }
-  .re .re-on { background:#c0152a; color:#fff; border:2px solid #8f0f1f; }
-  .re .re-off { background:#fff; color:#c0152a; border:2px solid #c0152a; }
-  .re.re-alarm { background:#c0152a; border-color:#8f0f1f; color:#fff; }
-  .re.re-alarm .re-t b, .re.re-alarm .es-bad, .re.re-alarm .es-ok { color:#fff; }
-  .re.re-alarm .re-on { border-color:#fff; }
+  .re .re-on { background:var(--es-fill); color:var(--on-es); border:2px solid var(--es-dk); }
+  .re .re-off { background:var(--es-btn); color:var(--es); border:2px solid var(--es-edge); }
+  .re.re-alarm { background:var(--es-fill); border-color:var(--es-dk); color:var(--on-es); }
+  .re.re-alarm .re-t b, .re.re-alarm .es-bad, .re.re-alarm .es-ok { color:var(--on-es); }
+  .re.re-alarm .re-on { border-color:var(--on-es); }
   .top .right { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:nowrap; justify-content:flex-end; min-width:0; overflow:hidden; }
   .top h1, .top .meta, .top .live { white-space:nowrap; flex:none; }
   #estop { flex:none; }
-  .chipm { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; padding:4px 10px; border-radius:9px; border:1px dashed #d8c69c; color:#7a5b1d; font-size:12px; background:repeating-linear-gradient(135deg,#fff 0 6px,#f6f1e7 6px 12px); }
-  #offline { grid-row:2; display:none; padding:7px 18px; background:var(--bad); color:#fff; font-weight:600; }
+  .chipm { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:0 1 auto; padding:4px 10px; border-radius:9px; border:1px dashed var(--hatch-line); color:var(--hatch-ink); font-size:12px; background:repeating-linear-gradient(135deg,var(--hatch-a) 0 6px,var(--hatch-chip) 6px 12px); }
+  #offline { grid-row:2; display:none; padding:7px 18px; background:var(--bad); color:var(--on-bad); font-weight:600; }
   body.offline #offline { display:block; }
   body.offline .body { opacity:.45; }
 
   .body { grid-row:3; display:grid; grid-template-columns:360px minmax(0,1fr) 410px; gap:12px; padding:12px; min-height:0; }
-  .panel { background:#fff; border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:14px; display:flex; flex-direction:column; min-height:0; overflow:hidden; }
 
   /* 왼쪽: 확인 필요 */
   .ph { padding:12px 14px 6px; }
   .ph h2 { margin:0; font-size:15px; display:flex; align-items:center; gap:8px; }
-  .cnt { background:var(--acc); color:#fff; border-radius:7px; padding:0 7px; font-size:12px; }
-  .cnt.zero { background:#e5e7eb; color:var(--sub); }
+  .cnt { background:var(--acc); color:var(--on-acc); border-radius:7px; padding:0 7px; font-size:12px; }
+  .cnt.zero { background:var(--mute2); color:var(--sub); }
   .ph p { margin:3px 0 0; color:var(--sub); font-size:12px; }
   .tabs { display:flex; gap:4px; padding:4px 14px 8px; }
-  .tabs button, .seg button { flex:1; padding:5px 0; border:1px solid var(--line); border-radius:8px; font-size:12px; color:var(--sub); background:#fff; }
-  .tabs button.on, .seg button.on { background:#f1f2f4; color:var(--ink); font-weight:600; }
+  .tabs button, .seg button { flex:1; padding:5px 0; border:1px solid var(--line); border-radius:8px; font-size:12px; color:var(--sub); background:var(--card); }
+  .tabs button.on, .seg button.on { background:var(--mute); color:var(--ink); font-weight:600; }
   .seg { display:flex; gap:4px; padding:0 14px 8px; }
   .list { overflow:auto; padding:0 12px 12px; display:flex; flex-direction:column; gap:9px; min-height:0; flex:1; }
   .empty { color:var(--sub); font-size:12.5px; padding:14px 4px; text-align:center; }
-  .nd { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:#fff; }
-  .nd.hot { border:1.5px solid var(--acc); box-shadow:0 6px 18px rgba(242,92,31,.10); }
+  .nd { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:var(--card); }
+  .nd.hot { border:1.5px solid var(--acc); box-shadow:0 6px 18px var(--acc-glow); }
   .nd.click { cursor:pointer; }
   .nd .who { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--sub); flex-wrap:wrap; }
   .nd .who b { color:var(--ink); font-weight:600; }
@@ -89,12 +139,12 @@
   .facts small { display:block; color:var(--sub); font-size:11px; } .facts b { font-size:12.5px; display:block; overflow-wrap:anywhere; }
   .facts em { display:block; font-style:normal; font-size:11px; color:var(--faint); }
   .nd.hist { cursor:pointer; padding:8px 11px; }
-  .hist-head { font-size:11.5px; color:var(--sub); line-height:1.5; border:1px solid var(--line); border-radius:10px; padding:7px 10px; background:#fafafb; word-break:break-all; }
+  .hist-head { font-size:11.5px; color:var(--sub); line-height:1.5; border:1px solid var(--line); border-radius:10px; padding:7px 10px; background:var(--sunk); word-break:break-all; }
   .hist-bar { display:flex; gap:5px; align-items:center; }
   .hist-bar input { flex:1; min-width:0; padding:4px 7px; border:1px solid var(--line); border-radius:7px; font-size:12px; }
   .hist-bar b { word-break:break-all; font-size:12px; }
-  .hist-bar button { flex:none; white-space:nowrap; padding:4px 9px; border:1px solid var(--line); border-radius:7px; font-size:12px; background:#fff; color:var(--ink); }
-  .hist-bar button.on { background:#f1f2f4; font-weight:600; }
+  .hist-bar button { flex:none; white-space:nowrap; padding:4px 9px; border:1px solid var(--line); border-radius:7px; font-size:12px; background:var(--card); color:var(--ink); }
+  .hist-bar button.on { background:var(--mute); font-weight:600; }
   /* 임무 통계·이력 정리 (작업 24): 숫자 묶음·머리줄·아래 상태 줄·접기. 색은 기존 변수만 쓴다 */
   .hs-head h3 { margin:12px 0 0; font-size:17px; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
   .hs-head h3.mono { font-size:15px; word-break:break-all; }
@@ -111,40 +161,40 @@
   .hs-fold { margin-top:8px; font-size:11px; color:var(--sub); }
   .hs-fold summary { cursor:pointer; }
   .hs-fold div { margin-top:4px; line-height:1.5; word-break:break-all; }
-  .hs-copy { border:1px solid var(--line); border-radius:7px; background:#fff; color:var(--sub); font-size:11px; padding:0 7px; }
+  .hs-copy { border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--sub); font-size:11px; padding:0 7px; }
   .hs-block { border-top:1px solid var(--line); margin-top:14px; padding-top:2px; }
   .hs-block:first-of-type { border-top:0; margin-top:0; }
   .hist-scroll { overflow-x:auto; overflow-y:hidden; flex:none; }
   table.hist-t { border-collapse:collapse; font-size:11.5px; width:100%; }
-  table.hist-t th, table.hist-t td { padding:3px 6px; border-bottom:1px solid #f0f1f3; text-align:left; vertical-align:top; white-space:nowrap; }
+  table.hist-t th, table.hist-t td { padding:3px 6px; border-bottom:1px solid var(--line-soft); text-align:left; vertical-align:top; white-space:nowrap; }
   table.hist-t th { color:var(--sub); font-weight:600; }
   table.hist-t.fit th, table.hist-t.fit td { white-space:normal; }
   table.hist-t td.wrap { white-space:normal; min-width:90px; }
   .why { margin:7px 0 0; font-size:12px; color:var(--sub); }
   .acts { display:flex; align-items:center; gap:10px; margin-top:8px; font-size:12px; color:var(--sub); }
-  .acts .go { margin-left:auto; padding:6px 11px; border-radius:9px; background:var(--navy); color:#fff; border:0; font-weight:600; font-size:12px; }
-  .acts .go.soft { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .acts .go { margin-left:auto; padding:6px 11px; border-radius:9px; background:var(--acc); color:var(--on-acc); border:0; font-weight:600; font-size:12px; }
+  .acts .go.soft { background:var(--card); color:var(--ink); border:1px solid var(--line); }
 
-  .rb { display:inline-grid; place-items:center; min-width:24px; height:19px; padding:0 5px; border-radius:6px; color:#fff; font:700 10.5px Consolas,monospace; vertical-align:1px; }
-  .rb.lost { background:#fff !important; color:#6b7280; border:1.5px dashed #9ca3af; }
-  .rb.all { background:#fff; color:var(--ink); border:1px solid #c7cad0; }
+  .rb { display:inline-grid; place-items:center; min-width:24px; height:19px; padding:0 5px; border-radius:6px; color:var(--on-rb); font:700 10.5px Consolas,monospace; vertical-align:1px; }
+  .rb.lost { background:var(--card) !important; color:var(--sub); border:1.5px dashed var(--dash); }
+  .rb.all { background:var(--card); color:var(--ink); border:1px solid var(--line-strong); }
   .pill { display:inline-flex; align-items:center; gap:4px; padding:1px 8px; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap; }
-  .p-ok { background:var(--ok-soft); color:var(--ok); } .p-wait { background:var(--wait-soft); color:var(--wait); }
-  .p-unk { background:var(--unk-soft); color:var(--unk); border:1px dashed #f3b78f; }
+  .p-ok { background:var(--ok-soft); color:var(--ok-ink); } .p-wait { background:var(--wait-soft); color:var(--wait-ink); }
+  .p-unk { background:var(--unk-soft); color:var(--unk-ink); border:1px dashed var(--unk-line); }
   /* 영상 이상 알약 (작업 34): 문구가 길어 좁은 칸에서는 줄을 바꾼다 (잘리지 않게) */
   .pill.src { white-space:normal; border-radius:9px; max-width:100%; line-height:1.35; }
-  .p-bad { background:var(--bad-soft); color:var(--bad); } .p-off { background:#f1f2f4; color:var(--sub); }
-  .p-acc { background:var(--acc-soft); color:var(--acc); }
-  .p-mock { background:repeating-linear-gradient(135deg,#fff 0 5px,#efe9dc 5px 10px); color:#7a5b1d; border:1px dashed #d8c69c; }
+  .p-bad { background:var(--bad-soft); color:var(--bad-ink); } .p-off { background:var(--mute); color:var(--sub); }
+  .p-acc { background:var(--acc-soft); color:var(--acc-ink); }
+  .p-mock { background:repeating-linear-gradient(135deg,var(--hatch-a) 0 5px,var(--hatch-mock) 5px 10px); color:var(--hatch-ink); border:1px dashed var(--hatch-line); }
   .old { opacity:.5; }
-  .ok-t { color:var(--ok); } .bad-t { color:var(--bad); } .wait-t { color:var(--wait); } .unk-t { color:var(--unk); } .off-t { color:var(--faint); }
+  .ok-t { color:var(--ok-ink); } .bad-t { color:var(--bad-ink); } .wait-t { color:var(--wait-ink); } .unk-t { color:var(--unk-ink); } .off-t { color:var(--faint); }
 
   /* 가운데 */
   .ctr { display:grid; grid-template-rows:auto minmax(200px,1fr) auto auto; gap:10px; min-height:0; min-width:0; }
   .fleet { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px; }
-  .rc { background:#fff; border:1px solid var(--line); border-radius:12px; padding:8px 11px; display:grid; grid-template-columns:auto 1fr auto; gap:1px 8px; align-items:center; text-align:left; cursor:pointer; color:inherit; }
-  .rc.sel { border:2px solid var(--acc); padding:7px 10px; box-shadow:0 6px 18px rgba(242,92,31,.10); }
-  .rc.lost { background:repeating-linear-gradient(135deg,#fff 0 8px,#f7f7f8 8px 16px); }
+  .rc { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 11px; display:grid; grid-template-columns:auto 1fr auto; gap:1px 8px; align-items:center; text-align:left; cursor:pointer; color:inherit; }
+  .rc.sel { border:2px solid var(--acc); padding:7px 10px; box-shadow:0 6px 18px var(--acc-glow); }
+  .rc.lost { background:repeating-linear-gradient(135deg,var(--hatch-a) 0 8px,var(--hatch-lost) 8px 16px); }
   .rc .nm { font-weight:700; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .rc .bat { font:600 12px Consolas,monospace; }
   /* 한글이 낱말 중간(「위|치 무효」)에서 끊기지 않게 낱말 사이에서만 줄을 바꾼다. 칸보다 긴 낱말만 중간에서 끊는다 (작업 30 R4) */
@@ -152,10 +202,10 @@
   /* 「위치 무효 (로봇)」처럼 한 덩어리로 읽어야 하는 문구는 띄어쓰기에서도 줄을 바꾸지 않는다 (작업 35 R5) */
   .rc .sub .keep { white-space:nowrap; }
   .rc .dots { grid-column:1 / 4; display:flex; gap:9px; white-space:nowrap; overflow:hidden; margin-top:3px; font-size:11px; color:var(--sub); }
-  .rc .dots span.ok { color:var(--ok); } .rc .dots span.x { color:var(--bad); } .rc .dots span.n { color:var(--faint); }
+  .rc .dots span.ok { color:var(--ok-ink); } .rc .dots span.x { color:var(--bad-ink); } .rc .dots span.n { color:var(--faint); }
   .rc .dots .t { margin-left:auto; font-family:Consolas,monospace; color:var(--sub); }
 
-  .mapp { position:relative; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:linear-gradient(180deg,#f7f7f5,#eeeeea); min-height:0; }
+  .mapp { position:relative; border-radius:14px; overflow:hidden; border:1px solid var(--line); background:linear-gradient(180deg,var(--mp-bg-a),var(--mp-bg-b)); min-height:0; }
   #map { position:absolute; inset:0; width:100%; height:100%; }
   /* 작업 13: 가운데 영역은 카메라와 지도 중 하나가 크고 다른 하나는 오른쪽 위 작은 상자다. 눌러서 맞바꾼다 */
   .stage { --kpih:84px; }
@@ -170,17 +220,17 @@
     /* 단절 로봇·미착용 수는 숨기지 않고 지도 아래 오른쪽으로 옮긴다(같은 값을 따로 그린 #map-infos) */
     .stage #pane-map.big .filters .info { display:none; }
     .stage #pane-map.big .map-infos { display:flex; position:absolute; right:12px; bottom:6px; gap:6px; }
-    .stage #pane-map.big .map-infos .info { display:flex; align-items:center; gap:5px; padding:3px 8px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:11.5px; color:var(--sub); white-space:nowrap; }
+    .stage #pane-map.big .map-infos .info { display:flex; align-items:center; gap:5px; padding:3px 8px; border-radius:10px; background:var(--card); border:1px solid var(--line); font-size:11.5px; color:var(--sub); white-space:nowrap; }
     /* CCTV 수가 붙어 요약이 길면 프레임 줄과 겹치므로 한 줄 위에 둔다. CCTV가 꺼져 있으면 전과 같은 자리 (작업 26) */
     .stage #pane-map.big .map-infos.wide { bottom:32px; max-width:calc(100% - 24px); flex-wrap:wrap; justify-content:flex-end; }
     /* 요약 칸 아랫줄이 프레임 줄 상자와 맞닿지 않게 6px 올린다 (작업 35 R4). 위 줄의 bottom 값은 기존 시험이 고정해 두어 여백으로 올린다 */
     .stage #pane-map.big .map-infos.wide { margin-bottom:6px; }
     .stage #pane-map.big .frame { top:auto; bottom:6px; left:12px; right:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   }
-  .stage #pane-map { background:linear-gradient(180deg,#f7f7f5,#eeeeea); }
-  .stage .pane.mini { right:12px; top:12px; width:30%; height:30%; min-width:170px; min-height:100px; z-index:3; border:2px solid #fff; border-radius:12px; box-shadow:0 6px 20px rgba(0,0,0,.28); cursor:pointer; }
+  .stage #pane-map { background:linear-gradient(180deg,var(--mp-bg-a),var(--mp-bg-b)); }
+  .stage .pane.mini { right:12px; top:12px; width:30%; height:30%; min-width:170px; min-height:100px; z-index:3; border:2px solid var(--pane-line); border-radius:12px; box-shadow:0 6px 20px var(--sh-3); cursor:pointer; }
   .stage .pane.mini:hover, .stage .pane.mini:focus-visible { outline:3px solid var(--acc); outline-offset:1px; }
-  .pane-tag { display:none; position:absolute; left:6px; bottom:5px; z-index:4; padding:1px 7px; border-radius:6px; background:rgba(20,22,28,.78); color:#fff; font-size:11px; font-weight:700; pointer-events:none; }
+  .pane-tag { display:none; position:absolute; left:6px; bottom:5px; z-index:4; padding:1px 7px; border-radius:6px; background:var(--tagbg); color:var(--on-tag); font-size:11px; font-weight:700; pointer-events:none; }
   .stage .pane.mini .pane-tag { display:block; }
   .stage .pane.mini:hover .pane-tag::after, .stage .pane.mini:focus-visible .pane-tag::after { content:' · 눌러 크게 보기'; font-weight:500; }
   /* 작은 지도: 지도 조작·프레임 한 줄만. 작은 카메라: 상태 배지만 */
@@ -194,44 +244,44 @@
   /* 지도가 크면 3D/평면 버튼이 오른쪽 위 작은 카메라에 가리지 않게 그 왼쪽에 둔다 */
   .stage #pane-map.big .layer { right:calc(max(30%, 170px) + 24px); }
   .filters { position:absolute; left:12px; top:12px; display:flex; gap:6px; flex-wrap:wrap; max-width:64%; }
-  .filters button, .filters span, .layer button, .layer span { display:flex; align-items:center; gap:5px; padding:5px 10px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:12px; box-shadow:0 2px 8px rgba(0,0,0,.05); color:var(--ink); }
-  .filters button.on, .layer button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
-  .filters .info { background:#fff; color:var(--sub); }
+  .filters button, .filters span, .layer button, .layer span { display:flex; align-items:center; gap:5px; padding:5px 10px; border-radius:10px; background:var(--card); border:1px solid var(--line); font-size:12px; box-shadow:0 2px 8px var(--sh-1); color:var(--ink); }
+  .filters button.on, .layer button.on { background:var(--pri); color:var(--on-pri); border-color:var(--pri); }
+  .filters .info { background:var(--card); color:var(--sub); }
   /* 단절인 영상원의 수 옆 표시 (작업 26 R4) */
   .info em { font-style:normal; font-weight:700; }
   /* 수에서 뺀 건수 (작업 32): .filters span 꾸밈을 받지 않게 span이 아닌 요소로 둔다 */
   .info i.excl { font-style:normal; white-space:nowrap; }
   .layer { position:absolute; right:12px; top:12px; display:flex; gap:6px; }
-  .frame { position:absolute; left:12px; top:var(--frame-top, 52px); font-size:12px; color:var(--sub); background:rgba(255,255,255,.85); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
+  .frame { position:absolute; left:12px; top:var(--frame-top, 52px); font-size:12px; color:var(--sub); background:var(--glass); border:1px solid var(--line); border-radius:8px; padding:3px 8px; }
   .frame b { color:var(--ink); }
   .map-infos { display:none; }
   /* 작은 지도 창에서만: 이름표가 겹쳐 보이는 로봇 이름 (지도 글자가 작아 읽을 수 없음, 작업 30 R3) */
   .map-near { display:none; }
   .stage .pane.mini .map-near { display:flex; flex-direction:column; align-items:flex-end; gap:2px; position:absolute; right:6px; bottom:5px; z-index:4; pointer-events:none; }
-  .stage .pane.mini .map-near span { padding:1px 6px; border-radius:6px; background:rgba(255,255,255,.92); border:1px solid var(--line); font-size:11px; font-weight:700; white-space:nowrap; }
+  .stage .pane.mini .map-near span { padding:1px 6px; border-radius:6px; background:var(--glass-2); border:1px solid var(--line); font-size:11px; font-weight:700; white-space:nowrap; }
   .kpis { position:absolute; left:12px; right:12px; bottom:12px; display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
-  .kpi { background:#fff; border:1px solid var(--line); border-radius:11px; padding:7px 11px; box-shadow:0 4px 14px rgba(0,0,0,.05); min-width:0; }
+  .kpi { background:var(--card); border:1px solid var(--line); border-radius:11px; padding:7px 11px; box-shadow:0 4px 14px var(--sh-1); min-width:0; }
   .kpi small { color:var(--sub); font-size:11.5px; } .kpi b { display:block; font-size:21px; letter-spacing:-.02em; }
   .kpi b span { font-size:11.5px; color:var(--faint); font-weight:500; margin-left:4px; }
   .kpi b.na { font-size:14px; color:var(--faint); padding:5px 0 4px; }
 
-  .steps { display:flex; align-items:center; gap:6px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:8px 12px; flex-wrap:wrap; }
+  .steps { display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 12px; flex-wrap:wrap; }
   .st { display:flex; align-items:center; gap:5px; color:var(--faint); font-size:12.5px; }
-  .st i { width:20px; height:20px; border-radius:6px; display:grid; place-items:center; font-style:normal; font-size:11px; font-weight:700; background:#f1f2f4; color:var(--faint); }
-  .st.done { color:var(--sub); } .st.done i { background:#e7e9ec; color:var(--sub); }
-  .st.now { color:var(--ink); font-weight:600; } .st.now i { background:var(--acc); color:#fff; }
-  .sep { color:#d4d6da; } .steps .rt { margin-left:auto; display:flex; gap:8px; align-items:center; font-size:12px; }
+  .st i { width:20px; height:20px; border-radius:6px; display:grid; place-items:center; font-style:normal; font-size:11px; font-weight:700; background:var(--mute); color:var(--faint); }
+  .st.done { color:var(--sub); } .st.done i { background:var(--mute2); color:var(--sub); }
+  .st.now { color:var(--ink); font-weight:600; } .st.now i { background:var(--acc); color:var(--on-acc); }
+  .sep { color:var(--line-strong); } .steps .rt { margin-left:auto; display:flex; gap:8px; align-items:center; font-size:12px; }
 
-  .mxc { background:#fff; border:1px solid var(--line); border-radius:12px; padding:8px 12px; overflow:auto; max-height:190px; }
+  .mxc { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 12px; overflow:auto; max-height:190px; }
   .mxc h3 { margin:0 0 4px; font-size:13px; display:flex; gap:8px; } .mxc h3 span { margin-left:auto; font-weight:400; color:var(--sub); font-size:11.5px; }
   table.mx { width:100%; border-collapse:collapse; font-size:12px; }
-  table.mx th, table.mx td { padding:3px 6px; border-bottom:1px solid #f0f1f3; text-align:left; white-space:nowrap; }
+  table.mx th, table.mx td { padding:3px 6px; border-bottom:1px solid var(--line-soft); text-align:left; white-space:nowrap; }
   table.mx th { color:var(--sub); font-weight:600; }
   /* 입력 연결: 왼쪽 공통 입력 목록 | 오른쪽 로봇별 입력 표 (안 B). 열 제목은 로봇 표 한 종류뿐 */
   .mx2 { display:grid; grid-template-columns:260px minmax(0,1fr); gap:14px; align-items:start; }
   .mx2 .sec { font-size:11.5px; font-weight:700; color:var(--sub); margin:0 0 4px; }
   .mx2 .vl { border-right:1px solid var(--line); padding-right:12px; }
-  #inputs-shared > div { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:2px 6px; padding:3px 0; border-bottom:1px solid #f0f1f3; font-size:12px; }
+  #inputs-shared > div { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:2px 6px; padding:3px 0; border-bottom:1px solid var(--line-soft); font-size:12px; }
   /* 이름은 한 줄로, TCP 상태 알약이 길면 오른쪽 칸 안에서 줄바꿈한다 */
   #inputs-shared > div > b { white-space:nowrap; flex-shrink:0; }
   #inputs-shared > div > span { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px; min-width:0; margin-left:auto; }
@@ -244,34 +294,34 @@
   .dt .hd h2 { margin:0; font-size:19px; display:flex; align-items:center; gap:7px; }
   .dt .hd small { display:block; color:var(--sub); font-size:12px; }
   .dt .hd .x { margin-left:auto; }
-  .scan { position:relative; height:180px; border-radius:12px; background:linear-gradient(160deg,#3a3f4a,#1b1e25); overflow:hidden; flex:none; }
+  .scan { position:relative; height:180px; border-radius:12px; background:linear-gradient(160deg,var(--stage-a),var(--stage-b)); overflow:hidden; flex:none; }
   .scan img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:none; }
   .scan.has img { display:block; }
   .scan.stale img { opacity:.4; filter:grayscale(.7); }
-  .scan .none { position:absolute; inset:0; display:grid; place-items:center; color:#cbd5e1; font-size:13px; }
+  .scan .none { position:absolute; inset:0; display:grid; place-items:center; color:var(--stage-ink); font-size:13px; }
   .scan.has .none { display:none; }
   .scan .cl { position:absolute; left:10px; top:10px; }
-  .scan .cr { position:absolute; right:10px; top:10px; color:#d1d5db; font-size:11px; }
-  .scan .cmode { display:table; color:#f3f4f6; font-size:11px; margin:3px 0 0; padding:1px 6px; border-radius:5px; background:rgba(0,0,0,.55); }
-  .scan .ft { position:absolute; left:10px; bottom:8px; color:#cbd5e1; font-size:11px; }
+  .scan .cr { position:absolute; right:10px; top:10px; color:var(--stage-ink); font-size:11px; }
+  .scan .cmode { display:table; color:var(--stage-hi); font-size:11px; margin:3px 0 0; padding:1px 6px; border-radius:5px; background:var(--stage-scrim); }
+  .scan .ft { position:absolute; left:10px; bottom:8px; color:var(--stage-ink); font-size:11px; }
   /* CCTV (작업 19): 작은 화면 .sub 은 오른쪽 아래, 크게 보면 .scan.cctvbig 에서 탑재 카메라와 자리를 바꾼다 */
-  .scan img.sub { inset:auto 10px 34px auto; width:26%; min-width:120px; max-width:320px; height:auto; aspect-ratio:16/9; border:2px solid #fff; border-radius:7px; background:#000; z-index:2; cursor:pointer; box-shadow:0 4px 14px rgba(0,0,0,.4); }
+  .scan img.sub { inset:auto 10px 34px auto; width:26%; min-width:120px; max-width:320px; height:auto; aspect-ratio:16/9; border:2px solid var(--pane-line); border-radius:7px; background:var(--stage-void); z-index:2; cursor:pointer; box-shadow:0 4px 14px var(--sh-4); }
   .scan.has img#camera.sub { display:block; }
   .scan.has img#cctv { display:none; }
   .scan.cctv-has img#cctv { display:block; opacity:1; filter:none; }
   .scan.cctv-stale img#cctv { opacity:.4; filter:grayscale(.7); }
   .scan #cctv-status, .scan #cctv-name, .scan #cctv-foot { display:none; }
-  .scan .cap { position:absolute; right:10px; bottom:10px; max-width:60%; color:#d1d5db; font-size:10.5px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .scan .cap { position:absolute; right:10px; bottom:10px; max-width:60%; color:var(--stage-ink); font-size:10.5px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .scan.cctvbig #cam-none, .scan.cctvbig #cam-status, .scan.cctvbig #cam-name, .scan.cctvbig #cam-foot, .scan.cctvbig #cctv-cap { display:none; }
   .scan.cctvbig #cctv-status, .scan.cctvbig #cctv-name, .scan.cctvbig #cctv-foot { display:block; }
   .scan.cctvbig img.sub { bottom:50px; }
-  .scan.cctvbig #cctv-name, .scan.cctvbig #cctv-foot { background:rgba(0,0,0,.55); padding:1px 6px; border-radius:5px; color:#f3f4f6; }
+  .scan.cctvbig #cctv-name, .scan.cctvbig #cctv-foot { background:var(--stage-scrim); padding:1px 6px; border-radius:5px; color:var(--stage-hi); }
   .stage #pane-cam.big #cctv-name { left:92px; right:auto; top:12px; bottom:auto; }
   .stage #pane-cam.big #cctv-foot { right:10px; bottom:8px; line-height:1.4; white-space:normal; }
   .scan.cctv-has .pip { display:none; }
   .scan.cctvbig:not(.has) .pip { display:grid; cursor:pointer; z-index:2; }
   .stage .pane.mini .scan img.sub, .stage .pane.mini .scan #cctv-name, .stage .pane.mini .scan #cctv-foot, .stage .pane.mini .scan #cctv-cap { display:none; }
-  .pip { position:absolute; right:10px; bottom:10px; width:124px; height:62px; border-radius:7px; border:1.5px dashed #9ca3af; background:rgba(255,255,255,.06); color:#d1d5db; font-size:10.5px; display:grid; place-items:center; text-align:center; }
+  .pip { position:absolute; right:10px; bottom:10px; width:124px; height:62px; border-radius:7px; border:1.5px dashed var(--stage-dash); background:var(--stage-glass); color:var(--stage-ink); font-size:10.5px; display:grid; place-items:center; text-align:center; }
   .trip { border:1px solid var(--line); border-radius:12px; padding:9px 11px; }
   .trip .row { display:flex; justify-content:space-between; gap:10px; font-size:12px; }
   .trip .row b { font-size:13px; } .trip .row small { color:var(--sub); }
@@ -289,24 +339,24 @@
   .tile { border:1px solid var(--line); border-radius:11px; padding:8px 10px; min-width:0; }
   .tile small { color:var(--sub); font-size:11.5px; display:block; } .tile b { display:block; font-size:17px; margin:1px 0; letter-spacing:-.01em; overflow-wrap:anywhere; }
   .tile b.na { font-size:13.5px; color:var(--faint); }
-  .if { background:var(--acc-soft); border:1px solid #f9cdb6; border-radius:12px; padding:9px 11px; font-size:12.5px; color:#7c2d12; }
+  .if { background:var(--acc-soft); border:1px solid var(--acc-line); border-radius:12px; padding:9px 11px; font-size:12.5px; color:var(--acc-deep); }
   .tl h4 { margin:0 0 5px; font-size:12.5px; color:var(--sub); font-weight:600; }
   .tl .ln { display:grid; grid-template-columns:62px 14px 1fr; gap:6px; font-size:12px; padding:3px 0; }
   .tl .t { color:var(--sub); }
-  .ops { border-top:1px solid var(--line); padding:10px 14px 10px; display:flex; flex-direction:column; gap:7px; background:#fff; flex:none; }
+  .ops { border-top:1px solid var(--line); padding:10px 14px 10px; display:flex; flex-direction:column; gap:7px; background:var(--card); flex:none; }
   .ops .who { display:flex; gap:8px; font-size:12px; color:var(--sub); align-items:center; }
-  .ops input { padding:4px 7px; border:1px solid #c7cad0; border-radius:7px; width:8.5em; font:inherit; font-size:12px; }
+  .ops input { padding:4px 7px; border:1px solid var(--line-strong); border-radius:7px; width:8.5em; font:inherit; font-size:12px; }
   /* 요청 버튼 영역 (안 B): 맨 위 대상 한 줄 → 출동 승인 → 취소·수령 확인 → 전체 자동 출동 한 줄 */
   .ops .who[hidden] { display:none; }
   #robot-buttons { display:flex; flex-direction:column; gap:6px; }
   .ops .ctx { display:flex; flex-wrap:wrap; row-gap:2px; align-items:center; gap:6px; font-size:12px; color:var(--sub); min-width:0; white-space:nowrap; }
   .ops .ctx b { color:var(--ink); }
   .ops .ctx .v { overflow:hidden; text-overflow:ellipsis; }
-  .ops .ctx button { margin-left:auto; flex:none; border:1px solid var(--line); background:#fff; border-radius:7px; padding:2px 8px; font-size:11.5px; color:var(--sub); }
-  .ops .ab { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; padding:8px 12px; border-radius:11px; border:1px solid #c7cad0; background:#fff; color:var(--ink); font-weight:600; font-size:12.5px; line-height:1.25; text-align:left; }
+  .ops .ctx button { margin-left:auto; flex:none; border:1px solid var(--line); background:var(--card); border-radius:7px; padding:2px 8px; font-size:11.5px; color:var(--sub); }
+  .ops .ab { display:flex; justify-content:space-between; align-items:center; gap:8px; width:100%; padding:8px 12px; border-radius:11px; border:1px solid var(--line-strong); background:var(--card); color:var(--ink); font-weight:600; font-size:12.5px; line-height:1.25; text-align:left; }
   .ops .ab small { font-weight:400; font-size:11px; color:var(--sub); white-space:nowrap; }
-  .ops .ab.big { background:var(--navy); color:#fff; border-color:var(--navy); font-size:14px; font-weight:700; padding:10px 14px; }
-  .ops .ab.big small { color:#c9ccd2; }
+  .ops .ab.big { background:var(--acc); color:var(--on-acc); border-color:var(--acc); font-size:14px; font-weight:700; padding:10px 14px; }
+  .ops .ab.big small { color:var(--on-acc-sub); }
   /* 작업 16 R9: 큰 승인 버튼은 제목 위·보조 글 아래 세로 배치. 긴 대상 키가 와도 제목이 한 글자씩 눌리지 않게
      하고, 보조 글은 남은 폭에서 한 줄 말줄임(전체는 title로 본다) */
   .ops #robot-buttons > .ab { flex-direction:column; align-items:flex-start; justify-content:center; gap:2px; }
@@ -316,36 +366,36 @@
   .ops .ag .ab { flex-direction:column; align-items:flex-start; justify-content:center; gap:1px; }
   /* C 수락 조건 안내(작업 10 R5)는 두 칸 격자에서 줄바꿈한다 */
   .ops .ag .ab small { white-space:normal; }
-  .ops .ab.busy { border-style:dashed; border-color:#e3c77f; background:var(--wait-soft); color:var(--wait); }
-  .ops .ab.busy small { color:var(--wait); }
-  .ops .arow { display:flex; align-items:center; gap:6px; font-size:12px; padding-top:7px; border-top:1px solid #f0f1f3; white-space:nowrap; }
+  .ops .ab.busy { border-style:dashed; border-color:var(--wait-line); background:var(--wait-soft); color:var(--wait-ink); }
+  .ops .ab.busy small { color:var(--wait-ink); }
+  .ops .arow { display:flex; align-items:center; gap:6px; font-size:12px; padding-top:7px; border-top:1px solid var(--line-soft); white-space:nowrap; }
   .ops .arow .sw { margin-left:auto; display:flex; gap:4px; }
-  .ops .arow .sw button { border:1px solid #c7cad0; background:#fff; border-radius:8px; padding:4px 9px; font-size:11.5px; font-weight:600; color:var(--ink); }
-  .ops .arow .sw button.busy { border-style:dashed; border-color:#e3c77f; background:var(--wait-soft); color:var(--wait); }
-  .ops .asub { font-size:11px; color:var(--wait); margin-top:-3px; }
+  .ops .arow .sw button { border:1px solid var(--line-strong); background:var(--card); border-radius:8px; padding:4px 9px; font-size:11.5px; font-weight:600; color:var(--ink); }
+  .ops .arow .sw button.busy { border-style:dashed; border-color:var(--wait-line); background:var(--wait-soft); color:var(--wait-ink); }
+  .ops .asub { font-size:11px; color:var(--wait-ink); margin-top:-3px; }
   .note { text-align:center; font-size:11.5px; color:var(--sub); }
 
   table.obs { width:100%; border-collapse:collapse; font-size:12px; }
-  table.obs th, table.obs td { padding:4px 5px; border-bottom:1px solid #f0f1f3; text-align:left; vertical-align:top; }
+  table.obs th, table.obs td { padding:4px 5px; border-bottom:1px solid var(--line-soft); text-align:left; vertical-align:top; }
   table.obs th { color:var(--sub); font-weight:600; }
 
   /* 확인 창 */
-  #dlg { position:fixed; inset:0; background:rgba(20,22,28,.35); display:none; place-items:center; z-index:10; }
+  #dlg { position:fixed; inset:0; background:var(--veil); display:none; place-items:center; z-index:10; }
   #dlg.open { display:grid; }
-  #dlg .box { width:420px; max-width:92vw; background:#fff; border-radius:14px; padding:16px 18px; box-shadow:0 20px 50px rgba(0,0,0,.25); }
+  #dlg .box { width:420px; max-width:92vw; background:var(--card); border-radius:14px; padding:16px 18px; box-shadow:0 20px 50px var(--sh-2); }
   #dlg h3 { margin:0 0 8px; font-size:15px; } #dlg p { margin:0 0 8px; font-size:12.5px; color:var(--sub); }
   #dlg .row { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
-  #dlg button { padding:8px 14px; border-radius:9px; border:1px solid #c7cad0; background:#fff; font-weight:600; }
-  #dlg button.dk { background:var(--navy); color:#fff; border-color:var(--navy); }
-  #dlg button.dk:disabled { background:#c7cad0; border-color:#c7cad0; cursor:not-allowed; }
+  #dlg button { padding:8px 14px; border-radius:9px; border:1px solid var(--line-strong); background:var(--card); font-weight:600; }
+  #dlg button.dk { background:var(--acc); color:var(--on-acc); border-color:var(--acc); }
+  #dlg button.dk:disabled { background:var(--line-strong); border-color:var(--line-strong); cursor:not-allowed; }
   /* 현장 종료 확인 창 (작업 10 R4) */
   #dlg-extra { font-size:12.5px; }
-  #dlg-extra .ev { border:1px solid var(--line, #e3e5e9); border-radius:10px; padding:8px 10px; margin:0 0 8px; }
+  #dlg-extra .ev { border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:0 0 8px; }
   #dlg-extra .ev div { display:flex; justify-content:space-between; gap:8px; padding:1px 0; }
   #dlg-extra .ev div > span:last-child { text-align:right; overflow-wrap:anywhere; min-width:0; }
   #dlg-extra label.chk { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; border-radius:10px; background:var(--wait-soft); font-weight:700; color:var(--ink); cursor:pointer; }
   #dlg-extra label.chk input { width:18px; height:18px; margin:1px 0 0; flex-shrink:0; }
-  #dlg-extra textarea { width:100%; box-sizing:border-box; min-height:44px; margin-top:4px; font:inherit; padding:6px 8px; border:1px solid #c7cad0; border-radius:8px; resize:vertical; }
+  #dlg-extra textarea { width:100%; box-sizing:border-box; min-height:44px; margin-top:4px; font:inherit; padding:6px 8px; border:1px solid var(--line-strong); border-radius:8px; resize:vertical; }
   .codes { display:block; font-size:11px; color:var(--sub); font-family:ui-monospace, monospace; overflow-wrap:break-word; }
 
   /* 1280×720: 조작 영역(오른쪽)을 먼저 줄이지 않는다 */
@@ -395,6 +445,44 @@
     .tiles { gap:6px; } .tile { padding:5px 10px; } .tile b { font-size:15px; margin:0; } .tile b.na { font-size:13px; }
     .ctr { grid-template-rows:auto minmax(170px,1fr) auto auto; gap:8px; }
   }
+  /* ── 테마 (작업 47) ───────────────────────────────────────────── */
+  /* 전환 단추: 위쪽 줄 맨 오른쪽. 고른 테마는 브라우저에만 기억한다 (서버·/api/state와 무관) */
+  .thm { flex:none; padding:4px 10px; border:1px solid var(--line-strong); border-radius:9px; background:var(--card); color:var(--sub); font-size:12px; white-space:nowrap; }
+  .thm:hover { color:var(--ink); } .thm:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  /* 칩 묶음과 전환 단추를 한 칸으로 묶는다. 넓은 화면은 나란히 두고(남는 자리를 쓴다),
+     좁은 화면(1500px 이하)은 단추를 기호만 남겨 칸 오른쪽 끝에 얹고 칩 묶음만 그만큼 줄인다.
+     이 칸의 너비 계산에는 단추가 들어가지 않아 위쪽 줄의 다른 요소는 단추가 없을 때의 위치·크기 그대로다 */
+  .topr { margin-left:auto; min-width:0; display:flex; align-items:center; gap:12px; position:relative; }
+  @media (max-width:1500px) {
+    .topr { display:block; }
+    .topr #mockchips { width:calc(100% - 40px); margin-left:0; }
+    .topr .thm { position:absolute; right:0; top:50%; transform:translateY(-50%); width:28px; padding:4px 7px; overflow:hidden; text-overflow:clip; word-spacing:24px; }
+  }
+  /* 입력 칸은 브라우저 기본색(흰 바탕) 대신 테마 색을 쓴다 */
+  .ops input, .hist-bar input, #dlg-extra textarea { background:var(--card); color:var(--ink); }
+  /* 현재 단계는 색 말고 겹테두리로도 구분한다 (정상 초록 알약과 나란히 놓여도 모양이 다르다). 자리는 차지하지 않는다 */
+  .st.now i { outline:2px solid var(--acc); outline-offset:1px; }
+  /* 지도 그림: 그리기 코드(renderMap)는 색을 속성으로 적는다. 그 코드는 고치지 않고 여기서 속성 값을 토큰에 잇는다.
+     스크립트에 새 색 값이 생기면 여기에도 줄을 더해야 한다 (test_teal_themes.py가 빠진 값을 잡는다) */
+  #map-draw [stroke="#9ca3af"] { stroke:var(--mp-dash); }
+  #map-draw [fill="#fbfbfa"] { fill:var(--mp-floor); } #map-draw [stroke="#d9d9d4"] { stroke:var(--mp-edge); }
+  #map-draw [stroke="#ecece8"] { stroke:var(--mp-grid); } #map-draw [stroke="#c9c9c2"] { stroke:var(--mp-axis); }
+  #map-draw text[fill="#9ca3af"] { fill:var(--mp-dim); }
+  #map-draw [fill="#fff"] { fill:var(--mp-tag); } #map-draw [stroke="#fff"] { stroke:var(--mp-tag); } #map-draw [stroke="#e2e2dd"] { stroke:var(--mp-tag-line); }
+  #map-draw text[fill="#fff"] { fill:var(--on-badge); } #map-draw text[fill="#6b7280"] { fill:var(--mp-sub); }
+  #map-draw [fill="#17181c"] { fill:var(--mp-ink); } #map-draw [fill="#8a8f96"] { fill:var(--mp-sub); }
+  #map-draw [fill="rgba(0,0,0,.10)"] { fill:var(--mp-shadow); } #map-draw [fill="rgba(255,255,255,.7)"] { fill:var(--mp-stale); }
+  #map-draw [stroke="#f2581d"] { stroke:var(--mp-goal); } #map-draw [fill="#16181f"] { fill:var(--mp-goal-badge); }
+  /* 안전모 판정색 (helmetColor): 미착용 빨강, 착용 초록(지도 바탕·배지 글자와 대비가 나는 진한 쪽), 그 밖 회색 */
+  #map-draw [fill="#dc2626"] { fill:var(--bad); } #map-draw [stroke="#dc2626"] { stroke:var(--bad); }
+  #map-draw [fill="#16a34a"] { fill:var(--ok-ink); } #map-draw [stroke="#16a34a"] { stroke:var(--ok-ink); }
+  #map-draw rect[fill="#9ca3af"] { fill:var(--mp-unk-badge); }
+  table.obs b[style*="#dc2626"] { color:var(--bad-ink) !important; } table.obs b[style*="#16a34a"] { color:var(--ok-ink) !important; }
+  table.obs b[style*="#9ca3af"] { color:var(--faint) !important; }
+  /* 어두운 테마: 서버가 주는 지도 그림(빈 곳 밝게·장애물 어둡게)을 뒤집어 빈 곳 어둡게·장애물 밝게 보인다 */
+  html[data-theme=dark] #map-image { filter:invert(.9); }
+  /* 어두운 테마: 작은 창 이름표가 어두운 지도에 묻히지 않게 테두리를 둔다 */
+  html[data-theme=dark] .pane-tag { box-shadow:0 0 0 1px var(--line-strong); }
 </style>
 </head>
 <body>
@@ -408,7 +496,10 @@
       <button class="es-off" id="es-off" type="button">비상 정지 해제</button>
       <div class="es-txt" id="es-txt">상태 수신 전</div>
     </div>
-    <div class="right" id="mockchips"></div>
+    <div class="topr">
+      <div class="right" id="mockchips"></div>
+      <button class="thm" id="theme-btn" type="button" aria-pressed="false" title="화면 색을 어두운 테마로 바꿉니다. 이 브라우저에만 기억합니다.">◐ 어두운 테마</button>
+    </div>
   </div>
   <div id="offline">관제 서버 연결 끊김: 아래 값은 현재 상태가 아닙니다.</div>
 
@@ -500,6 +591,29 @@
   </div>
 </div>
 
+<script id="theme-js">
+// 테마 전환 (작업 47): 밝은 테마가 기본이다. 고른 테마는 이 브라우저(localStorage)에만 기억하고 서버로 보내지 않는다.
+// 기억을 못 쓰는 환경(사생활 보호 창, 저장 막힘)에서는 오류 없이 기본으로 뜨고, 단추는 그 화면에서만 바꾼다.
+(() => {
+  const THEME_KEY = 'robot_console.theme';
+  const root = document.documentElement, btn = document.getElementById('theme-btn');
+  const recall = () => { try { return window.localStorage.getItem(THEME_KEY); } catch (e) { return null; } };
+  const remember = (t) => { try { window.localStorage.setItem(THEME_KEY, t); } catch (e) { /* 기억하지 못해도 화면은 바뀐다 */ } };
+  // 기억해 둔 값이 'dark'가 아니면(없음·모르는 값 포함) 밝은 테마다
+  const apply = (t) => {
+    const dark = t === 'dark';
+    root.setAttribute('data-theme', dark ? 'dark' : 'light');
+    btn.textContent = dark ? '◑ 밝은 테마' : '◐ 어두운 테마';
+    btn.setAttribute('aria-pressed', String(dark));
+    btn.title = `화면 색을 ${dark ? '밝은' : '어두운'} 테마로 바꿉니다. 이 브라우저에만 기억합니다.`;
+  };
+  apply(recall());
+  btn.addEventListener('click', () => {
+    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    apply(next); remember(next);
+  });
+})();
+</script>
 <script id="ui-config" type="application/json">__CONSOLE_UI_CONFIG__</script>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -509,10 +623,11 @@ const hms = (t) => { if (!t) return '—'; const d = new Date(t * 1000); return 
 const secs = (v) => v == null ? '—' : (v < 100 ? v.toFixed(1) : Math.round(v)) + 's';
 const deg = (rad) => Math.round(rad * 180 / Math.PI);
 
-// 로봇 색: 설정 순서로 첫째 주황, 둘째 남색, 그 밖 회색 (brief 04 미확정 값: D가 정하는 화면 상수).
+// 로봇 색: 설정 순서로 첫째 파랑, 둘째 보라, 그 밖 회색 (brief 04 미확정 값: D가 정하는 화면 상수).
+// 값은 <style>의 테마 토큰에 있다 (작업 47: 강조 청록·상태색과 겹치지 않는 색, 테마마다 값이 다르다).
 // 색만으로 구분하지 않는다: 항상 표시 이름 글자를 함께 쓴다 (P5, M6).
-const ROBOT_COLORS = ['#f2581d', '#2f4fd8'];
-const OTHER_COLOR = '#6b7280';
+const ROBOT_COLORS = ['var(--r1)', 'var(--r2)'];
+const OTHER_COLOR = 'var(--r-other)';
 
 // 임무 단계 줄. 상태 ID는 모의 값과 C-D1.6 6절 이름(C 12-19 구현 public_state)을 받는다.
 // TODO(미확정: C-D1.6 6절 C 제안, D 미합의) 모르는 상태 ID(UNKNOWN 포함)는 단계로 바꾸지 않고
@@ -528,6 +643,204 @@ const INPUT_SHORT = {odom: '위치', robot_status: '상태', camera: '카메라'
 const CARD_INPUTS = ['odom', 'robot_status', 'camera', 'battery'];
 
 const ui = {big: 'cam', selected: null, leftTab: 'attention', attFilter: 'all', mapView: 'iso', mapLayer: 'all', dialog: null, s: null};
+
+// ---- 다시 그리기 지킴 (작업 46) ----
+// 화면은 조회 때마다 영역별 innerHTML·textContent를 통째로 다시 쓴다. 값이 같아도 요소가 새것으로 바뀌어
+// 누르는 중인 버튼의 클릭, 키보드 초점, 글자 선택, 설명 풍선이 사라졌다. 그래서 쓰기를 한곳에서 받아
+//  1) 그 요소에 직전에 쓴 내용과 같으면 쓰지 않는다 (요소가 그대로 남는다)
+//  2) 내용이 달라도 태그·속성 짜임이 같고 글자(와 title)만 다르면 그 글자만 고친다 (경과 시간처럼 계속 바뀌는 값).
+//     data-* 같은 속성이 하나라도 다르면 이 길을 쓰지 않으므로 버튼의 뜻이 누르는 중에 바뀌는 일은 없다
+//  3) 그 밖에는 미루지 않고 바로 통째로 바꾸되, 초점이 그 안에 있었으면 같은 버튼(controlKey)에 다시 준다
+//  4) 누르고 떼는 사이에 버튼이 바뀌었으면, 뗀 자리에 같은 버튼이 있고 눌러도 되는 상태일 때만 그 버튼을 누른 것으로 친다
+// 표시는 어떤 경우에도 늦추지 않는다 (비상 정지 표시 포함). 호출하는 쪽 코드는 바꾸지 않는다.
+// redraw.last: 요소 → {kind('h' innerHTML | 't' textContent), value, tail(뒤에 덧붙인 것), pend}
+const redraw = {last: new WeakMap(), press: null, space: null, rescue: null, rescueEl: null, writes: 0, skips: 0, patches: 0, rescued: 0};
+const CONTROL_TAGS = ['button', 'summary', 'a', 'input', 'select', 'textarea'];
+const CONTROL_DATA = ['ask', 'estop', 'select', 'copy', 'hist', 'histMid', 'histView', 'tab', 'seg', 'view', 'layer'];
+const CONTROL_QUERY = 'button, summary, a, input, select, textarea, [tabindex], [data-select], .click';
+// 눌리는 요소를 찾는다: 자신이나 조상 가운데 버튼류, 누름 처리에 쓰는 data-* 를 가진 것, .click, tabindex 가 있는 것
+function controlOf(el) {
+  for (let e = el; e && e.nodeType === 1; e = e.parentElement) {
+    const d = e.dataset || {};
+    if (CONTROL_TAGS.includes(String(e.tagName).toLowerCase()) || CONTROL_DATA.some((k) => d[k] != null) ||
+        (e.classList && e.classList.contains('click')) || (e.getAttribute && e.getAttribute('tabindex') != null)) return e;
+  }
+  return null;
+}
+// 다시 그려 바뀐 요소가 「같은 버튼」인지 견줄 이름: id가 있으면 id, 없으면 태그와 data-* 전부(같은 종류·같은 로봇·같은 임무),
+// data-* 도 없으면 글자. 요청 대상(로봇·임무·승인 대기 ID)이 달라지면 이름도 달라져 잇지 않는다
+function controlKey(el) {
+  if (!el) return '';
+  if (el.id) return '#' + el.id;
+  const d = el.dataset || {};
+  const data = Object.keys(d).filter((k) => k !== 'html').sort().map((k) => k + '=' + d[k]);
+  return el.tagName + '|' + (data.length ? data.join('|') : String(el.textContent || '').trim());
+}
+// box 안에서 이름이 key인, 눌러도 되는 요소
+function controlFind(box, key) {
+  if (!box || !key) return null;
+  const all = box.querySelectorAll(CONTROL_QUERY);
+  for (const e of all) if (!e.disabled && controlKey(e) === key) return e;
+  return null;
+}
+// 지금 화면의 자식들(olds)과 새 내용의 자식들(news)이 글자와 title만 다른지 본다. 그렇다면 true를 주고
+// 고칠 곳을 ops에 [노드, 'text' | 'title', 새 값]으로 모은다. 태그·자식 수·다른 속성이 하나라도 다르면 false
+function textOnlyDiff(olds, news, ops) {
+  if (olds.length !== news.length) return false;
+  for (let i = 0; i < olds.length; i += 1) {
+    const a = olds[i], b = news[i];
+    if (a.nodeType !== b.nodeType) return false;
+    if (a.nodeType !== 1) {
+      if (a.data !== b.data) { if (a.nodeType !== 3) return false; ops.push([a, 'text', b.data]); }
+      continue;
+    }
+    if (a.tagName !== b.tagName || a.attributes.length !== b.attributes.length) return false;
+    for (const at of b.attributes) {
+      const had = a.getAttribute(at.name);
+      if (had === at.value) continue;
+      if (at.name !== 'title' || had == null) return false;
+      ops.push([a, 'title', at.value]);
+    }
+    if (!textOnlyDiff(a.childNodes, b.childNodes, ops)) return false;
+  }
+  return true;
+}
+// 쓰기를 받는다. 시험에서 가짜 요소로 돌릴 수 있게 원형(prototype)과 문서를 인자로 받는다
+function installRedrawGuard(elementProto, nodeProto, doc) {
+  const html = Object.getOwnPropertyDescriptor(elementProto, 'innerHTML');
+  const text = Object.getOwnPropertyDescriptor(nodeProto, 'textContent');
+  const insert = elementProto.insertAdjacentHTML;
+  const last = redraw.last;
+  // 안쪽을 바꾸면 바깥 요소에 적어 둔 「직전 내용」은 더는 화면과 같지 않다
+  const forget = (el) => { for (let p = el.parentNode; p; p = p.parentNode) last.delete(p); };
+  // 글자만 다른 경우: 요소는 그대로 두고 글자만 고친다. 고쳤으면 true
+  const patch = (el, value) => {
+    const st = last.get(el);
+    if (!st || st.kind !== 'h' || st.tail != null || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') return false;
+    // 같은 태그의 빈 요소에서 읽어야 화면의 요소와 같은 규칙으로 풀린다 (표는 tbody가 끼어든다)
+    const tmp = doc.createElement(el.tagName);
+    html.set.call(tmp, value);
+    const ops = [];
+    if (!textOnlyDiff(el.childNodes, tmp.childNodes, ops)) return false;
+    for (const [node, what, v] of ops) { if (what === 'text') node.data = v; else node.setAttribute('title', v); }
+    st.value = value;
+    forget(el);
+    redraw.patches += 1;
+    return true;
+  };
+  const write = (el, kind, value) => {
+    if (kind === 'h' && patch(el, value)) return;
+    // 글자 하나뿐인 요소(시계·수신 경과 줄)는 그 글자만 고친다
+    const only = kind === 't' && value !== '' && el.childNodes.length === 1 && el.firstChild.nodeType === 3 ? el.firstChild : null;
+    if (only) { only.data = value; last.set(el, {kind, value, tail: null, pend: false}); forget(el); redraw.patches += 1; return; }
+    const a = doc.activeElement;
+    const key = a && a !== el && el.contains && el.contains(a) ? controlKey(controlOf(a) || a) : '';
+    (kind === 'h' ? html : text).set.call(el, value);
+    last.set(el, {kind, value, tail: null, pend: false});
+    forget(el);
+    redraw.writes += 1;
+    const again = key ? controlFind(el, key) : null;
+    if (again) again.focus({preventScroll: true});
+  };
+  const put = (el, kind, raw) => {
+    const value = raw == null ? '' : String(raw);
+    const st = last.get(el);
+    if (!st || st.kind !== kind || st.value !== value) { write(el, kind, value); return; }
+    if (st.tail == null) { redraw.skips += 1; return; }
+    // 직전에 이 내용 뒤에 덧붙인 것(insertAdjacentHTML)이 있다: 이번에도 같은 것이 덧붙는지 보고 정한다.
+    // 덧붙임이 오지 않으면 이번 차례가 끝난 직후에 본문만 다시 쓴다
+    if (kind !== 'h') { write(el, kind, value); return; }
+    st.pend = true;
+    queueMicrotask(() => { if (st.pend && last.get(el) === st) write(el, kind, value); });
+  };
+  Object.defineProperty(elementProto, 'innerHTML', {configurable: true, enumerable: html.enumerable, get: html.get,
+    set(v) { put(this, 'h', v); }});
+  Object.defineProperty(nodeProto, 'textContent', {configurable: true, enumerable: text.enumerable, get: text.get,
+    set(v) { if (this.nodeType === 1) put(this, 't', v); else text.set.call(this, v); }});
+  elementProto.insertAdjacentHTML = function insertAdjacentHTML(where, more) {
+    const extra = String(more);
+    let st = last.get(this);
+    if (st && st.pend) {
+      st.pend = false;
+      if (where === 'beforeend' && st.tail === extra) { redraw.skips += 1; return; }
+      write(this, 'h', st.value);
+      st = last.get(this);
+    }
+    insert.call(this, where, extra);
+    if (st && where === 'beforeend') st.tail = (st.tail || '') + extra; else last.delete(this);
+    forget(this);
+  };
+}
+// 누르고 떼는 사이에 버튼이 바뀌었거나 자리가 밀린 경우를 잇는다 (마우스·터치, 키보드 Space).
+// 브라우저가 스스로 그 버튼에 click을 냈으면 아무것도 하지 않는다
+const PRESS_SLOP_PX = 4;   // 누른 자리와 뗀 자리가 이 안이면 「포인터는 움직이지 않았다」로 본다 (화면 상수)
+function installClickKeep(doc) {
+  const gone = (p) => !p.el.isConnected || !p.target.isConnected;
+  const later = (key, find, kept) => {
+    redraw.rescue = key;
+    redraw.rescueEl = kept || null;
+    setTimeout(() => {
+      if (redraw.rescue !== key) return;
+      redraw.rescue = null;
+      redraw.rescueEl = null;
+      const now = find();
+      if (now && !now.disabled && controlKey(now) === key) { redraw.rescued += 1; now.click(); }
+    }, 0);
+  };
+  doc.addEventListener('pointerdown', (e) => {
+    const c = e.button === 0 ? controlOf(e.target) : null;
+    redraw.press = c ? {el: c, target: e.target, key: controlKey(c), x: e.clientX, y: e.clientY} : null;
+  }, true);
+  doc.addEventListener('pointerup', (e) => {
+    const p = redraw.press;
+    redraw.press = null;
+    if (!p || e.button !== 0) return;
+    const x = e.clientX, y = e.clientY;
+    const still = Math.abs(x - p.x) <= PRESS_SLOP_PX && Math.abs(y - p.y) <= PRESS_SLOP_PX;
+    if (gone(p)) {
+      // 새것으로 바뀐 버튼: 뗀 자리에 같은 버튼이 있으면 그것, 없으면(바뀌면서 자리도 밀림) 포인터를 움직이지 않았고
+      // 화면에 같은 이름의 버튼이 하나뿐일 때 그 버튼
+      later(p.key, () => {
+        const at = controlOf(doc.elementFromPoint(x, y));
+        if (at && controlKey(at) === p.key) return at;
+        if (!still) return null;
+        const same = [...doc.querySelectorAll(CONTROL_QUERY)].filter((c) => controlKey(c) === p.key);
+        return same.length === 1 ? same[0] : null;
+      });
+      return;
+    }
+    // 버튼은 그대로인데 누르는 동안 자리가 밀렸다 (위쪽 줄이 커지는 등): 포인터를 움직이지 않았고 뗀 자리에 그 버튼이
+    // 없으면 브라우저는 바깥 칸에 click을 낸다. 누른 그 버튼의 click으로 친다. 포인터를 옮겨서 뗀 것(취소)은 잇지 않는다
+    if (!still) return;
+    const at = doc.elementFromPoint(x, y);
+    if (at && p.el.contains(at)) return;
+    later(p.key, () => (p.el.isConnected ? p.el : null), p.el);
+  }, true);
+  doc.addEventListener('pointercancel', () => { redraw.press = null; }, true);
+  doc.addEventListener('keydown', (e) => {
+    if (e.key !== ' ' || e.repeat) return;
+    const c = controlOf(e.target);
+    redraw.space = c ? {el: c, target: e.target, key: controlKey(c)} : null;
+  }, true);
+  doc.addEventListener('keyup', (e) => {
+    if (e.key !== ' ') return;
+    const p = redraw.space;
+    redraw.space = null;
+    if (p && gone(p)) later(p.key, () => controlOf(doc.activeElement));
+  }, true);
+  // 브라우저가 낸 진짜 click이 같은 버튼에 왔으면 잇기를 그만둔다 (두 번 눌리지 않게).
+  // 자리가 밀려 바깥 칸으로 간 click은 누른 버튼의 것이 아니므로 버린다 (밀려 온 다른 칸이 대신 눌리지 않게)
+  doc.addEventListener('click', (e) => {
+    if (!e.isTrusted || !redraw.rescue) return;
+    const c = controlOf(e.target);
+    if (redraw.rescueEl ? c === redraw.rescueEl : controlKey(c) === redraw.rescue) { redraw.rescue = null; redraw.rescueEl = null; return; }
+    if (redraw.rescueEl) { e.stopImmediatePropagation(); e.preventDefault(); }
+  }, true);
+}
+if (typeof document !== 'undefined' && typeof Element !== 'undefined') {
+  installRedrawGuard(Element.prototype, Node.prototype, document);
+  installClickKeep(document);
+}
 
 function robotColor(s, rid) {
   const i = s.robot_order.indexOf(rid);
