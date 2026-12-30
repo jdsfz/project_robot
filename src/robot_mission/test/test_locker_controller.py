@@ -783,3 +783,17 @@ def test_only_simulation_and_the_fixed_point(make, tmp_path):
     assert not t.c.approve('m9', t.target, t.frame(), session='a1', now=t.now, ready=True)
     assert t.m is None
     assert time_to_ns(t.frame().header.stamp) == t.now and Inputs().loaded is None
+
+
+def test_p2_load_timeout_starts_its_own_stop_window(loading):
+    t = loading
+    t.c.return_timeout_ns = 45 * SEC
+    t.c.settings = replace(t.c.settings, stop_timeout_ns=4 * SEC)
+    t.wait(t.m.load_started_ns + LIMIT)
+    t.watch(t.m.load_started_ns + LIMIT - t.now)
+    assert t.m.unreceived and t.m.phase == 'pending'
+    t.watch(4 * SEC - 1)
+    assert not t.m.recovering
+    t.watch(1)
+    assert t.m.recovering and t.m.reason == 'stop_timeout'
+    assert t.moves() == ['locker']

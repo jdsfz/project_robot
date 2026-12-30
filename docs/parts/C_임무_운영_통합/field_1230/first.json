@@ -1,0 +1,194 @@
+{
+  "passed": 4,
+  "total": 6,
+  "successes": {
+    "camera_up-moving": 2,
+    "camera_up-receipt": 1,
+    "internet-receipt": 1
+  },
+  "max_error_m": 0.0954,
+  "mean_time_s": 32.114,
+  "cases": [
+    {
+      "round": 1,
+      "source": "091356-499dd86554/round-1",
+      "case": "camera_up-moving",
+      "offline": null,
+      "mission_id": "demo-86ffe5f520624310bad704c65a5164f8",
+      "passed": true,
+      "local_proceed": false,
+      "phase": "unreceived",
+      "reason": "cctv_lost",
+      "api_proceed": false,
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "halting",
+        "canceled",
+        "stopped",
+        "return_unreceived",
+        "claim",
+        "accepted",
+        "success",
+        "stopped"
+      ],
+      "claims": [
+        "handover",
+        "base"
+      ],
+      "rechecks": [],
+      "returned": true,
+      "stopped": true,
+      "base_error_m": 0.0931,
+      "sim_s": 22.667,
+      "elapsed_s": 25.336,
+      "failed": [],
+      "injection_s": 27.227,
+      "interruption_s": 28.207,
+      "stop_speed": 0.0,
+      "final_cmd": 0.0
+    },
+    {
+      "round": 1,
+      "source": "091356-499dd86554/round-1",
+      "case": "camera_up-receipt",
+      "passed": false,
+      "failed": [
+        "[Errno 2] No such file or directory: 'log/C/gazebo/2026-12-30/091356-499dd86554/round-1/camera_up-receipt/events.jsonl'"
+      ]
+    },
+    {
+      "round": 1,
+      "source": "091356-499dd86554/round-1",
+      "case": "internet-receipt",
+      "passed": false,
+      "failed": [
+        "'internet=False'"
+      ]
+    },
+    {
+      "round": 2,
+      "source": "091356-499dd86554/round-2",
+      "case": "camera_up-moving",
+      "offline": null,
+      "mission_id": "demo-16c5a4f763a944f697d53ac6bf1ee564",
+      "passed": true,
+      "local_proceed": false,
+      "phase": "unreceived",
+      "reason": "cctv_lost",
+      "api_proceed": false,
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "halting",
+        "canceled",
+        "stopped",
+        "return_unreceived",
+        "claim",
+        "accepted",
+        "success",
+        "stopped"
+      ],
+      "claims": [
+        "handover",
+        "base"
+      ],
+      "rechecks": [],
+      "returned": true,
+      "stopped": true,
+      "base_error_m": 0.0933,
+      "sim_s": 22.11,
+      "elapsed_s": 24.806,
+      "failed": [],
+      "injection_s": 109.488,
+      "interruption_s": 110.483,
+      "stop_speed": 0.0,
+      "final_cmd": 0.0
+    },
+    {
+      "round": 2,
+      "source": "091356-499dd86554/round-2",
+      "case": "camera_up-receipt",
+      "offline": null,
+      "mission_id": "demo-40fa3d04f38146cfb6ecf98878936672",
+      "passed": true,
+      "local_proceed": false,
+      "phase": "unreceived",
+      "reason": "cctv_lost",
+      "api_proceed": false,
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "success",
+        "stopped",
+        "stopped",
+        "operator_wait",
+        "return_unreceived",
+        "claim",
+        "accepted",
+        "success",
+        "stopped"
+      ],
+      "claims": [
+        "handover",
+        "base"
+      ],
+      "rechecks": [],
+      "returned": true,
+      "stopped": true,
+      "base_error_m": 0.0915,
+      "sim_s": 35.639,
+      "elapsed_s": 39.806,
+      "failed": [],
+      "injection_s": 186.392,
+      "interruption_s": 187.299,
+      "stop_speed": 0.0,
+      "final_cmd": 0.0
+    },
+    {
+      "round": 2,
+      "source": "091356-499dd86554/round-2",
+      "case": "internet-receipt",
+      "offline": null,
+      "mission_id": "demo-4b1eb58a55774c4aa517379196380557",
+      "passed": true,
+      "local_proceed": false,
+      "phase": "unreceived",
+      "reason": "internet_lost",
+      "api_proceed": false,
+      "events": [
+        "approve",
+        "claim",
+        "accepted",
+        "success",
+        "stopped",
+        "stopped",
+        "operator_wait",
+        "return_unreceived",
+        "claim",
+        "accepted",
+        "success",
+        "stopped"
+      ],
+      "claims": [
+        "handover",
+        "base"
+      ],
+      "rechecks": [],
+      "returned": true,
+      "stopped": true,
+      "base_error_m": 0.0954,
+      "sim_s": 34.435,
+      "elapsed_s": 38.506,
+      "failed": [],
+      "injection_s": 146.541,
+      "interruption_s": 146.637,
+      "stop_speed": 0.0,
+      "final_cmd": 0.0
+    }
+  ],
+  "decision": "simulated"
+}

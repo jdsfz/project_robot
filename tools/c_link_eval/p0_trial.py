@@ -28,6 +28,27 @@ def dispatch_ready(info):
             and state.get('estop') == 'released' and info.get('decision', {}).get('at_base') is True)
 
 
+class HeartbeatWindow:
+    """Keep a new trial from approving while the previous C session is expiring."""
+
+    def __init__(self):
+        self.session = None
+        self.last = self.first = self.seq = 0
+
+    def observe(self, text, now):
+        parts = text.split()
+        if len(parts) != 2 or not parts[1].isdecimal() or len(parts[1]) > 20:
+            self.session = None
+            return
+        session, seq = parts[0], int(parts[1])
+        if session != self.session or seq <= self.seq or now - self.last > 0.5:
+            self.first = now
+        self.session, self.seq, self.last = session, seq, now
+
+    def ready(self, now):
+        return bool(self.session and self.last - self.first >= 1.2 and now - self.last <= 0.5)
+
+
 def main():
     if (not ros_local_only(os.environ) or os.getenv('GZ_IP') != '127.0.0.1'
             or not os.getenv('GZ_PARTITION') or os.getenv('ROS_DOMAIN_ID', '0') == '0'):
@@ -58,6 +79,9 @@ def main():
     rclpy.init(args=[])
     node = rclpy.create_node('p0_trial', parameter_overrides=[Parameter('use_sim_time', value=True)])
     info = {}
+    beats = HeartbeatWindow()
+    node.create_subscription(String, '/mission/heartbeat',
+                             lambda msg: beats.observe(msg.data, time.monotonic()), 10)
 
     if os.getenv('P2_FIXED_ODOM') == '1':
         from gz.msgs10.pose_v_pb2 import Pose_V
@@ -229,6 +253,13 @@ def main():
         if mode == 'p1_delivery':
             extra.before_dispatch()
             wait(lambda: dispatch_ready(info) and base(), 5)
+        # A's watchdog remains active across successive mission processes.
+        # Observing C here is not an acknowledgement from A.
+        wait(lambda: beats.ready(time.monotonic()) and dispatch_ready(info) and base()
+             and node.count_publishers('/mission/heartbeat') == 1
+             and any(p.node_name == 'mission_watchdog' for p in
+                     node.get_subscriptions_info_by_topic('/mission/heartbeat')), 10)
+        record('heartbeat_stable')
         invoke('approve')
         if mode == 'restart' and os.getenv('P2_GAZEBO') == '1' and out.parent.name == 'combined':
             (out / 'start_load').touch()

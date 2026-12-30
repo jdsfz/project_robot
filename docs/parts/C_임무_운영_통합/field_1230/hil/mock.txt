@@ -1,0 +1,11 @@
+[raspbot_driver-1] [WARN] [1798592219.184651798] [hil.raspbot_driver]: 모의 모드 (mock:=true): 모터를 움직이지 않음
+[raspbot_driver-1] [INFO] [1798592219.251930862] [hil.raspbot_driver]: 모터 {'fl': 0, 'rl': 0, 'fr': 0, 'rr': 0}
+[raspbot_driver-1] [INFO] [1798592226.601900989] [hil.raspbot_driver]: 모터 {'fl': 3, 'rl': 3, 'fr': 3, 'rr': 3}
+[raspbot_driver-1] [INFO] [1798592226.651926326] [hil.raspbot_driver]: 모터 {'fl': 12, 'rl': 12, 'fr': 12, 'rr': 12}
+[raspbot_driver-1] [INFO] [1798592226.701890720] [hil.raspbot_driver]: 모터 {'fl': 16, 'rl': 16, 'fr': 16, 'rr': 16}
+[raspbot_driver-1] [INFO] [1798592230.851809113] [hil.raspbot_driver]: 모터 {'fl': 0, 'rl': 0, 'fr': 0, 'rr': 0}
+[raspbot_driver-1] [INFO] [1798592232.201853537] [hil.raspbot_driver]: 모터 {'fl': -1, 'rl': -1, 'fr': 1, 'rr': 1}
+[raspbot_driver-1] [INFO] [1798592232.251752245] [hil.raspbot_driver]: 모터 {'fl': -3, 'rl': -3, 'fr': 3, 'rr': 3}
+[raspbot_driver-1] [INFO] [1798592232.301655454] [hil.raspbot_driver]: 모터 {'fl': -4, 'rl': -4, 'fr': 4, 'rr': 4}
+[raspbot_driver-1] [INFO] [1798592232.351823790] [hil.raspbot_driver]: 모터 {'fl': -7, 'rl': -7, 'fr': 7, 'rr': 7}
+[raspbot_driver-1] [INFO] [1798592233.801768944] [hil.raspbot_driver]: 모터 {'fl': 0, 'rl': 0, 'fr': 0, 'rr': 0}

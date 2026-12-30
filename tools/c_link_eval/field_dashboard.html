@@ -1,0 +1,37 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AMR · 연구자 모니터</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b141d;color:#ecf4fa;font:16px system-ui,sans-serif}main{max-width:1320px;margin:auto;padding:5vw 4vw}
+header,aside,section{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+small,footer{color:#96adbf}b,em{font:600 14px monospace;color:#60e4bf}em{font:14px system-ui}
+h1{font-size:clamp(26px,3vw,40px);margin:10px 0 4px}h2{font-size:19px;margin:0}
+#grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:18px;margin:34px 0}
+article{border:1px solid #2c4051;background:#132230;padding:24px;border-radius:16px;min-width:0}
+strong{font:600 48px monospace;display:block;margin:25px 0 10px}svg{width:100%;background:repeating-linear-gradient(#294052 0px 1px,transparent 1px 25%);margin:18px 0}
+section{padding:13px 0;border-bottom:1px solid #2a3c49}p{font:14px/1.65 monospace;color:#a8bece;overflow-wrap:anywhere}
+.warn{color:#ffc581}footer{line-height:1.8}time{font:16px monospace}
+</style>
+<main><header><div><b>AMR / FIELD RESEARCH</b><h1>연구자용 장비 모니터</h1><small>단일 AMR · SSH 읽기 전용 · 약 5초 간격</small></div><time id="stamp">조회 중</time></header>
+<div id="grid"></div><footer>온도 추이 0–90°C · 최근 90개 표본 · 전원 플래그는 vcgencmd 원본값입니다.<br>접속 표시는 SSH 조회 기준입니다. ROS 수신과 실제 모터 정지 여부는 별도 확인이 필요합니다.</footer></main>
+<script>
+const names={robot:'AMR · Pi 5',sub:'AMR 보조 · Pi 4',cctv:'CCTV · Pi 4'}
+function card(k,rows){
+ let d=rows.at(-1)||{},age=Math.floor(Date.now()/1000)-d.ts,ok=d.temp!=null&&age<=12
+ let peak=Math.max(...rows.map(r=>r.temp??0)),lines=''
+ rows.forEach((r,i)=>{if(r.temp==null)return;let x=3+i*294/89,y=100-r.temp/0.9
+ lines+='<circle cx="'+x+'" cy="'+y+'" r="1.9" fill="#60e4bf"/>'})
+ const el=document.createElement('article')
+ el.innerHTML='<aside><h2>'+names[k]+'</h2><em class="'+(ok?'':'warn')+'">'+(ok?'● '+age+'초 전':'수신 대기')+'</em></aside><strong>'+(ok?d.temp.toFixed(1)+'°C':'—')+'</strong><small>구간 최고 '+(peak?peak.toFixed(1)+'°C':'—')+'</small><svg viewBox="0 0 300 100">'+lines+'</svg>'
+ for(let [label,value] of [['CPU',d.cpu==null?'—':d.cpu+'%'],['메모리 사용률',d.mem+'%'],['전원·스로틀링',d.flag]]){
+ let line=document.createElement('section'),v=document.createElement('b')
+ v.textContent=ok?value:'—'
+ if(label.startsWith('전원')&&value!='0x0')v.className='warn'
+ line.append(label,v);el.append(line)}
+ let p=document.createElement('p');p.textContent=ok?(d.tasks.join(' · ')||'관측된 주요 프로세스 없음'):'실시간 값 미확인';el.append(p);return el
+}
+async function update(){try{let res=await fetch('/status',{cache:'no-store'});let data=await res.json()
+ document.querySelector('#grid').replaceChildren(...Object.keys(names).map(k=>card(k,data[k])))
+ document.querySelector('#stamp').textContent=new Date().toLocaleTimeString('ko-KR')
+}catch{document.querySelector('#grid').replaceChildren();document.querySelector('#stamp').textContent='모니터 연결 끊김'}finally{setTimeout(update,2000)}}
+update()
+</script></html>
