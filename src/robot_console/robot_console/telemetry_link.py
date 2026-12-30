@@ -86,6 +86,16 @@ class Dropped(Exception):
         self.reason = reason
 
 
+class NotAccepted(Dropped):
+    """
+    handler가 「설정으로 꺼 둔 입력의 패킷」을 받지 않을 때 낸다 (CTM2, 작업 35 R1).
+
+    오류가 아니다: 중계는 보내는데 이쪽 설정이 그 종류를 받지 않을 뿐이다. 전부터 있던 dropped·dropped_by에는
+    그대로 세고(키의 뜻을 바꾸지 않음), 그 가운데 이것만 not_accepted·not_accepted_by에 한 번 더 센다.
+    마지막 오류 문구(last_error)는 바꾸지 않고 로그는 사유마다 한 번, info로만 남긴다.
+    """
+
+
 def check_version(value):
     """telemetry_version을 검사한다. 정수 1·2가 아니면 ValueError (조용히 1로 바꾸지 않는다)."""
     if type(value) is not int or value not in VERSIONS:
@@ -210,8 +220,9 @@ class TelemetryLink:
     그대로 둔다. view()는 다른 스레드에서 불러도 된다.
 
     version=2 (CTM2): handler(kind, payload, robot)로 부른다 (robot은 머리의 로봇 번호, 연결 확인은 넘기지
-    않음). handler가 Dropped를 내면 처리 실패가 아니라 「버린 패킷」으로 센다. send_estop()은 어느 스레드에서
-    불러도 된다.
+    않음). handler가 Dropped를 내면 처리 실패가 아니라 「버린 패킷」으로 센다. 그 가운데 NotAccepted는
+    설정으로 꺼 둔 입력이라 받지 않은 것으로 따로 세고 오류 문구를 남기지 않는다. send_estop()은 어느
+    스레드에서 불러도 된다.
 
     잠금: _lock은 상태 값(수신 스레드가 쓰고 view·send_estop이 읽음), _send_lock은 소켓에 쓰는 일만 지킨다
     (보내는 스레드는 여럿일 수 있다: HTTP 요청, 1 s 반복 타이머). 수신 스레드는 소켓에 쓰지 않는다.
@@ -256,6 +267,8 @@ class TelemetryLink:
         self._ready = False             # 지금 연결에서 맞는 머리를 받았는지 (그 뒤에만 정상·송신)
         self._dropped = 0               # 형식은 맞지만 버린 패킷 수
         self._dropped_by = {}           # 버린 사유 -> 수
+        self._not_accepted = 0          # 위 가운데 설정으로 꺼 둔 입력이라 받지 않은 패킷 수 (오류 아님)
+        self._not_accepted_by = {}      # 받지 않은 사유 -> 수
         self._send_lock = threading.Lock()
         self._estop_sent = 0            # 소켓에 넘긴 비상 정지 패킷 수
         self._estop_failures = 0        # 보내지 못한 비상 정지 패킷 수
@@ -320,6 +333,7 @@ class TelemetryLink:
                     'age_s': round(time.monotonic() - t_mono, 1)}
         return {
             'ready': self._ready, 'dropped': self._dropped, 'dropped_by': dict(self._dropped_by),
+            'not_accepted': self._not_accepted, 'not_accepted_by': dict(self._not_accepted_by),
             'estop_sent': self._estop_sent, 'estop_send_failures': self._estop_failures,
             'last_estop': last, 'last_estop_failure': self._last_estop_failure,
         }
@@ -399,6 +413,15 @@ class TelemetryLink:
             self._logged[category] = text
         if not repeated:
             self._log('warning', f'중계 {self.host}:{self.port} {text}')
+
+    def _note_not_accepted(self, reason, text):
+        """꺼 둔 입력의 패킷을 사유마다 한 번만 info로 남긴다. 오류가 아니라 last_error는 건드리지 않는다."""
+        key = f'off:{reason}'
+        with self._lock:
+            seen = key in self._logged
+            self._logged[key] = text
+        if not seen:
+            self._log('info', f'중계 {self.host}:{self.port} {text} (오류 아님, 이후 같은 사유는 적지 않음)')
 
     def _set_status(self, status):
         with self._lock:
@@ -498,10 +521,18 @@ class TelemetryLink:
             try:
                 self._handler(*args)
             except Dropped as e:
+                off = isinstance(e, NotAccepted)
                 with self._lock:
                     self._dropped += 1
                     self._dropped_by[e.reason] = self._dropped_by.get(e.reason, 0) + 1
-                self._note_error(f'drop:{e.reason}', f'{name} 패킷 버림: {e.reason}')
+                    if off:
+                        self._not_accepted += 1
+                        seen = self._not_accepted_by.get(e.reason, 0)
+                        self._not_accepted_by[e.reason] = seen + 1
+                if off:
+                    self._note_not_accepted(e.reason, f'{name} 패킷 받지 않음: {e.reason}')
+                else:
+                    self._note_error(f'drop:{e.reason}', f'{name} 패킷 버림: {e.reason}')
                 continue
             except Exception as e:   # noqa: BLE001 — 패킷 하나의 처리 실패는 그 패킷만 버린다
                 with self._lock:

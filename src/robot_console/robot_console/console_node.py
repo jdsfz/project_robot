@@ -414,7 +414,8 @@ class ConsoleNode(Node):
         2판(CTM2) 패킷 하나를 ROS 경로와 같은 콜백으로 넘긴다 (수신 스레드에서 불림, 작업 33 R3·R4).
 
         로봇 번호 1·2는 r1·r2다. 설정에 없는 로봇의 패킷은 다른 로봇 칸에 넣지 않고 버린다 (Dropped: 횟수만).
-        CCTV 영상·관측은 설정으로 켠 때(cctv_topic·cctv_observations_topic이 빈 값이 아님)만 받는다.
+        CCTV 영상·관측은 설정으로 켠 때(cctv_topic·cctv_observations_topic이 빈 값이 아님)만 받는다. 꺼 둔 채
+        받은 것은 오류성 「버린 전문」과 구분해 NotAccepted로 센다 (작업 35 R1).
         관측(종류 2)은 로봇별로 오지만 화면의 관측 칸은 공통 하나라, 첫 로봇 것만 공통 칸에 넣고 로봇별 값은
         relay_observations에 따로 둔다.
         """
@@ -423,12 +424,12 @@ class ConsoleNode(Node):
             return
         if kind == telemetry_link.KIND_CCTV_IMAGE:
             if not self.cctv_topic:
-                raise telemetry_link.Dropped('CCTV 영상 꺼짐 (cctv_topic 빈 값)')
+                raise telemetry_link.NotAccepted('CCTV 영상 꺼짐 (cctv_topic 빈 값)')
             self.on_cctv_compressed(deserialize_message(payload, CompressedImage))
             return
         if kind == telemetry_link.KIND_CCTV_OBSERVATIONS:
             if not self.cctv_observations_topic:
-                raise telemetry_link.Dropped('CCTV 관측 꺼짐 (cctv_observations_topic 빈 값)')
+                raise telemetry_link.NotAccepted('CCTV 관측 꺼짐 (cctv_observations_topic 빈 값)')
             self.on_cctv_observations(deserialize_message(payload, TargetObservationArray))
             return
         rid = telemetry_link.ROBOT_IDS[robot]
