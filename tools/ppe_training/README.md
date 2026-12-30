@@ -154,3 +154,10 @@ PC CPU(12스레드)에서 약 13분 걸렸습니다.
 V=~/venvs/yolo/bin/python
 $V tools/ppe_training/size_compare.py --out ~/ppe_runs/size_1229
 ```
+
+## 12. 카메라 1장의 검출기 원본 상자 보기 (`pi_peek.py`)
+
+압축 카메라 토픽에서 1장을 메모리로만 받아(저장 없음) 사람·안전모 모델의 상자를 conf 0.1부터 출력합니다. 인식 노드와 같은 환경(ROS, 워크스페이스, YOLO 가상환경 `PYTHONPATH`)에서 실행하며, 416×320은 `--params-file`로 덮어쓸 설정을 줍니다.
+
+    python3 pi_peek.py                                              # perception_pi.yaml 그대로 (안전모 640)
+    python3 pi_peek.py --params-file ~/ppe_runs/pi/helmet416.yaml   # 안전모 416×320
