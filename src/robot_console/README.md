@@ -95,7 +95,7 @@ ID는 영문 소문자로 시작하고, 접두어는 비우거나 `/이름` 꼴�
 - 로봇마다 `{접두어}/camera/image_raw`·`{접두어}/odom`·`{접두어}/robot/status`·`{접두어}/safety/stop_reason`을 구독합니다. 인식 결과(`/perception/observations`)·지도(`/map`)는 접두어 없는 공통 입력 하나입니다.
 - **`fake_observations:=false`를 붙입니다.** 가짜 관측 노드는 접두어 없는 `/perception/observations` 하나에만 내고 로봇 수와 관계없이 같은 가짜 대상을 냅니다. 로봇 2대 실행에서 빼지 않으면(기본 `true`) 공통 「인식 결과」에 가짜 대상이 그대로 보입니다(12-28 확인).
 - **머리줄의 「전체 비상 정지」 버튼은 설정된 모든 로봇의 `{접두어}/safety/estop`에 같은 값을 냅니다.** 위 예에서는 `/r1/safety/estop`과 `/r2/safety/estop` 둘 다입니다. **로봇을 골라 정지·해제할 수도 있습니다(작업 31, 사용자 결정 12-28 오후).** 로봇 카드 아래의 「R2 정지」·「R2 해제」는 `/r2/safety/estop`에만 냅니다. 모의 로봇 2대로 확인했습니다(12-28, 실물 미확인): R2만 켜면 `/r2/…`에만 True가 반복되고 `/r1/…`에는 아무것도 나가지 않았습니다.
-- 같은 자리(둘 다 odom 원점 등)에 있는 로봇은 지도 표식이 겹칩니다. 표식 위치는 받은 값 그대로 두고, 크게 본 지도에서는 이름표를 위로 쌓아 둘 다 보이게 하며 작은 지도 창에는 아래쪽에 「겹쳐 보임 R1 R2」를 적습니다(작업 30). 이름표가 겹칠 만큼만 가까워도 나오는 표시라 같은 위치라고 단정하지 않도록 「같은 자리」에서 문구를 바꿨습니다(작업 32). 떨어져 있으면 전과 같이 각자 표식에 이름표가 붙습니다.
+- 같은 자리(둘 다 odom 원점 등)에 있는 로봇은 지도 표식이 겹칩니다. 표식 위치는 받은 값 그대로 두고, 크게 본 지도에서는 이름표를 위로 쌓아 둘 다 보이게 하며 작은 지도 창에는 아래쪽에 「겹쳐 보임 R1 R2」를 적습니다(작업 30). 이름표가 겹칠 만큼만 가까워도 나오는 표시라 같은 위치라고 단정하지 않도록 「같은 자리」에서 문구를 바꿨습니다(작업 32). 떨어져 있으면 전과 같이 각자 표식에 이름표가 붙습니다. 크게 본 지도의 로봇 이름표는 지도가 넓거나 창이 좁아 글자가 11.5 px보다 작아질 때만 그 크기가 되도록 키웁니다(최대 3배, 작업 35. 1280×900에서 약 5.7 → 11.5 px, 1920×1080에서 약 10.8 → 11.5 px로 잼). 키운 이름표가 지도 칸 밖으로 나가거나 단추·숫자 카드·먼저 놓은 이름표와 겹치면 표식 아래쪽에 두고(바로 아래부터 한 칸씩 다섯 자리를 보며, 모두 막히면 이름표끼리 겹치더라도 단추·카드는 피하는 자리), 작은 카메라 창에 걸리면 창 왼쪽으로 비켜 둡니다. 대상·목표 꼬리표와 작은 지도 창의 이름표 크기는 바꾸지 않았습니다.
 - 노드를 직접 띄울 때는 `ros2 run robot_console console_node --ros-args --params-file install/robot_console/share/robot_console/config/console.yaml -p "robots:=[r1,r2]" -p "robot_names:=[R1,R2]" -p "robot_prefixes:=[/r1,/r2]"`처럼 같은 값을 파라미터로 줍니다.
 
 설정값(포트, 단절 기한, 응답 기한)은 `config/console.yaml`에 있습니다. 기한 값은 모두 팀 합의 전 잠정값입니다.
@@ -249,7 +249,7 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
 2판에서 알아 둘 것:
 
 - **로봇 번호.** 전문의 로봇 번호 1은 `r1`, 2는 `r2`로만 읽습니다. 설정(`robots`)에 없는 번호의 전문은 버리고 `/api/state.input_link.dropped`에 셉니다(형식 오류가 아니라 연결은 유지). `robot_prefixes`는 받고 형식 검사도 하지만 **쓰이지 않습니다**(토픽 접두어는 중계 쪽 설정이 정함). 빈 값이 아니면 시작할 때 로그로 알립니다.
-- **CCTV 켬.** `cctv_topic`·`cctv_observations_topic`은 구독할 토픽 이름이 아니라 「켬」 표시로만 쓰입니다. 빈 값이 아니면 중계가 준 값을 보이고, 빈 값이면 받은 전문을 버리고 셉니다. `cctv_transport`는 쓰이지 않습니다(늘 압축 영상).
+- **CCTV 켬.** `cctv_topic`·`cctv_observations_topic`은 구독할 토픽 이름이 아니라 「켬」 표시로만 쓰입니다. 빈 값이 아니면 중계가 준 값을 보이고, 빈 값이면 받은 전문을 받지 않고 셉니다. 이것은 오류가 아니라 설정대로 동작한 것이므로 화면의 「버린 전문 N」에 넣지 않고 「꺼 둔 입력은 받지 않음」으로 따로 적으며(사유별 수는 마우스를 올리면 보임), 마지막 오류 문구와 경고 로그도 바꾸지 않습니다(사유마다 정보 로그 한 번, 작업 35). 설정에 없는 로봇의 전문과 형식 오류는 전과 같이 「버린 전문」·오류로 남습니다. `cctv_transport`는 쓰이지 않습니다(늘 압축 영상).
 - **「연결됨」의 뜻.** TCP 접속만으로는 「연결됨」이 아닙니다. 이 연결에서 올바른 2판 머리를 한 번 받은 뒤부터 「연결됨」이고 그때부터 비상 정지를 보낼 수 있습니다(판이 다른 중계에 정지 요청을 보낸 것으로 세지 않기 위함).
 - **연결 확인 전문(종류 0)** 은 수신 시각만 갱신합니다. 입력 값이 아니므로 로봇·지도 칸은 「수신 전」 그대로입니다. 값이 계속 흐르면 중계는 이 전문을 보내지 않습니다.
 - **비상 정지 경로.** 「켬」은 누른 요청 처리 안에서 바로 1번 보내고 켠 동안 1 s마다 다시 보냅니다. 「해제」는 1번만 보냅니다. 대상은 늘 로봇 ID별로 보냅니다(전체 = 설정된 로봇마다 한 전문씩, 빈 대상 「모두」는 쓰지 않음 — 관제가 모르는 로봇을 켜거나 풀지 않게).
@@ -257,7 +257,7 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
   - 실패한 「켬」은 관제가 켬 상태로 기억합니다. 다시 연결되면 바로 보내고 1 s 반복을 이어갑니다(정지 쪽이 안전한 방향). 실패한 「해제」는 상태를 바꾸지 않고 **나중에 보내지도 않습니다.** 다시 연결된 뒤 로봇 주변을 확인하고 다시 눌러야 합니다.
   - 「보냄」은 중계 소켓에 썼다는 뜻이지 로봇이 받았다는 뜻이 아닙니다. 확인은 로봇의 정지 사유(종류 5)로만 판정합니다. 중계가 끊겼거나 지금 연결에서 새 정지 사유를 못 받은 로봇은 옛 값으로 「확인」을 보이지 않고 「지금 정지 여부 모름」으로 보입니다.
   - 해제 확인 창은 중계를 거쳐 **늦게 닿을 수 있음**과 로봇 주변 확인을 안내합니다.
-- **`/api/state`에 더한 키**(기존 키는 그대로): `input_link.version`, `version_mismatch`, `ready`, `packets`의 종류(연결 확인·지도·CCTV 포함), `dropped`·`dropped_by`, `estop_sent`, `estop_send_failures`, `last_estop{on, targets, wall, age_s(단조 경과)}`, `last_estop_failure`; `estop.path`(`ros`|`relay`), `estop.can_send`, `estop.reason_stale_robots`; `observations_by_robot`(2판만, 화면에는 아직 쓰지 않음).
+- **`/api/state`에 더한 키**(기존 키는 그대로): `input_link.version`, `version_mismatch`, `ready`, `packets`의 종류(연결 확인·지도·CCTV 포함), `dropped`·`dropped_by`(뜻은 그대로: 꺼 둔 입력의 전문까지 포함한 전체), `not_accepted`·`not_accepted_by`(작업 35: 그 가운데 설정으로 꺼 둔 입력의 전문. 화면의 「버린 전문」 수는 `dropped − not_accepted`), `estop_sent`, `estop_send_failures`, `last_estop{on, targets, wall, age_s(단조 경과)}`, `last_estop_failure`; `estop.path`(`ros`|`relay`), `estop.can_send`, `estop.reason_stale_robots`; `observations_by_robot`(2판만, 화면에는 아직 쓰지 않음).
 
 한계와 **확인하지 않은 것**:
 
@@ -276,6 +276,37 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
 ## 사유 코드 문구 (작업 22)
 
 임무 서버가 보내는 사유 코드(거부·보류·자동 모드 꺼짐·임무 사유)는 `console_state.py`의 문구표로 한국어로 보입니다. 표는 둘입니다: 처음부터 있던 `REASON_LABELS`(문구는 바꾸지 않음)와 작업 22에서 더한 `EXTRA_REASON_LABELS`이며, 화면에는 합친 표(`/api/state`의 `reason_labels`)가 갑니다. 대상은 인터페이스 문서 8.7절의 코드와 임무 서버 코드가 실제로 내는 사유입니다. 문구 뜻은 임무 서버 코드의 조건에서 가져왔고(뜻이 분명하지 않은 것은 코드 주석에 `TODO(미확정)`), 표에 없는 코드는 **받은 그대로** 보입니다(`not_receipt phase=…`처럼 값이 붙은 코드는 앞 단어 문구 + 원문). 임무 이력·통계 화면의 사유와 결과 사유도 같은 표를 거치며, 원래 코드는 글자 위에 마우스를 올리면(title) 보입니다. 사유 코드의 이름과 뜻은 임무 서버 임의이며 고정 계약이 아닙니다.
+
+## 임무 서버 추가 상태 (작업 39)
+
+임무 서버가 state 전문에 이미 싣고 있었지만 화면에 안 보이던 값 22개를, 오른쪽 임무 칸 끝의 접는 구역 「임무 서버 추가 상태」에 보입니다. 구역은 닫힌 채로 시작하고(한 줄, 「받은 항목 n / 22」), 한 번 열면 열린 상태를 기억합니다. 관제 서버 쪽 코드는 바꾸지 않았습니다: TCP 연결은 받은 state를 그대로 `/api/state`의 `shared.mission.value`에 싣고, 표시는 `web/index.html`의 `missionExtraHtml`이 합니다.
+
+| 묶음 | 키 | 보이는 것 |
+|---|---|---|
+| 도킹·충전 — 임무 서버 판단 (로봇이 낸 값 아님) | `dock_arrival` `dock_contact` `dock_charging` | 도착·접촉·충전을 **세 줄로 따로** 보이고 하나로 합치지 않습니다. `sim_charging`은 「충전 중 — 모의 배터리 기준」에 모의 알약이 붙습니다. `no_evidence`는 「근거 없음 (판단 못 함)」, `unconfirmed`는 「확인 안 됨 (충전 아님이라는 뜻이 아님)」, `not_provided_by_a`는 「주행 쪽이 접촉 신호를 주지 않음」이며 어느 것도 「아님」으로 쓰지 않습니다. 로봇 배터리·충전 칸(로봇이 낸 값)과 섞지 않습니다 |
+| 보관함·적재 | `locker_enabled` `loaded` `load_started_ms` `load_timeout_ms` | 임무 서버는 보관함 기능이 켜졌을 때만 이 키들을 보냅니다. 키가 없으면 묶음 전체가 「제공 안 됨」 한 줄입니다. 있으면 적재 여부, 적재 대기 시작 시각, 제한 시간(초)을 보입니다. 남은 시간은 계산하지 않습니다(임무 서버 시계 기준이라 관제 시계로 빼면 틀릴 수 있음) |
+| 수령 뒤 재확인 | `ppe_recheck` `ppe_recheck_ms` | 수령 뒤 안전모 재확인 결과와 그 관측 시각. `''`는 「없음 (수령 전)」 |
+| 저장 경보 | `storage_alarm` | 비어 있지 않으면 접는 구역 **밖** 임무 칸에 경고색 줄(「⚠ …」)로 늘 보입니다. 「확인 필요」 목록에는 올리지 않습니다 |
+| 주행 쪽 준비 | `a_ready` `a_session` `a_session_changed` | 임무 서버가 본 주행 쪽 준비 여부, 세션 이름(받은 그대로), 임무 중 주행 쪽이 다시 시작됐는지 |
+| 탑재 판단·배터리 정책 | `battery_mode` `onboard_decision` `onboard_return` `onboard_block` `onboard_hold` `onboard_reasons` | 임무 서버가 그 기능을 켰을 때만 오는 값입니다. `onboard_decision`이 null이면 「새 판단 없음」, 객체면 결정·API 의견·로컬 의견·인터넷·CCTV·임무·단계를 각각 보입니다 |
+| 출동 방식 | `dispatch_mode` `delivery_mode` `hold_reasons` | 운영자 승인/자동 출동, 고정 지점/대상 추종 전달, 보류 사유 **전체**(기존 「보류 사유」 줄은 첫 사유만 보이며 그대로 둠) |
+
+표시 규칙:
+
+- **받은 값만** 보입니다. 키가 없으면 「제공 안 됨」이고, `false`·`''`·`0`·`[]`·`null`은 받은 값이라 「꺼짐」「없음」처럼 다르게 보입니다. 모의 연결은 이 값들을 지어내지 않으므로(예전부터 있던 `delivery_mode`만 있음) 대부분 「제공 안 됨」입니다.
+- 코드는 문구로 바꾸고 원래 코드를 괄호에 붙입니다(예: 「도착 (충전 반경 안에서 정지) (arrived)」). 문구는 임무 서버 코드의 상수 주석과 조건에서 가져왔고, 문구표에 없는 값은 **받은 그대로** 보입니다(뜻을 확정하지 못한 `alert_not_first` 포함).
+- 형이 틀린 값(예: 글자 자리에 숫자)은 「형식 오류 (받은 값)」으로 보이고 화면이 깨지지 않습니다.
+- 시각 값은 임무 서버 정지 시각(`stop_ms`)과 같은 방식(시:분:초)이며 0은 「없음」입니다.
+- 임무 서버가 단절이면 구역 제목에 「단절 — 마지막 값」이 붙습니다. 임무 서버 수신 전이면 구역이 없습니다.
+- 이 키들의 이름과 값은 임무 서버 임의이며 고정 계약이 아닙니다. 값이 늘면 문구표(`MX_SPEC`·`MX_REASONS`)에 더해야 하고, 그 전에는 받은 코드 그대로 보입니다.
+
+확인 수준(12-30, 이 PC, Gazebo·실물 없음):
+
+| 수준 | 내용 |
+|---|---|
+| 실제 임무 서버로 확인 | `robot_mission`을 `env:=mock`으로 띄우고 TCP로 붙여 `/api/state`와 화면에서 본 값: `dock_arrival`·`dock_charging` `no_evidence`, `dock_contact` `not_provided_by_a`, `ppe_recheck` `''`→`not_worn`과 그 시각, `storage_alarm` `''`, `a_ready` true, `a_session`, `a_session_changed` false, `onboard_return/block/hold` `''`, `onboard_reasons`·`hold_reasons` `[]`, `dispatch_mode` `operator`, `delivery_mode` `fixed`. 보관함 설정(`sim_locker_enabled`)을 켠 실행에서 `locker_enabled` true, `loaded` false, 적재 시작 시각, 제한 시간 120000 |
+| 시험으로만 확인 | 위에 없는 값 전부: 도착 `arrived`·`not_arrived`·`unset`, 충전 `sim_charging`·`unconfirmed`, 저장 경보 `storage_failure`, 재확인 `worn`·`unknown`, `loaded` true, `a_session_changed` true, `battery_mode`·`onboard_decision`(mock 환경에서는 키가 오지 않음), 비어 있지 않은 사유 목록, `dispatch_mode` `auto`, `delivery_mode` `follow`, 형식 오류, 단절 표시 |
+| 확인 안 함 | Gazebo·실물 로봇과 함께 돌린 값, 실제 충전·도킹 상황 |
 
 ## CCTV 인식 결과 (작업 25)
 
@@ -420,4 +451,4 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
     colcon test --packages-select robot_console
     colcon test-result --verbose --test-result-base build/robot_console
 
-`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_low_launch.py`는 중계 인자 넷의 yaml 값·인자 우선순위, 잘못된 설정에서 launch가 0이 아닌 값으로 끝나고 Ctrl+C에서는 0으로 끝나는 것, 비상 정지 확인 기한이 단조 시각으로만 정해지는 것을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를를, `test_display_fixes.py`는 미착용(확정) 수 옆 「위치 무효 N건 제외」 문구, 단조 시계 경과 값(벽시계가 뒤로 가도 줄지 않음), 「겹쳐 보임」 문구, 지도 위 줄이 두 줄일 때 프레임 줄 자리를 시험합니다. `test_source_status.py`는 영상 입력 이상일 때의 「판정 불가」 표시(지도 위 줄·목록·입력 연결 표가 같은 결론, 0명·판정 불가·단절 구분, 대상 표식을 그리지 않음), `source_status` 이름·숫자 문자열, `/api/state` 키 유지, 중계 2판 2대의 공통 칸을 시험합니다.
+`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_low_launch.py`는 중계 인자 넷의 yaml 값·인자 우선순위, 잘못된 설정에서 launch가 0이 아닌 값으로 끝나고 Ctrl+C에서는 0으로 끝나는 것, 비상 정지 확인 기한이 단조 시각으로만 정해지는 것을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를를, `test_display_fixes.py`는 미착용(확정) 수 옆 「위치 무효 N건 제외」 문구, 단조 시계 경과 값(벽시계가 뒤로 가도 줄지 않음), 「겹쳐 보임」 문구, 지도 위 줄이 두 줄일 때 프레임 줄 자리를 시험합니다. `test_source_status.py`는 영상 입력 이상일 때의 「판정 불가」 표시(지도 위 줄·목록·입력 연결 표가 같은 결론, 0명·판정 불가·단절 구분, 대상 표식을 그리지 않음), `source_status` 이름·숫자 문자열, `/api/state` 키 유지, 중계 2판 2대의 공통 칸을 시험합니다. `test_mission_extra.py`는 임무 서버 추가 상태 22개 키의 값별 문구·키 없음·모르는 값·틀린 형, 저장 경보 줄, 임무 서버의 실제 변환 함수(`d_link.d_state`) 출력이 화면 함수를 거친 결과를 시험합니다. `test_low_screen.py`는 꺼 둔 입력의 전문을 따로 세는 것(가짜 2판 중계), 큰 지도 이름표 배율과 자리 고르기, 요약 칸 여백, 「위치 무효 (로봇)」 줄바꿈 규칙을 시험합니다(작업 35).

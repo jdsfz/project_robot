@@ -149,6 +149,8 @@
   .rc .bat { font:600 12px Consolas,monospace; }
   /* 한글이 낱말 중간(「위|치 무효」)에서 끊기지 않게 낱말 사이에서만 줄을 바꾼다. 칸보다 긴 낱말만 중간에서 끊는다 (작업 30 R4) */
   .rc .sub { grid-column:1 / 4; color:var(--sub); font-size:11.5px; white-space:normal; line-height:1.45; word-break:keep-all; overflow-wrap:break-word; }
+  /* 「위치 무효 (로봇)」처럼 한 덩어리로 읽어야 하는 문구는 띄어쓰기에서도 줄을 바꾸지 않는다 (작업 35 R5) */
+  .rc .sub .keep { white-space:nowrap; }
   .rc .dots { grid-column:1 / 4; display:flex; gap:9px; white-space:nowrap; overflow:hidden; margin-top:3px; font-size:11px; color:var(--sub); }
   .rc .dots span.ok { color:var(--ok); } .rc .dots span.x { color:var(--bad); } .rc .dots span.n { color:var(--faint); }
   .rc .dots .t { margin-left:auto; font-family:Consolas,monospace; color:var(--sub); }
@@ -171,6 +173,8 @@
     .stage #pane-map.big .map-infos .info { display:flex; align-items:center; gap:5px; padding:3px 8px; border-radius:10px; background:#fff; border:1px solid var(--line); font-size:11.5px; color:var(--sub); white-space:nowrap; }
     /* CCTV 수가 붙어 요약이 길면 프레임 줄과 겹치므로 한 줄 위에 둔다. CCTV가 꺼져 있으면 전과 같은 자리 (작업 26) */
     .stage #pane-map.big .map-infos.wide { bottom:32px; max-width:calc(100% - 24px); flex-wrap:wrap; justify-content:flex-end; }
+    /* 요약 칸 아랫줄이 프레임 줄 상자와 맞닿지 않게 6px 올린다 (작업 35 R4). 위 줄의 bottom 값은 기존 시험이 고정해 두어 여백으로 올린다 */
+    .stage #pane-map.big .map-infos.wide { margin-bottom:6px; }
     .stage #pane-map.big .frame { top:auto; bottom:6px; left:12px; right:250px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   }
   .stage #pane-map { background:linear-gradient(180deg,#f7f7f5,#eeeeea); }
@@ -274,6 +278,13 @@
   /* C 실제 ID(uuid)는 길어 칸을 넘지 않게 아무 곳에서나 줄바꿈한다 */
   .trip .row > span { min-width:0; overflow-wrap:anywhere; }
   .trip .row + .row { margin-top:7px; padding-top:7px; border-top:1px dashed var(--line); }
+  /* 임무 서버 추가 상태 (작업 39): 임무 칸 안의 접는 구역. 닫혀 있으면 한 줄 */
+  .mx-fold { margin-top:7px; padding-top:7px; border-top:1px dashed var(--line); font-size:12px; }
+  .mx-fold summary { cursor:pointer; color:var(--sub); overflow-wrap:anywhere; }
+  .mx-g { margin-top:7px; } .mx-g > small { display:block; color:var(--sub); font-size:11px; margin-bottom:2px; }
+  .mx-r { display:flex; justify-content:space-between; gap:10px; }
+  .mx-r > span { flex:none; max-width:45%; color:var(--sub); } .mx-r > b { min-width:0; text-align:right; font-weight:600; overflow-wrap:anywhere; }
+  .trip .row.mx-alarm { background:var(--bad-soft); border-radius:8px; padding:6px 8px; border-top:0; }
   .tiles { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
   .tile { border:1px solid var(--line); border-radius:11px; padding:8px 10px; min-width:0; }
   .tile small { color:var(--sub); font-size:11.5px; display:block; } .tile b { display:block; font-size:17px; margin:1px 0; letter-spacing:-.01em; overflow-wrap:anywhere; }
@@ -563,7 +574,7 @@ function positionParts(I) {
   }
   if (st.status !== 'never') {
     return {main: o.status === 'never' ? '<b class="na">odom 수신 전</b>' : valueOf(o, f),
-            note: `<b class="bad-t">위치 무효 (로봇)</b> · ${o.status === 'never' ? 'odom 없음' : esc(o.value.frame_id) + ' (지도 아님)'}${st.status === 'stale' ? ' · 상태 단절' : ''}`};
+            note: `<b class="bad-t keep">위치 무효 (로봇)</b> · ${o.status === 'never' ? 'odom 없음' : esc(o.value.frame_id) + ' (지도 아님)'}${st.status === 'stale' ? ' · 상태 단절' : ''}`};
   }
   return {main: o.status === 'never' ? '' : valueOf(o, f), note: o.status === 'never' ? '' : `${esc(o.value.frame_id)} (지도 아님)`};
 }
@@ -1394,6 +1405,43 @@ function robotTagLifts(boxes) {
     return lift;
   });
 }
+// 큰 지도의 로봇 이름표 배율 (작업 35 R3). 지도가 넓거나 창이 좁으면 지도 그림과 함께 이름표 글자도 줄어
+// 읽을 수 없으므로(1280에서 약 6px) 글자가 화면에서 TAG_MIN_PX보다 작을 때만 그만큼 키운다.
+// pxPerUnit은 지도 좌표 1이 화면에서 몇 px인지다. 이미 충분히 크면 1(그대로), 값을 모르면 1.
+// 지도가 아주 넓어도 이름표가 지도를 덮지 않게 TAG_MAX_SCALE에서 멈춘다
+const TAG_FONT = 12.5, TAG_MIN_PX = 11.5, TAG_MAX_SCALE = 3;
+function robotTagScale(pxPerUnit) {
+  if (!(pxPerUnit > 0) || !isFinite(pxPerUnit)) return 1;
+  return Math.min(TAG_MAX_SCALE, Math.max(1, TAG_MIN_PX / (TAG_FONT * pxPerUnit)));
+}
+// 키운 이름표를 표식 위에 둘지 아래에 둘지 정한다 (작업 35 R3). 상자는 화면 px의 {left, top, right, bottom}이다.
+// 위쪽 자리(up)가 지도 칸 밖으로 나가거나 다른 상자(blocks: 필터 단추·프레임 줄·숫자 카드·먼저 놓은 이름표)와
+// 겹칠 때만 아래쪽 후보(downs)를 차례로 보고, 칸 안이며 아무것과도 겹치지 않는 첫 후보의 번호를 준다.
+// 위가 괜찮거나 아래 후보가 모두 막히면 -1(원래대로 위)
+function tagPlaceIndex(up, downs, pane, blocks) {
+  const hit = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+  const bad = (t) => t.top < pane.top + 2 || t.bottom > pane.bottom - 2 || blocks.some((b) => hit(t, b));
+  return bad(up) ? downs.findIndex((d) => !bad(d)) : -1;
+}
+// 아래쪽 후보를 몇 칸까지 볼지 (작업 35 r1 M1). 0, TAG_STEP, 2·TAG_STEP … 만큼 표식에서 띄운 자리다.
+// 두 칸([0, lift])만 보면 가까운 로봇의 이름표가 먼저 아래에 놓였을 때 둘 다 막혀 단추 밑의 위 자리로 돌아갔다
+const TAG_DROPS = 5;
+function tagDropSteps() {
+  return Array.from({length: TAG_DROPS}, (_, n) => n * TAG_STEP);
+}
+// 자리 고르기 두 단계 (작업 35 r1 M1). 먼저 단추·카드(ui)와 먼저 놓은 이름표(tags)를 모두 피하는 자리를 찾고,
+// 그런 자리가 없으면 이름표끼리 겹치더라도 단추·카드·칸 밖은 피하는 자리를 찾는다. 돌려주는 값은 tagPlaceIndex와 같다
+function tagPlaceChoice(up, downs, pane, ui, tags) {
+  const i = tagPlaceIndex(up, downs, pane, ui.concat(tags));
+  return i >= 0 ? i : tagPlaceIndex(up, downs, pane, ui);
+}
+// 이름표 상자가 지도 위 작은 창(mini)에 걸리면 창 왼쪽으로 비켜 둘 만큼의 px를 준다 (avoidMiniWindow와 같은 기준).
+// 걸리지 않거나, 비키면 지도 칸 왼쪽 밖으로 나가면 0
+function tagMiniShift(t, mini, pane) {
+  if (!mini || t.right <= mini.left || t.left >= mini.right || t.bottom <= mini.top || t.top >= mini.bottom + 4) return 0;
+  const dx = t.right - (mini.left - 8);
+  return t.left - dx < pane.left + 2 ? 0 : dx;
+}
 // 원래 자리에서 이름표가 서로 겹치는 로봇끼리 묶는다 (건너 겹침 포함). 둘 이상인 묶음만 번호 목록으로 돌려준다
 function robotTagGroups(boxes) {
   const group = boxes.map((_, i) => i);
@@ -1463,6 +1511,134 @@ function goalText(goal) {
   const fr = typeof goal.frame === 'string' && goal.frame !== '' ? goal.frame : '프레임 없음';
   const y = typeof goal.y === 'number' ? goal.y.toFixed(2) : '?';
   return `${fr} (${goal.x.toFixed(2)}, ${y})`;
+}
+// ---- 임무 서버 추가 상태 (작업 39) ----
+// 임무 서버가 state 전문에 이미 싣는 값 가운데 화면이 읽지 않던 것을 받은 그대로 보인다.
+// 키가 없으면 「제공 안 됨」, false·''·0은 받은 값이라 따로 보인다. 문구표에 없는 값은 값 그대로, 형이 틀리면 「형식 오류」.
+// 문구는 임무 서버 코드의 값 정의에서 가져왔다 (dock_evidence.py, ppe_recheck.py, onboard_control.py, p1_battery_policy.py, fixed_mission.py).
+const MX_NONE = '제공 안 됨';
+const MX_REASONS = {
+  internet_lost: '인터넷 연결 상실', cctv_lost: 'CCTV 영상 상실', onboard_stale: '탑재 판단 갱신 멈춤',
+  onboard_checking: '탑재 판단 확인 중', onboard_hold: '모델 의견이 진행 아님', onboard_unavailable: '모델 의견 없음',
+  onboard_api_wait: 'API 의견 대기 중', battery_charging: '배터리 정책: 충전 중', battery_return_only: '배터리 정책: 복귀만 가능',
+  battery_insufficient_return: '배터리 정책: 복귀에도 부족', battery_unknown: '배터리 정책: 알 수 없음',
+  battery_infeasible: '배터리 정책: 설정상 요구량이 가득 충전보다 큼',
+};
+const MX_VERDICTS = {proceed: '진행', hold: '보류', return_base: '대기점 복귀', operator_needed: '운영자 필요', unavailable: '의견 없음'};
+// kind: code(문구표), reason(사유 코드), bool, ms(벽시계 ms 시각), dur(ms 길이), text(받은 글자 그대로), list(사유 코드 목록), decision(객체)
+const MX_SPEC = {
+  dock_arrival: {kind: 'code', labels: {arrived: '도착 (충전 반경 안에서 정지)', not_arrived: '도착 아님', unset: '충전 위치 설정 없음', no_evidence: '근거 없음 (판단 못 함)'}},
+  dock_contact: {kind: 'code', labels: {not_provided_by_a: '주행 쪽이 접촉 신호를 주지 않음'}},
+  dock_charging: {kind: 'code', labels: {sim_charging: '충전 중 — 모의 배터리 기준', unconfirmed: '확인 안 됨 (충전 아님이라는 뜻이 아님)', no_evidence: '근거 없음 (판단 못 함)'}},
+  locker_enabled: {kind: 'bool', labels: {true: '켜짐', false: '꺼짐'}},
+  loaded: {kind: 'bool', labels: {true: '적재 확인됨', false: '적재 확인 안 됨'}},
+  load_started_ms: {kind: 'ms'},
+  load_timeout_ms: {kind: 'dur'},
+  ppe_recheck: {kind: 'code', labels: {'': '없음 (수령 전)', unknown: '확인 안 됨', worn: '착용 확인', not_worn: '미착용 확인'}},
+  ppe_recheck_ms: {kind: 'ms'},
+  storage_alarm: {kind: 'reason', empty: '없음'},
+  a_ready: {kind: 'bool', labels: {true: '준비됨', false: '준비 안 됨'}},
+  a_session: {kind: 'text', empty: '없음'},
+  a_session_changed: {kind: 'bool', labels: {true: '임무 중 주행 쪽이 다시 시작됨', false: '다시 시작 안 함'}},
+  battery_mode: {kind: 'code', labels: {ready: '출동 가능', charging: '충전 중', return_only: '복귀만 가능', insufficient_return: '복귀에도 부족', unknown: '알 수 없음', infeasible: '설정상 요구량이 가득 충전보다 큼'}},
+  onboard_decision: {kind: 'decision'},
+  onboard_return: {kind: 'reason', empty: '없음'},
+  onboard_block: {kind: 'reason', empty: '없음'},
+  onboard_hold: {kind: 'reason', empty: '없음'},
+  onboard_reasons: {kind: 'list'},
+  dispatch_mode: {kind: 'code', labels: {'': '없음 (임무 없음)', operator: '운영자 승인 출동', auto: '자동 출동'}},
+  delivery_mode: {kind: 'code', nullText: '없음 (임무 없음)', labels: {fixed: '고정 지점 전달', follow: '대상 추종 전달'}},
+  hold_reasons: {kind: 'list'},
+};
+const MX_GROUPS = [
+  ['도킹·충전 — 임무 서버 판단 (로봇이 낸 값 아님)', [['dock_arrival', '도착'], ['dock_contact', '접촉'], ['dock_charging', '충전']]],
+  ['보관함·적재', [['locker_enabled', '보관함 기능'], ['loaded', '적재'], ['load_started_ms', '적재 대기 시작'], ['load_timeout_ms', '적재 제한 시간']]],
+  ['수령 뒤 재확인', [['ppe_recheck', '안전모 재확인'], ['ppe_recheck_ms', '재확인 관측 시각']]],
+  ['저장 경보', [['storage_alarm', '임무 서버 저장 경보']]],
+  ['주행 쪽 준비', [['a_ready', '준비'], ['a_session', '세션'], ['a_session_changed', '임무 중 재시작']]],
+  ['탑재 판단·배터리 정책', [['battery_mode', '배터리 정책'], ['onboard_decision', '탑재 판단'], ['onboard_return', '복귀 사유 (모든 출동 차단)'],
+    ['onboard_block', '출동 차단 사유'], ['onboard_hold', '자동 출동만 보류'], ['onboard_reasons', '사유 모음']]],
+  ['출동 방식', [['dispatch_mode', '출동 방식'], ['delivery_mode', '전달 방식'], ['hold_reasons', '보류 사유 전체']]],
+];
+function mxHas(mv, key) {
+  return !!mv && typeof mv === 'object' && Object.prototype.hasOwnProperty.call(mv, key) && mv[key] !== undefined;
+}
+function mxBad(v) {
+  let raw;
+  try { raw = JSON.stringify(v); } catch (e) { raw = String(v); }
+  return {state: 'bad', text: `형식 오류 (${String(raw).slice(0, 80)})`, cls: 'unk-t'};
+}
+// 사유 코드 한 개: 이 표 → 서버 사유 문구표(reasonText) → 값 그대로. 문구가 있으면 원래 코드를 괄호에 붙인다.
+function mxReason(code) {
+  const label = Object.prototype.hasOwnProperty.call(MX_REASONS, code) ? MX_REASONS[code] : reasonText(code);
+  return label && label !== code && !label.endsWith(`(${code})`) ? `${label} (${code})` : (label || code);
+}
+function mxDecision(v) {
+  if (v === null) return {state: 'ok', text: '새 판단 없음', cls: 'off-t'};
+  if (typeof v !== 'object' || Array.isArray(v)) return mxBad(v);
+  const word = (x) => (typeof x !== 'string' ? JSON.stringify(x) ?? MX_NONE
+    : Object.prototype.hasOwnProperty.call(MX_VERDICTS, x) ? `${MX_VERDICTS[x]} (${x})` : x === '' ? '빈 값' : x);
+  const flag = (x) => (x === true ? '정상' : x === false ? '정상 아님' : x === undefined ? MX_NONE : JSON.stringify(x));
+  const text = (x) => (x === undefined ? MX_NONE : x === '' || x === null ? '없음' : typeof x === 'string' ? x : JSON.stringify(x));
+  const has = (k) => Object.prototype.hasOwnProperty.call(v, k);
+  const parts = [`결정 ${has('action') ? word(v.action) : MX_NONE}`, `API 의견 ${has('api') ? word(v.api) : MX_NONE}`,
+    `로컬 의견 ${has('local') ? word(v.local) : MX_NONE}`, `인터넷 ${flag(v.internet_ok)}`, `CCTV ${flag(v.cctv_ok)}`,
+    `임무 ${text(v.mission_id)}`, `단계 ${text(v.phase)}`];
+  return {state: 'ok', text: parts.join(' · '), cls: ''};
+}
+// 한 키의 표시: {state: 'none'(키 없음) | 'ok' | 'bad'(형식 오류), text, cls, mock}
+function mxItem(mv, key) {
+  if (!mxHas(mv, key)) return {state: 'none', text: MX_NONE, cls: 'off-t'};
+  const v = mv[key], spec = MX_SPEC[key];
+  if (spec.kind === 'bool') return typeof v === 'boolean' ? {state: 'ok', text: spec.labels[v], cls: ''} : mxBad(v);
+  if (spec.kind === 'ms') {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return mxBad(v);
+    return v > 0 ? {state: 'ok', text: hms(v / 1000), cls: 'mono'} : {state: 'ok', text: '없음', cls: 'off-t'};
+  }
+  if (spec.kind === 'dur') {
+    if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) return mxBad(v);
+    return {state: 'ok', text: `${v / 1000}초 (임무 서버 시계 기준 · 남은 시간은 계산하지 않음)`, cls: ''};
+  }
+  if (spec.kind === 'decision') return mxDecision(v);
+  if (spec.kind === 'list') {
+    if (!Array.isArray(v)) return mxBad(v);
+    if (!v.length) return {state: 'ok', text: '없음', cls: 'off-t'};
+    return {state: 'ok', text: v.map((x) => (typeof x === 'string' && x ? mxReason(x) : mxBad(x).text)).join(' · '), cls: ''};
+  }
+  if (v === null && spec.nullText) return {state: 'ok', text: spec.nullText, cls: 'off-t'};
+  if (typeof v !== 'string') return mxBad(v);
+  if (spec.kind === 'text') return v === '' ? {state: 'ok', text: spec.empty, cls: 'off-t'} : {state: 'ok', text: v, cls: 'mono'};
+  if (spec.kind === 'reason') {
+    return v === '' ? {state: 'ok', text: spec.empty, cls: 'off-t'} : {state: 'ok', text: mxReason(v), cls: key === 'storage_alarm' ? 'bad-t' : ''};
+  }
+  if (!Object.prototype.hasOwnProperty.call(spec.labels, v)) return {state: 'ok', text: v === '' ? '빈 값' : v, cls: ''};
+  if (v === '') return {state: 'ok', text: spec.labels[v], cls: 'off-t'};
+  return {state: 'ok', text: `${spec.labels[v]} (${v})`, cls: '', mock: key === 'dock_charging' && v === 'sim_charging'};
+}
+// 저장 경보 줄: 값이 비어 있지 않을 때만 임무 칸에 경고색으로 따로 보인다 (접힌 구역 밖)
+function mxAlarmHtml(mv) {
+  if (!mxHas(mv, 'storage_alarm') || mv.storage_alarm === '') return '';
+  const it = mxItem(mv, 'storage_alarm');
+  return `<div class="row mx-alarm"><span><small>임무 서버 저장 경보</small><br><b class="bad-t">⚠ ${esc(it.text)}</b></span></div>`;
+}
+// m: /api/state의 shared.mission. 수신 전이면 빈 문자열(임무 칸이 「임무 서버 수신 전」을 이미 보인다).
+function missionExtraHtml(m) {
+  if (!m || m.status === 'never') return '';
+  const mv = m.value && typeof m.value === 'object' ? m.value : {};
+  let got = 0, total = 0;
+  const groups = MX_GROUPS.map(([title, keys]) => {
+    // 묶음의 키가 하나도 없으면 한 줄로 줄인다 (보관함은 기능이 꺼져 있으면 임무 서버가 키를 싣지 않아 꺼짐과 구분할 근거가 없다)
+    const items = keys.map(([k, label]) => [label, mxItem(mv, k)]);
+    total += items.length;
+    const n = items.filter(([, it]) => it.state !== 'none').length;
+    got += n;
+    if (!n) return `<div class="mx-g"><small>${esc(title)}</small><span class="off-t">${MX_NONE}</span></div>`;
+    return `<div class="mx-g"><small>${esc(title)}</small>` + items.map(([label, it]) =>
+      `<div class="mx-r"><span>${esc(label)}</span><b class="${it.cls}">${esc(it.text)}${it.mock ? ' <span class="pill p-mock">모의</span>' : ''}</b></div>`).join('') + '</div>';
+  }).join('');
+  const note = got ? `받은 항목 ${got} / ${total}` : `모두 ${MX_NONE}`;
+  return mxAlarmHtml(mv) + `<details class="mx-fold" data-fold="mx"${ui.hist.fold.mx ? ' open' : ''}><summary>임무 서버 추가 상태 <span class="off-t">· ${note}` +
+    `${m.status === 'ok' ? '' : ' · 단절 — 마지막 값'}</span></summary><div class="mx-body">${groups}</div></details>`;
 }
 // 현장 종료 정지 확인 (작업 11 R5): true·false는 문구, null·없음은 표시 안 함, 그 밖은 원래 값
 function closeStopHtml(v) {
@@ -1631,17 +1807,28 @@ function renderMap(s) {
 
   // 꼬리표: 번호 배지 + 글자. 글자 폭은 글자 수로 어림한다 (tagWidth).
   // lift는 다른 이름표와 겹칠 때 위로 올리는 양이다. 표식 쪽 점선을 그만큼 늘려 어느 표식의 것인지 잇는다 (작업 30 R3)
+  // tagK는 이름표 배율이다 (작업 35 R3). 로봇 이름표를 그릴 때만 1이 아니고, 표식에 닿는 점(점선 끝)을 기준으로 키운다.
+  // 배율은 안쪽 묶음에 두어 바깥 translate 하나만 읽는 avoidMiniWindow가 그대로 동작한다
+  // tagPlace는 이름표 자리를 {drop, dx}로 주는 함수다. drop은 표식 아래에 둘 때 쓸 lift(위에 두면 null),
+  // dx는 작은 창을 피해 왼쪽으로 옮길 양(지도 좌표)이다. 큰 지도의 로봇 이름표에만 준다
+  let tagK = 1, tagPlace = null;
   const tag = (x, y, z, label, color, text, sub, dashed, lift = 0) => {
     const [px, py] = P(x, y, z);
     const bw = Math.max(24, label.length * 8 + 10);
     const w = tagWidth(label, text, sub);
-    return `<g class="tag" transform="translate(${(px - 10).toFixed(1)} ${(py - 62 - lift).toFixed(1)})">` +
-      `<line x1="10" y1="26" x2="10" y2="${50 + lift}" stroke="#9ca3af" stroke-dasharray="2 3"/>` +
+    const k = tagK;
+    const {drop, dx} = tagPlace ? tagPlace(px, py, w, lift, k) : {drop: null, dx: 0};
+    const ty = drop == null ? py - (62 + lift) * k : py + (36 + drop) * k;
+    return `<g class="tag" transform="translate(${(px - 10 * k - dx).toFixed(1)} ${ty.toFixed(1)})">` +
+      (k === 1 ? '' : `<g transform="scale(${k.toFixed(3)})">`) +
+      (drop != null ? `<line x1="${10 + dx / k}" y1="${-(24 + drop)}" x2="${10 + dx / k}" y2="0" stroke="#9ca3af" stroke-dasharray="2 3"/>`
+        : `<line x1="10" y1="26" x2="10" y2="${50 + lift}" stroke="#9ca3af" stroke-dasharray="2 3"/>`) +
       `<rect width="${w.toFixed(0)}" height="26" rx="6" fill="#fff" stroke="${dashed ? '#9ca3af' : '#e2e2dd'}" ${dashed ? 'stroke-dasharray="4 3"' : ''}/>` +
       `<rect width="${bw}" height="26" rx="6" fill="${dashed ? '#fff' : color}" ${dashed ? 'stroke="#9ca3af" stroke-dasharray="3 2"' : ''}/>` +
       `<text x="${bw / 2}" y="17.5" text-anchor="middle" fill="${dashed ? '#6b7280' : '#fff'}" font-size="12" font-weight="700" font-family="Consolas,monospace">${esc(label)}</text>` +
       `<text x="${bw + 8}" y="17.5" fill="#17181c" font-size="12.5" font-weight="700">${esc(text)}` +
-      (sub ? `<tspan fill="#8a8f96" font-weight="400" font-size="11.5"> ${esc(sub)}</tspan>` : '') + `</text></g>`;
+      (sub ? `<tspan fill="#8a8f96" font-weight="400" font-size="11.5"> ${esc(sub)}</tspan>` : '') + `</text>` +
+      (k === 1 ? '' : '</g>') + '</g>';
   };
 
   if (ui.mapLayer !== 'robots' && obs.length) {
@@ -1680,6 +1867,9 @@ function renderMap(s) {
     const [gx, gy] = P(goal.x, goal.y);
     out.push(`<ellipse cx="${gx}" cy="${gy}" rx="16" ry="${iso ? 9 : 16}" fill="none" stroke="#f2581d" stroke-width="2.5"/>` + tag(goal.x, goal.y, -0.2, 'G', '#16181f', '목표', '', false));
   }
+  // 큰 지도에서만 로봇 이름표를 키운다. 작은 창은 글자를 키워도 읽을 수 없어 아래 「겹쳐 보임」 목록을 쓴다 (작업 35 R3)
+  const ctm = $('pane-map').classList.contains('big') && svg.getScreenCTM ? svg.getScreenCTM() : null;
+  const rk = robotTagScale(ctm ? ctm.a : 0);
   // 같은 자리(또는 이름표가 겹칠 만큼 가까운 자리)의 로봇: 표식은 받은 위치 그대로 두고 이름표만 위로 쌓는다.
   // 작은 창에서는 지도 글자가 작아 읽을 수 없으므로 겹친 로봇 이름을 창 아래에 따로 적는다 (작업 30 R3)
   const robotTags = robots.map((v) => {
@@ -1688,13 +1878,40 @@ function renderMap(s) {
       : [mm ? `${v.x.toFixed(2)},${v.y.toFixed(2)}` : `${v.speed.toFixed(2)} m/s`,
         mm ? `${deg(v.yaw)}°` : `${v.x.toFixed(2)},${v.y.toFixed(2)} ${deg(v.yaw)}°`];
     const [px, py] = P(v.x, v.y, 0.3);
-    return {name, text, x: px - 10, y: py - 62, w: tagWidth(name, text[0], text[1])};
+    // 겹침은 이름표 자체 단위(배율로 나눈 좌표)로 계산한다: 폭·높이 식을 그대로 쓴다
+    return {name, text, x: px / rk - 10, y: py / rk - 62, w: tagWidth(name, text[0], text[1])};
   });
   const robotsShown = ui.mapLayer !== 'targets';
   const lifts = robotTagLifts(robotTags);
   $('map-near').innerHTML = robotsShown ? robotTagGroups(robotTags).map((g) =>
     `<span>겹쳐 보임 ${g.map((i) => badge(s, robots[i].rid)).join(' ')}</span>`).join('') : '';
   if (robotsShown) {
+    tagK = rk;
+    if (ctm) {
+      // 화면 px로 바꿔 지도 칸과 그 위에 얹힌 상자들에 견준다 (지도 좌표 → 화면: ctm)
+      const box = (e) => e.getBoundingClientRect();
+      const seen = (e) => { const b = box(e); return b.width > 0 && b.height > 0; };
+      const pane = box($('pane-map'));
+      // 견줄 상자: 필터 단추, 3D·평면 단추, 프레임 줄, 숫자 카드, 먼저 놓은 이름표. 작은 창(카메라)은 왼쪽으로 비켜서 피한다
+      const miniEl = document.querySelector('#pane-cam.mini');
+      const mini = miniEl && seen(miniEl) ? box(miniEl) : null;
+      const blocks = [...$('filters').children, ...$('layer').children, $('frame'), ...$('map-infos').children].filter(seen).map(box);
+      // 아래 후보는 표식 바로 아래(0)가 먼저고, 그 자리가 막히면 한 칸씩 더 띄운 자리다
+      const placedTags = [];
+      tagPlace = (px, py, w, lift, k) => {
+        const at = (y) => {
+          const t = {left: ctm.a * (px - 10 * k) + ctm.e, top: ctm.d * y + ctm.f, right: ctm.a * (px - 10 * k + w * k) + ctm.e, bottom: ctm.d * (y + 26 * k) + ctm.f};
+          const dx = tagMiniShift(t, mini, pane);
+          return {left: t.left - dx, top: t.top, right: t.right - dx, bottom: t.bottom, dx: dx / ctm.a};
+        };
+        const up = at(py - (62 + lift) * k), drops = tagDropSteps();
+        const downs = drops.map((d) => at(py + (36 + d) * k));
+        const i = tagPlaceChoice(up, downs, pane, blocks, placedTags);
+        const chosen = i < 0 ? up : downs[i];
+        placedTags.push(chosen);
+        return {drop: i < 0 ? null : drops[i], dx: chosen.dx};
+      };
+    }
     for (const [i, v] of robots.entries()) {
       const rid = v.rid;
       const color = robotColor(s, rid);
@@ -1711,6 +1928,7 @@ function renderMap(s) {
       const t = robotTags[i];
       out.push(tag(v.x, v.y, 0.3, t.name, color, t.text[0], t.text[1], stale, lifts[i]));
     }
+    tagK = 1; tagPlace = null;
   }
   if (!mm && !robots.length && !obs.length && !ccObs.length) {
     const [cx, cy] = P((x0 + x1) / 2, (y0 + y1) / 2);
@@ -1804,6 +2022,22 @@ function relayPill(s) {
   if (L.status === 'silent') return `<span class="pill p-bad" title="${esc(where)} · 연결은 열려 있음">⨯ 수신 없음 ${secs(L.idle_s)}</span>`;
   return `<span class="pill p-bad" title="${esc(where)}">⨯ 끊김 ${hms(L.since)}부터</span>`;
 }
+// 버린 전문 (작업 35 R1): 설정으로 꺼 둔 입력(CCTV)의 전문은 오류가 아니라 「버린 전문」 수에서 빼고 따로 알린다.
+// dropped·dropped_by는 둘을 합친 값이고 not_accepted·not_accepted_by가 그 가운데 꺼 둔 입력 몫이다.
+// 서버가 not_accepted를 주지 않으면(옛 서버) 받은 dropped 그대로 보인다
+function relayDropCounts(L) {
+  const off = typeof L.not_accepted === 'number' ? L.not_accepted : 0;
+  const offBy = L.not_accepted_by || {};
+  const by = Object.entries(L.dropped_by || {}).map(([k, n]) => [k, n - (offBy[k] || 0)]).filter(([, n]) => n > 0);
+  return {dropped: Math.max(0, (L.dropped || 0) - off), by, off, offBy: Object.entries(offBy)};
+}
+function relayDroppedHtml(L) {
+  const c = relayDropCounts(L);
+  const list = (rows) => rows.map(([k, n]) => `${k} ${n}`).join(' · ');
+  // 꺼 둔 입력 쪽은 수가 계속 늘어도 조치할 일이 아니므로 알약에는 수를 적지 않고 title에만 둔다
+  return (c.dropped ? ` <span class="pill p-off" title="${esc(list(c.by))}">버린 전문 ${c.dropped}</span>` : '') +
+    (c.off ? ` <span class="pill p-off" title="${esc(`오류가 아닙니다. 중계는 보내지만 이 관제의 설정이 받지 않는 입력입니다. 「버린 전문」 수에 넣지 않습니다. ${list(c.offBy)}`)}">꺼 둔 입력은 받지 않음</span>` : '');
+}
 function relayLine(s) {
   const L = s.input_link;
   if (!L || L.mode !== 'telemetry') return '';
@@ -1811,7 +2045,7 @@ function relayLine(s) {
   // 작업 33: 판이 맞지 않는 전문을 받았으면 따로 알린다 (맞는 전문을 받을 때까지). 2판은 판·버린 전문 수도 적는다
   const ver = L.version_mismatch ? ` <span class="pill p-bad" title="${esc(L.version_mismatch)}">⨯ 지원하지 않는 전문 판 (설정 ${esc(L.version)}판)</span>` : '';
   const v2 = L.version === 2 ? ` <span class="pill p-off" title="전문 CTM2 · 지도·CCTV·비상 정지도 이 연결로 오간다">2판</span>` : '';
-  const dropped = L.dropped ? ` <span class="pill p-off" title="${esc(Object.entries(L.dropped_by || {}).map(([k, n]) => `${k} ${n}`).join(' · '))}">버린 전문 ${L.dropped}</span>` : '';
+  const dropped = relayDroppedHtml(L);
   const sendFail = L.estop_send_failures ? ` <span class="pill p-bad" title="${esc(L.last_estop_failure ? L.last_estop_failure.reason : '')}">비상 정지 송신 실패 ${L.estop_send_failures}</span>` : '';
   return `<div><b>입력 경로</b><span>중계 경유${v2} ${relayPill(s)}${ver}${bad}${dropped}${sendFail}</span></div>`;
 }
@@ -1892,6 +2126,8 @@ function renderDetail(s) {
     (mv.recovering !== true && typeof mv.reason === 'string' && mv.reason ? `<div class="row"><span><small>임무 서버 단계 사유</small><br><b>${esc(reasonText(mv.reason))}</b></span></div>` : '') +
     (mv.recovering === true ? `<div class="row"><span><small>복구 잠금 (임무 서버)</small><br><b class="bad-t">${esc(reasonText(mv.reason) || '사유 제공 안 됨')}</b></span>` +
       `<span style="text-align:right"><small>단계</small><br><b class="mono">${esc(mv.phase || '제공 안 됨')}</b></span></div>` : '');
+  // 임무 서버 추가 상태 (작업 39): 저장 경보 줄과 접는 구역을 임무 칸 끝에 붙인다
+  $('trip').insertAdjacentHTML('beforeend', missionExtraHtml(m));
 
   const o = I.odom;
   $('tiles').innerHTML =
