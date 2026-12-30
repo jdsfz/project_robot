@@ -467,7 +467,10 @@ class MissionNode(Node):
         elif self.gazebo_pi:
             from robot_mission.decision_feed import DecisionFeed
             from robot_mission.onboard_inference import pi_inference
-            judge, feed = pi_inference(), DecisionFeed(url='http://127.0.0.1:18770')
+            # Respect explicit opt-out on a shared bench. Never redirect to a remote host.
+            target = ('off' if os.environ.get('C_DECISION_URL', '').strip().lower() == 'off'
+                      else 'http://127.0.0.1:18770')
+            judge, feed = pi_inference(), DecisionFeed(url=target)
         else:
             judge, feed = onboard_parts()
         base = points.get('base') or ()
