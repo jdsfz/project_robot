@@ -7,13 +7,14 @@
 
 A 기록(test/A/시뮬_시험기록.md "Nav2가 켜지다 멈춤"): lifecycle manager가 change_state 응답을 놓치면
 끝없이 기다린다. 그래서 각 노드의 /<노드>/get_state를 직접 물어 모두 active(3)이고 /navigate_to_pose
-액션 서버가 보일 때만 통과시킨다. 다시 띄우거나 상태를 바꾸지 않는다.
+액션 서버가 보일 때만 통과시킨다. 이 파일은 다시 띄우거나 상태를 바꾸지 않는다.
 nav.log에 Nav2 노드의 change_state 응답 전송 실패가 있으면 manager가 그 응답을 끝없이 기다리므로
 시한 전에 바로 실패한다. get_state 등의 같은 경고는 성공한 실행에도 나와 보지 않는다.
 시한은 단조 시계로 since(Nav2를 띄운 시각)부터 limit초이고 늘리지 않는다. 이미 지났으면 묻지 않고 실패.
 --nav-only(맨 끝에만): Nav2 노드와 액션 서버만 보고 C 한도는 확인하지 않는다. c_yaml은 읽지 않는다
 (다른 설정으로 C를 띄우는 test/C 시험용. run.sh는 쓰지 않음).
-종료 코드 0 = 준비됨, 1 = 준비 안 됨, 2 = 인자 오류.
+종료 코드 0 = 준비됨, 3 = Nav2가 준비 안 됨(run.sh가 1회 다시 띄움), 1 = 그 밖의 실패(C 한도,
+증거 기록 등 Nav2를 다시 띄워도 그대로인 것), 2 = 인자 오류.
 """
 import json
 import math
@@ -175,7 +176,7 @@ def report(result, nav_log):
         c_text = ('C 수신 한도 확인 안 함 (--nav-only)' if result['nav_only'] else 'C 수신 한도 '
                   + ' '.join(f'{k}={v}' for k, v in result['c_limits'].items()))
         return [f'NAV_READY OK {result["elapsed_s"]} s: Nav2 {len(NAV_NODES)}개 active, {c_text}']
-    if result['c_problem']:
+    if result['c_problem'] and not result['change_state_lost']:
         return [f'NAV_READY FAIL C 시연 설정이 적용되지 않음: {result["c_problem"]}',
                 '  조치: colcon build --packages-select robot_mission 뒤 다시 실행. mission.log도 확인']
     out = [f'NAV_READY FAIL Nav2 준비 안 됨 (Nav2 시작 뒤 {result["elapsed_s"]} s, '
@@ -186,7 +187,7 @@ def report(result, nav_log):
     if not result['navigate_to_pose_server']:
         out.append('  /navigate_to_pose: 액션 서버 안 보임')
     out += ['  nav.log 마지막 단서:'] + [f'    {line}' for line in log_hints(nav_log)]
-    out.append('  조치: 자동으로 다시 띄우지 않음. 정리가 끝나면 run.sh를 처음부터 다시 실행. '
+    out.append('  조치: run.sh는 승인 전에 Nav2만 1회 다시 띄움. 그래도 실패하면 run.sh를 처음부터 다시 실행. '
                '되풀이되면 PC 부하(uptime)와 nav.log를 A에 전달')
     return out
 
@@ -220,7 +221,10 @@ def main(argv):
     except OSError as e:
         print(f'NAV_READY FAIL 증거 기록 실패 {out}: {e}', flush=True)
         return 1
-    return 0 if result['ok'] else 1
+    if result['ok']:
+        return 0
+    # 유실이 있으면 C 응답이 없었더라도 Nav2 실패다
+    return 3 if result['change_state_lost'] or not result['c_problem'] else 1
 
 
 if __name__ == '__main__':
