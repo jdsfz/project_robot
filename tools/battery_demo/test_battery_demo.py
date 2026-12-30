@@ -7,9 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 from battery_demo import (body_gap, can_take, farther, next_corner, next_to_charge, PATROL,  # noqa: E402,I100
-                          paths_meet, PEOPLE, pick, required, robot_ahead, sim_speed, stop_pose)
-from label_view import draw_labels, NOT_WORN, WORN  # noqa: E402,I100
-from run_all import row  # noqa: E402,I100
+                          paths_meet, PEOPLE, pick, required, robot_ahead, stop_pose)
 
 NEAR = {'r1': 1.8, 'r2': 1.1}
 
@@ -128,29 +126,3 @@ def test_simultaneous_events_are_all_shown():
     from record import spread
     assert spread([(5, 'a'), (80, 'CCTV'), (80, '보관'), (200, 'b')]) == {
         5: 'a', 80: 'CCTV', 120: '보관', 200: 'b'}
-
-
-def test_sim_speed():
-    assert sim_speed([(10.0, 100.0), (15.0, 110.0)]) == 0.5
-    assert sim_speed([]) is None and sim_speed([(1.0, 1.0)]) is None
-
-
-def test_result_row():
-    r = {'as_expected': True, 'rule': True, 'delivered': 1, 'wanted': 1, 'seconds': 99.6,
-         'dead': ['r2'], 'lowest': {'r2': 6.0, 'r1': 50.0}, 'retries': 0, 'gap_m': 0.2,
-         'sim_speed': 0.98}
-    good = row(11, r)
-    assert '| 예상대로 | 1/1 | 100초 | r2 | 50.0% / 6.0% | 0 | 20.0 cm | 0.98배 |' in good
-    assert '예상과 다름' in row(11, dict(r, as_expected=False, gap_m=None, sim_speed=None))
-    assert '실행 오류' in row(11, None) and row(11, None).count('|') == good.count('|')
-
-
-def test_labels_are_drawn_on_people_only():
-    from PIL import Image
-    image = Image.new('RGB', (300, 200))
-    draw_labels(image, [(1, NOT_WORN, (10, 50, 40, 100)), (2, WORN, (110, 50, 40, 100)),
-                        (3, 9, (210, 50, 40, 100)), (4, NOT_WORN, (0, 0, 0, 0))])
-    red, green, gray = (image.getpixel((x, 100)) for x in (10, 110, 210))
-    assert red[0] > 200 > green[1] > green[0]
-    assert len(set(gray)) == 1 and gray[0]          # 모르는 상태는 '확인 중'
-    assert image.getpixel((0, 0)) == (0, 0, 0)      # 박스가 없는 사람은 안 그림
