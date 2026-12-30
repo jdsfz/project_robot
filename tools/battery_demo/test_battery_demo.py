@@ -1,4 +1,5 @@
 """배터리 상황 시연의 판단 규칙 시험 (ROS 없이)."""
+import json
 import math
 from pathlib import Path
 import sys
@@ -6,8 +7,11 @@ import sys
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
-from battery_demo import (body_gap, can_take, farther, next_corner, next_to_charge, PATROL,  # noqa: E402,I100
-                          paths_meet, PEOPLE, pick, required, robot_ahead, stop_pose)
+from battery_demo import (body_gap, can_take, charged_enough, farther,  # noqa: E402,I100
+                          is_broken, next_to_charge, paths_meet, PEOPLE, pick, required,
+                          sim_speed, stop_pose)
+from label_view import draw_labels, NOT_WORN, WORN  # noqa: E402,I100
+from run_all import row  # noqa: E402,I100
 
 NEAR = {'r1': 1.8, 'r2': 1.1}
 
@@ -40,23 +44,6 @@ def test_robot_heading_home_can_take_a_job():
     home, charge, shelf = ('집', 0), ('충전', 0), ('선반', 0)
     assert can_take({'r1': [], 'r2': [home]}) == ['r1', 'r2']
     assert can_take({'r1': [charge, home], 'r2': [shelf, home]}) == []      # 충전·전달 중에는 안 받음
-
-
-def test_patrol_goes_round_one_way():
-    for i, (x, y, _) in enumerate(PATROL):
-        for dx, dy in ((0, 0), (0.2, 0.2), (-0.2, -0.2)):       # 조금 못 미쳐 서도 다음 모퉁이로
-            assert next_corner(x + dx, y + dy) == PATROL[(i + 1) % 4]
-    assert next_corner(0.0, -3.54) == PATROL[0]                 # 집에서 시작
-    assert next_corner(1.225, 0.96) == PATROL[1]                # 전달을 마친 통로 가운데에서
-    assert next_corner(-1.225, 0.96) == PATROL[3]
-    assert can_take({'r1': [('순찰', PATROL[0])]}) == ['r1']     # 순찰 중에도 새 일을 받음
-
-
-def test_patrol_waits_for_the_robot_ahead_only():
-    behind, corner = (-0.8, -2.9), PATROL[0][:2]
-    assert robot_ahead(behind, corner, corner)                  # 가려는 모퉁이에 서 있음
-    assert not robot_ahead(corner, PATROL[1][:2], behind)       # 앞 로봇은 안 기다림 (둘 다 멈추지 않게)
-    assert not robot_ahead(behind, corner, (0.7, -3.54))        # 집에서 쉬는 로봇
 
 
 def test_stop_pose_faces_person_from_the_aisle():
@@ -126,3 +113,63 @@ def test_simultaneous_events_are_all_shown():
     from record import spread
     assert spread([(5, 'a'), (80, 'CCTV'), (80, '보관'), (200, 'b')]) == {
         5: 'a', 80: 'CCTV', 120: '보관', 200: 'b'}
+
+
+def test_sim_speed():
+    assert sim_speed([(10.0, 100.0), (15.0, 110.0)]) == 0.5
+    assert sim_speed([]) is None and sim_speed([(1.0, 1.0)]) is None
+
+
+def test_result_row():
+    r = {'as_expected': True, 'rule': True, 'delivered': 1, 'wanted': 1, 'seconds': 99.6,
+         'dead': ['r2'], 'lowest': {'r2': 6.0, 'r1': 50.0}, 'retries': 0, 'gap_m': 0.2,
+         'sim_speed': 0.98}
+    good = row(11, r)
+    assert '| 예상대로 | 1/1 | 100초 | r2 | 50.0% / 6.0% | 0 | 20.0 cm | 0.98배 |' in good
+    assert '예상과 다름' in row(11, dict(r, as_expected=False, gap_m=None, sim_speed=None))
+    assert '실행 오류' in row(11, None) and row(11, None).count('|') == good.count('|')
+
+
+def test_labels_are_drawn_on_people_only():
+    from PIL import Image
+    image = Image.new('RGB', (300, 200))
+    draw_labels(image, [(1, NOT_WORN, (10, 50, 40, 100)), (2, WORN, (110, 50, 40, 100)),
+                        (3, 9, (210, 50, 40, 100)), (4, NOT_WORN, (0, 0, 0, 0))])
+    red, green, gray = (image.getpixel((x, 100)) for x in (10, 110, 210))
+    assert red[0] > 200 > green[1] > green[0]
+    assert len(set(gray)) == 1 and gray[0]          # 모르는 상태는 '확인 중'
+    assert image.getpixel((0, 0)) == (0, 0, 0)      # 박스가 없는 사람은 안 그림
+
+
+def test_operator_estop_is_not_a_breakdown():
+    assert not is_broken(50, True, False)           # 사람이 누른 비상 정지
+    assert is_broken(50, True, True)                # 고장 흉내
+    assert not is_broken(50, False, True)           # 고장 신호를 냈지만 아직 안 섬
+    assert is_broken(0, False, False)
+
+
+def test_charges_to_full_when_nothing_to_do():
+    assert not charged_enough(95, [])
+    assert charged_enough(100.0, []) and charged_enough(99.99999, [])
+    assert charged_enough(80, ['worker2']) and not charged_enough(79, ['worker2'])
+
+
+def test_film_follows_the_recorded_run(tmp_path):
+    """촬영용 재생: 위치는 잇되 안전모를 옮긴 순간은 안 잇고, 사라진 때 작업자가 쓴 것으로 봄."""
+    import film
+    park = [20.0, 20.0, 0.0, 0, 0, 0, 1]
+    rows = []
+    for i in range(101):
+        t = i / 10
+        hat = [t, 0, 0.1, 0, 0, 0, 1] if t < 6 else park
+        rows.append([t, 100 + 2 * t, {'r1': [t, 0, 0, 0, 0, 0, 1], 'r2': park,
+                                      'carried_helmet_r1': hat, 'carried_helmet_r2': park}])
+    (tmp_path / 'poses.jsonl').write_text('\n'.join(map(json.dumps, rows)))
+    texts = [(0, '준비됨'), (1, 'CCTV 인식: 안전모 미착용 track3 (1, 1), 실제 worker4_no_helmet, 위치'),
+             (8, 'r1 안전모 전달 (track3)'), (9, '대기 중 track3 가 안전모를 벗음 (시뮬에서 벗김)')]
+    (tmp_path / 'scene10.json').write_text(json.dumps({'events': [
+        {'wall': 100 + 2 * t, 'text': text, 'battery': {}} for t, text in texts]}))
+    run = film.Run(tmp_path)
+    assert run.at('r1', 2.05)[0] == pytest.approx(2.05)
+    assert run.at('carried_helmet_r1', 5.95)[0] < 6
+    assert run.hats['worker4_no_helmet'] == [[6.0, 9.0]]
