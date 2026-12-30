@@ -366,12 +366,84 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
 - 실패 원인: 완료가 아닌 임무의 마지막 `reason`(비면 단계), 그리고 임무 중 한 번이라도 나온 `reason`(그 임무 수와 그중 완료 수)을 따로 셉니다. 모르는 값은 받은 글자 그대로입니다.
 - 실행·환경 구분(작업 21): 스키마 버전 1 파일은 임무가 **처음 기록된 행의 `run_id`**로 `runs` 표를 찾아 환경(`env`, 받은 글자 그대로: `mock`·`gazebo`·`real` 등)별과 실행별(실행 ID, 시작 PC 시각, `env`, `config_version`)로 나눠 같은 수·성공률·사유를 셉니다. 한 임무가 실행 둘에 걸쳐도 처음 실행에 한 번만 셉니다. `run_id`가 없거나(12-22 이전 행) `runs`에 없는 ID는 「환경 미상」이고, 전체 합계도 함께 보입니다. 버전 0 파일은 구분 정보가 없어 한 묶음입니다. 파일 이름·경로·시각으로 환경을 추정하지 않습니다.
 
+## 위치 기록 (작업 49)
+
+관제 서버가 받은 로봇 위치를 줄여서 **로봇별·임무별로** 남기고 `GET /api/track`(위치)·`GET /api/track/index`(목록)로 내줍니다. **화면에는 아직 보이지 않습니다**(서버와 조회 API만 있음). 순수 로직은 `robot_console/track_record.py`(ROS 없이 시험)입니다.
+
+- **무엇을 남기나**: 로봇마다 두 출처를 따로 남깁니다. `odom`(위치 입력)과 `robot_status`(로봇 상태 전문의 pose). 표본 하나는 벽시계 시각(ms)·로봇 ID·x·y·yaw·좌표계(`frame_id`, 받은 그대로)·출처·`pose_valid`(로봇 상태 전문만. odom에는 그 값이 없어 `null`)·임무 ID·짝 구분(`pair`)입니다. 좌표는 화면에 보이는 값과 같은 것(소수 3자리)입니다. 보간하거나 빈 곳을 채우지 않고, 좌표계를 바꾸거나 값을 고치지 않습니다. **odom은 바퀴로 추정한 값이라 실제 위치와 다를 수 있고, 관제는 정확도를 판단하지 않습니다.** 출처·좌표계·`pose_valid`를 그대로 실으니 쓰는 쪽에서 구분합니다.
+- **임무 ID와 짝 구분**(`pair`): 표본에는 **그 로봇에 배정된 임무**의 ID만 「배정」으로 붙입니다. 짝은 임무 상태 전문의 `assigned_robot`으로 압니다. 표본마다 셋 중 하나입니다.
+  - `none`(「임무 없음」): 임무가 없거나, 임무가 다른 로봇(`assigned_robot`이 설정된 다른 로봇 ID)에 배정됐거나, 임무 서버 상태를 받지 못하는 중이거나, 모의 임무(`M-MOCK-001`)일 때. 임무 ID는 `null`. 이 표본도 버리지 않습니다.
+  - `assigned`(「이 로봇에 배정된 임무」): `assigned_robot`이 이 로봇 ID일 때.
+  - `unknown`(「임무는 있으나 로봇 짝 모름」): 임무 ID는 있는데 `assigned_robot`이 없거나 설정에 없는 이름일 때. 그때 열려 있던 임무 ID를 적되 배정으로 치지 않습니다(추측해 붙이지 않음). **지금 임무 서버는 `assigned_robot`을 늘 비워 보내므로(12-30 코드 확인) 실제로는 임무가 있는 표본이 모두 이 구분으로 남습니다.**
+- **임무가 바뀌는 시각**: 임무 ID나 짝 구분이 바뀌면 초당 상한 안이어도 표본을 남깁니다. 앞 임무에는 바뀌기 전 마지막으로 받은 위치가, 새 임무에는 바뀐 뒤 처음 받은 위치가 남습니다(바뀐 순간의 위치를 지어내지 않음).
+- **줄이기**: 출처마다 초당 최대 `track_rate_hz`개, 그리고 직전에 남긴 표본에서 `track_min_move_m` 이상 움직였거나 `track_min_turn_deg` 이상 돌았거나 `track_keepalive_sec`가 지났을 때만 남깁니다(좌표계·`pose_valid`·임무 ID가 바뀐 표본도 남김). 주기는 단조 시계로 재고, 저장하는 시각은 벽시계입니다.
+- **끊김**: 입력이 그 입력의 단절 기한(`timeouts.odom`·`timeouts.robot_status`)보다 오래 비면 그 뒤 첫 표본에서 구간을 나눕니다. 조회 결과에서 구간과 구간 사이는 선으로 잇지 않는 빈 구간입니다. 구간마다 시작 사유(`begin_reason`)가 있습니다: `console_start`(관제를 띄운 뒤 첫 표본. 그 앞은 관제가 꺼져 있던 시간), `input_lost`(입력 끊김), `pose_invalid`(위치 무효 뒤), `frame_changed`(좌표계 바뀜), `clock_back`(PC 시계가 뒤로 감), `storage_gap`(파일에 못 쓴 구간 뒤), `range_start`(조회 범위가 구간 중간에서 시작), `other_mission`(임무 조회에서 다른 임무 표본 뒤), `pair_changed`(임무 조회에서 짝 구분이 바뀜).
+- **보관**: 메모리에는 로봇마다 최근 `track_memory_min`분(기본 30). 파일 저장은 **기본 꺼짐**(`track_db_path`가 빈 값, 파일을 만들지 않음)이고, 경로를 주면 그 SQLite 파일에도 씁니다. 파일은 `track_keep_days`일(기본 7)이 지난 것, 그리고 크기가 `track_max_mb`(기본 200 MB)를 넘으면 오래된 것부터 지웁니다(1분마다 확인). 값은 모두 실물에서 재지 않은 잠정값이고, 0·음수·숫자가 아닌 값이면 노드가 어느 값인지 알리고 시작하지 않습니다.
+- **파일 쓰기**: 따로 도는 쓰기 스레드가 1초마다 모아서 씁니다(ROS 콜백과 HTTP 응답을 막지 않음). 대기열이 `track_queue_max`줄을 넘으면 버리고 버린 수를 셉니다. 종료할 때 남은 것을 쓰고 닫습니다. 파일을 열거나 쓸 수 없으면(없는 폴더, 권한 없음, 깨진 파일, 다른 프로그램이 잠금, 위치 기록 파일이 아닌 다른 SQLite 파일) **노드는 그대로 돌고 저장만 멈추며**, 사유가 `/api/state`의 `track.reason`과 노드 로그에 나옵니다. 30초마다 다시 열어 봅니다. 임무 서버 DB(`mission_db_path`·`mission_db_paths`)와 같은 경로를 주면 시작하지 않습니다(관제는 임무 서버 DB에 쓰지 않음).
+- **파일 구조**: 표 `track_point`(표본)와 색인 셋 — (로봇, 시각), (로봇, 임무 ID, 시각), (임무 ID, 로봇) — 그리고 보관 규칙으로 앞이 잘린 임무를 적는 표 `track_cut`. 로봇과 임무 ID로 바로 찾습니다. 줄마다 쓴 실행(`boot`)과 그 실행 안의 순번(`seq`)이 있어, 조회가 메모리의 줄과 파일의 줄을 합칠 때 시각이 아니라 이 값으로 겹침을 가립니다(PC 시계가 뒤로 가도 같은 표본이 두 번 나오지 않음).
+- **예상 파일 크기**(로봇 1대, 두 출처, 표본 20만 줄을 써서 잰 값: 색인 포함 줄당 133바이트(임무 없음)~243바이트(임무 ID 32자)): 계속 움직이면 1시간에 14,400줄 ≈ 1.9~3.5 MB, 하루 ≈ 46~84 MB. 가만히 있으면(5초마다 한 줄씩) 1시간에 1,440줄 ≈ 0.19~0.35 MB, 하루 ≈ 5~8 MB. 로봇 2대가 계속 움직이면 하루 92~168 MB라 하루 이틀이면 200 MB에 닿고, 그때는 7일보다 크기 한도가 먼저 걸립니다.
+
+`config/console.yaml` 설정 키(launch 인자는 없음. yaml을 고치거나 `-p 이름:=값`):
+
+| 키 | 기본 | 뜻 |
+|---|---|---|
+| `track_db_path` | `''` | 위치 기록 SQLite 파일 경로. 빈 값이면 파일을 쓰지 않음. 폴더는 미리 있어야 함 |
+| `track_rate_hz` | 2.0 | 로봇·출처마다 초당 남기는 표본 수 상한 |
+| `track_min_move_m`·`track_min_turn_deg` | 0.02·5.0 | 직전에 남긴 표본에서 이만큼 움직이거나 돌았을 때 남김 (0이면 초당 상한만 적용) |
+| `track_keepalive_sec` | 5.0 | 움직이지 않아도 이 간격으로는 남김 |
+| `track_memory_min` | 30.0 | 메모리에 두는 최근 구간(분) |
+| `track_keep_days`·`track_max_mb` | 7.0·200.0 | 파일 보관 기간(일)·크기 한도(MB) |
+| `track_queue_max` | 5000 | 쓰기 대기열 한도(줄, 정수) |
+
+숫자 값은 소수점을 붙여 씁니다(`-p track_keep_days:=3.0`). `3`처럼 정수로 주면 rclpy가 형이 다르다는 오류로 시작을 거부합니다(`track_queue_max`만 정수).
+
+`GET /api/track` 인자:
+
+| 인자 | 뜻 |
+|---|---|
+| `robot` | 로봇 ID. 모르는 ID면 빈 목록(오류 아님). `robot`과 `mission` 가운데 하나는 있어야 함 |
+| `since_ms`·`until_ms` | 시각 범위(UTC Unix ms, `since_ms` 이상 `until_ms` 미만). 하나만 줘도 됨. 둘 다 없으면 저장된 전부 |
+| `mission` | 임무 ID. 그 임무 ID가 적힌 표본의 범위. `since_ms`·`until_ms`와 함께 쓸 수 없음. `robot` 없이 주면 그 임무 ID가 적힌 모든 로봇을 로봇별로 묶어 줌 |
+| `source` | `odom` 또는 `robot_status`만 보기. 없으면 둘 다(구간이 출처별로 따로 나옴) |
+| `max_points` | 돌려줄 점 수 상한. 기본 2000, 1~20000 |
+
+응답(200): `segments`(시작 시각순. 구간마다 `source`·`frame_id`·`begin_reason`·`start_ms`·`end_ms`·`points`·`total_points`, 점마다 `t_ms`·`x`·`y`·`yaw`·`frame_id`·`source`·`pose_valid`·`mission`·`pair`. 임무 조회면 구간에도 `pair`가 있고, 응답에 그 임무 ID가 적힌 짝 구분 목록 `pairs`가 붙음 — `unknown`이 있으면 배정이 확인되지 않은 표본이 섞여 있다는 뜻), `invalid`(위치 무효로 받은 구간: `source`·`start_ms`·`end_ms`·`rows`. 무효 표본은 점으로 내보내지 않음), `range`(`since_ms`·`until_ms`. 임무 조회면 그 임무 표본의 처음~끝), `earliest_ms`(그 로봇의 저장된 가장 이른 시각, 없으면 `null`), `total_points`·`returned_points`·`max_points`·`thinned`(솎았으면 `true`)·`stride`·`truncated`, `read_from`(`memory` 또는 `file`), `file_error`(파일을 읽지 못해 메모리만 보냈을 때 사유), `robot`·`source`·`mission`(받은 인자). 점이 `max_points`를 넘으면 구간마다 첫 점·끝 점은 두고 고르게 솎습니다. 인자가 잘못됐으면(모르는 인자, 같은 인자 두 번, 숫자가 아닌 시각, 시작이 끝 이상, 범위 밖 `max_points`, 모르는 `source`, 표본 50만 줄을 넘는 범위) 400과 `{"error": "사유"}`입니다.
+
+`robot` 없이 `mission`만 준 응답(200): `{mission, source, file_error, robots: [로봇별로 위와 같은 응답…]}`. 그 임무 ID가 적힌 표본이 있는 로봇만 로봇 ID순으로 나오고(없으면 빈 목록), `max_points`는 로봇마다 따로 적용합니다.
+
+`GET /api/track/index` (목록) 인자는 모두 선택입니다: `robot`(없으면 설정된 로봇과 파일에 기록이 있는 로봇 전부), `since_ms`·`until_ms`(그 범위 안의 표본만 셈). 다른 인자·잘못된 값은 400 + 사유, 모르는 로봇은 빈 목록입니다. 응답(200): `robots`(`{로봇 ID: [항목…]}`, 항목은 처음 시각순), `robot`·`range`(받은 인자), `read_from`, `file_error`. 항목은 (임무 ID, 짝 구분)마다 하나입니다.
+
+| 항목의 키 | 뜻 |
+|---|---|
+| `mission`·`pair`·`pair_label` | 임무 ID(임무 없음이면 `null`), 짝 구분과 그 문구 |
+| `first_ms`·`last_ms`·`samples` | 처음·끝 시각과 표본 수 |
+| `breaks` | 끊긴 구간 수: 그 임무의 첫 표본 뒤에 입력 끊김·좌표계 바뀜·시계 역행·파일에 못 쓴 구간·관제 다시 띄움으로 구간이 나뉜 횟수(출처별로 세어 더함) |
+| `invalid_samples` | 위치 무효(`pose_valid` 거짓)로 받은 표본 수 |
+| `partial` | 「일부만 남음」: 보관 규칙으로 이 임무 기록의 앞이 지워졌으면 `true`. 파일을 쓰면 파일의 보관 기간·크기 정리 기준, 파일을 안 쓰면 메모리 보관 시간 기준. 「임무 없음」 항목은 늘 `false` |
+| `by_source` | 출처별 `{samples, first_ms, last_ms, invalid_samples, breaks}` |
+
+`/api/state`의 `track` 키(새 키. 기존 키는 그대로):
+
+| 키 | 뜻 |
+|---|---|
+| `mode`·`mode_label` | `memory`(「메모리만」), `file`(「파일 저장 중」), `stopped`(「파일 저장 멈춤」) |
+| `reason` | 저장이 멈춘 사유. 멈추지 않았으면 빈 글자 |
+| `file` | 파일 **이름만**(경로 전체는 내보내지 않음). 파일 저장을 껐으면 `null` |
+| `robots` | `{로봇 ID: {samples, first_ms, last_ms, rejected}}`. 메모리에 있는 표본 수와 가장 이른·늦은 시각(없으면 `null`), 숫자가 아닌 좌표라 버린 수 |
+| `dropped`·`written`·`queued`·`deleted` | 파일에 못 쓰고 버린 줄 수, 쓴 줄 수, 대기 중인 줄 수, 보관 규칙으로 지운 줄 수 (관제를 띄운 뒤부터) |
+| `file_robots`·`file_bytes` | 파일 안 로봇별 `{samples, first_ms}`와 파일에서 쓰고 있는 크기(바이트). 둘 다 마지막 보관 정리 때(1분마다) 센 값이라 그사이 쓴 것은 빠져 있음 |
+| `memory_min`·`keep_days`·`max_mb`·`rate_hz` | 지금 설정값 |
+
+확인한 것: 단위시험·노드 시험(가짜 메시지, 임시 폴더의 SQLite 파일), PC에서 노드를 띄우고 odom을 넣어 `/api/track`·`/api/track/index`·`/api/state` 조회와 종료 때 쓰기(12-30, 임무 없음 상태만). **확인하지 않은 것**: 실물 로봇, Gazebo, 실제 임무 서버와 붙여 임무 ID가 적히는 것(임무 상태는 시험에서 직접 넣음), `assigned_robot`에 값이 실제로 오는 경우, 며칠 동안 켜 둔 경우의 파일 크기와 정리 시간, 브라우저 화면(없음).
+
 ## HTTP API
 
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | GET | `/` | 관제 화면 |
 | GET | `/api/state` | 상태 (JSON, 아래 형태) |
+| GET | `/api/track?robot=r1[&since_ms=&until_ms=][&mission=][&source=][&max_points=]` | 로봇 위치 기록(작업 49). 인자와 응답은 「위치 기록 (작업 49)」. 잘못된 인자는 400 + 사유, 모르는 로봇·기록 없음은 200 + 빈 `segments`. `robot` 없이 `mission`만 주면 로봇별 묶음(`robots`) |
+| GET | `/api/track/index[?robot=][&since_ms=&until_ms=]` | 위치 기록 목록(작업 49): 로봇별 임무 ID, 처음·끝 시각, 표본 수, 끊긴 구간 수, 「일부만 남음」. 잘못된 인자는 400 + 사유 |
 | GET | `/api/map.png?seq=N` | 지도 그림(PNG, `X-Map-Seq`). 지도가 없거나 그릴 수 없으면 404, `seq`가 지금 번호와 다르면 404 + `X-Map-Seq`, `seq`가 숫자가 아니면 400 |
 | GET | `/api/cctv.jpg[?after=N]` | CCTV 마지막 영상. `/api/camera.jpg`와 같은 규칙·응답 코드(`robot` 인자 없음): `after` 없이 부르면 마지막 프레임(없으면 404), `after=N`이면 번호가 다른 새 프레임을 `camera_wait_sec`까지 기다려 200 JPEG + `X-Frame-Seq`, 없으면 204. `after`가 올바른 정수가 아니면 400, 변환 실패는 404 + `X-Frame-Seq`. `cctv_topic`이 빈 값(꺼짐)이면 404 |
 | GET | `/api/history/stats` | 임무 통계(작업 20). `mission_db_path`·`mission_db_paths`의 DB마다 `databases[]`에 따로(`total`·`ended`·`open`·`locked`·`results`·`success_rate`(없으면 null)·`final_reasons`·`seen_reasons`·`missions`). DB가 하나도 설정되지 않았으면 200 + `status: disabled`. 각 DB의 상태 문구 규칙은 이력과 같음 |
@@ -437,6 +509,7 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
 | `robot_console/mission_link.py` | C 연결. 지금은 `MockMissionLink`만 있음 |
 | `robot_console/console_node.py` | ROS 구독, 주기 처리, HTTP 서버 |
 | `robot_console/web_api.py` | HTTP 요청 판정과 핸들러 (ROS 없이 시험 가능) |
+| `robot_console/track_record.py` | 로봇 위치 기록: 줄이기, 끊김 구간, 로봇별·임무별 구분, 메모리 보관, SQLite 파일 저장과 보관 규칙, 조회·목록 (ROS 없이 시험 가능) |
 | `web/index.html` | 화면 (외부 라이브러리 없이 `/api/state`를 주기적으로 조회) |
 
 ## 아직 없는 것
@@ -451,4 +524,4 @@ launch 인자 `input_link`·`telemetry_version`·`telemetry_host`·`telemetry_po
     colcon test --packages-select robot_console
     colcon test-result --verbose --test-result-base build/robot_console
 
-`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_low_launch.py`는 중계 인자 넷의 yaml 값·인자 우선순위, 잘못된 설정에서 launch가 0이 아닌 값으로 끝나고 Ctrl+C에서는 0으로 끝나는 것, 비상 정지 확인 기한이 단조 시각으로만 정해지는 것을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를를, `test_display_fixes.py`는 미착용(확정) 수 옆 「위치 무효 N건 제외」 문구, 단조 시계 경과 값(벽시계가 뒤로 가도 줄지 않음), 「겹쳐 보임」 문구, 지도 위 줄이 두 줄일 때 프레임 줄 자리를 시험합니다. `test_source_status.py`는 영상 입력 이상일 때의 「판정 불가」 표시(지도 위 줄·목록·입력 연결 표가 같은 결론, 0명·판정 불가·단절 구분, 대상 표식을 그리지 않음), `source_status` 이름·숫자 문자열, `/api/state` 키 유지, 중계 2판 2대의 공통 칸을 시험합니다. `test_mission_extra.py`는 임무 서버 추가 상태 22개 키의 값별 문구·키 없음·모르는 값·틀린 형, 저장 경보 줄, 임무 서버의 실제 변환 함수(`d_link.d_state`) 출력이 화면 함수를 거친 결과를 시험합니다. `test_low_screen.py`는 꺼 둔 입력의 전문을 따로 세는 것(가짜 2판 중계), 큰 지도 이름표 배율과 자리 고르기, 요약 칸 여백, 「위치 무효 (로봇)」 줄바꿈 규칙을 시험합니다(작업 35).
+`test_console_state.py`는 단절 판정과 요청 단계 전이를, `test_mission_link.py`는 모의 C의 모드별 응답을, `test_console_fleet.py`는 로봇 목록·요청 대상·확인 필요 목록·상태 형태를, `test_console_launch.py`는 launch 인자가 노드에 넘어가는 방식(준 것만 전달, 잘못된 목록 거부)을, `test_low_launch.py`는 중계 인자 넷의 yaml 값·인자 우선순위, 잘못된 설정에서 launch가 0이 아닌 값으로 끝나고 Ctrl+C에서는 0으로 끝나는 것, 비상 정지 확인 기한이 단조 시각으로만 정해지는 것을, `test_robot_tags.py`는 같은 자리 로봇의 지도 이름표 겹침 계산과 로봇 카드 줄바꿈 규칙을, `test_web_api.py`는 HTTP 요청 판정과 응답 코드를, `test_estop_per_robot.py`는 로봇별 비상 정지(대상별 켬·반복·해제, 로봇별 확인 판정, 대상 거부, 실제 노드가 어느 토픽에 내는지, 로봇 1대·2대 화면 문구와 버튼)를를, `test_display_fixes.py`는 미착용(확정) 수 옆 「위치 무효 N건 제외」 문구, 단조 시계 경과 값(벽시계가 뒤로 가도 줄지 않음), 「겹쳐 보임」 문구, 지도 위 줄이 두 줄일 때 프레임 줄 자리를 시험합니다. `test_source_status.py`는 영상 입력 이상일 때의 「판정 불가」 표시(지도 위 줄·목록·입력 연결 표가 같은 결론, 0명·판정 불가·단절 구분, 대상 표식을 그리지 않음), `source_status` 이름·숫자 문자열, `/api/state` 키 유지, 중계 2판 2대의 공통 칸을 시험합니다. `test_mission_extra.py`는 임무 서버 추가 상태 22개 키의 값별 문구·키 없음·모르는 값·틀린 형, 저장 경보 줄, 임무 서버의 실제 변환 함수(`d_link.d_state`) 출력이 화면 함수를 거친 결과를 시험합니다. `test_low_screen.py`는 꺼 둔 입력의 전문을 따로 세는 것(가짜 2판 중계), 큰 지도 이름표 배율과 자리 고르기, 요약 칸 여백, 「위치 무효 (로봇)」 줄바꿈 규칙을 시험합니다(작업 35). `test_track_record.py`는 위치 기록의 표본 줄이기(가만히·움직일 때·시계가 뒤로 갈 때), 끊김 구간, 메모리 보관, 파일 저장 실패(쓸 수 없는 경로·깨진 파일·잠긴 파일·대기열 넘침)와 보관 기간·크기 한도, 조회 인자 검증을, `test_track_api.py`는 `GET /api/track`의 응답 코드와 실제 노드에서의 기록·`/api/state`의 `track` 키·기본 설정에서 파일이 생기지 않는 것·종료 때 남은 표본을 쓰는 것, `assigned_robot`에 따른 짝 구분을, `test_track_missions.py`는 로봇별·임무별 기록(로봇 2대가 서로 다른 임무, 임무 교체 시각의 표본, 임무 없음, 짝 모름), 목록과 「일부만 남음」, 임무 ID만으로 찾기, 파일 색인을 시험합니다(작업 49).
