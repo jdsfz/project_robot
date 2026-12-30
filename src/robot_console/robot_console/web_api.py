@@ -9,7 +9,8 @@ ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰�
   camera_wait(robot_id, after)(번호, JPEG 또는 None)·없으면 None·모르는 로봇이면 KeyError,
   cctv_jpeg()·cctv_wait(after)(CCTV판, 꺼져 있으면 KeyError),
   history_missions(query, limit, since_ms, until_ms)·history_mission(mid)(임무 이력 dict, 작업 18)·
-  history_stats()(작업 20),
+  history_stats()(작업 20), track_query(**인자)(위치 기록 dict, 범위가 너무 넓으면 ValueError, 작업 49),
+  track_index(**인자)(로봇별 임무 기록 목록 dict, 작업 49 R13),
   max_body_bytes, body_read_timeout, get_logger()
 
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
@@ -33,6 +34,7 @@ from urllib.parse import parse_qs
 
 from robot_console.camera_frames import parse_after
 from robot_console.mission_history import check_mid, check_range, parse_limit, parse_ms
+from robot_console.track_record import parse_index_query, parse_query
 
 JSON_TYPE = 'application/json'
 _DIGITS = re.compile(r'[0-9]+')
@@ -150,6 +152,10 @@ def make_handler(node):
                 self._send(200, node.history_stats())
             elif path in ('/api/history/missions', '/api/history/mission'):
                 self._history(path, query)
+            elif path == '/api/track':
+                self._track(query)
+            elif path == '/api/track/index':
+                self._track_index(query)
             elif path == '/api/cctv.jpg':
                 self._cctv(query)
             elif path == '/api/camera.jpg':
@@ -169,6 +175,35 @@ def make_handler(node):
                     self._send(200, jpg, 'image/jpeg')
             else:
                 self._send(404, {'error': 'not found'})
+
+        def _track(self, query):
+            """
+            로봇 위치 기록 조회 (작업 49 R7).
+
+            GET /api/track?robot=&since_ms=&until_ms=&mission=&source=&max_points=
+
+            인자가 잘못됐거나 범위가 너무 넓으면 400과 사유. 모르는 로봇·기록 없음은 200과 빈 구간 목록이다.
+            robot 없이 mission만 주면 그 임무 ID가 적힌 모든 로봇의 결과를 robots 목록으로 묶어 준다 (R13 e).
+            """
+            try:
+                result = node.track_query(**parse_query(parse_qs(query, keep_blank_values=True)))
+            except ValueError as e:
+                self._send(400, {'error': str(e)})
+                return
+            self._send(200, result)
+
+        def _track_index(self, query):
+            """
+            로봇별로 기록이 있는 임무 목록 (작업 49 R13 d).
+
+            GET /api/track/index?robot=&since_ms=&until_ms= (모두 선택). 인자가 잘못됐으면 400과 사유.
+            """
+            try:
+                args = parse_index_query(parse_qs(query, keep_blank_values=True))
+            except ValueError as e:
+                self._send(400, {'error': str(e)})
+                return
+            self._send(200, node.track_index(**args))
 
         def _history(self, path, query):
             """

@@ -54,7 +54,7 @@ from rclpy.impl.implementation_singleton import rclpy_implementation
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.serialization import deserialize_message
-from robot_console import mission_history, mission_stats, telemetry_link
+from robot_console import mission_history, mission_stats, telemetry_link, track_record
 from robot_console.camera_frames import FrameStore, RESULT_FRAME
 from robot_console.camera_image import (
     check_camera_wait, check_reliability, check_transport, compressed_to_jpeg, compressed_value,
@@ -62,8 +62,8 @@ from robot_console.camera_image import (
 from robot_console.console_state import (
     all_reason_labels, apply_link_event, AutoOffWatch, build_state, CCTV_OBSERVATIONS,
     check_request_target, check_string_list, ESTOP_REFUSED_KINDS, FLEET_KINDS, InputMonitor,
-    KIND_HINTS, KIND_LABELS, LINK_LABELS, NO_A_KINDS, odom_value, parse_robots, RequestTracker,
-    ROBOT_INPUTS, SHARED_INPUTS_ALL)
+    KIND_HINTS, KIND_LABELS, LINK_LABELS, LINK_OK, NO_A_KINDS, odom_value, parse_robots,
+    RequestTracker, ROBOT_INPUTS, SHARED_INPUTS_ALL)
 from robot_console.estop import (
     CONF_NONE, CONF_UNCONFIRMED, EstopFleet, KIND_LABELS_RELAY, overall_confirmation, REPEAT_SEC)
 from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
@@ -271,6 +271,32 @@ class ConsoleNode(Node):
         self.mission_db_path = p('mission_db_path', '').value
         # 작업 20 (D-14): 통계에 더할 DB 경로 목록 (실행·환경을 구분해 따로 세려고). 빈 문자열은 무시한다.
         self.mission_db_paths = [x for x in p('mission_db_paths', ['']).value if x]
+        # 작업 49: 로봇 위치 기록. track_db_path가 빈 값(기본)이면 메모리에만 두고 파일을 만들지 않는다.
+        # TODO(미확정: 작업 49 지시서의 출발값) 주기·거리·각도·보관 값은 실물에서 재지 않았다
+        try:
+            track_config = track_record.TrackConfig(
+                db_path=p('track_db_path', '').value,
+                rate_hz=p('track_rate_hz', 2.0).value,
+                min_move_m=p('track_min_move_m', 0.02).value,
+                min_turn_deg=p('track_min_turn_deg', 5.0).value,
+                keepalive_sec=p('track_keepalive_sec', 5.0).value,
+                memory_min=p('track_memory_min', 30.0).value,
+                keep_days=p('track_keep_days', 7.0).value,
+                max_mb=p('track_max_mb', 200.0).value,
+                queue_max=p('track_queue_max', 5000).value)
+            track_record.check_db_path(track_config.db_path,
+                                       [self.mission_db_path] + self.mission_db_paths)
+        except ValueError as e:
+            self.get_logger().error(str(e))
+            raise
+        # 끊김 기준은 화면의 입력 단절 기한과 같은 값을 쓴다 (화면이 「단절」로 보인 구간이 기록에서도 빈다)
+        self.track = track_record.TrackRecorder(
+            track_config, [r.robot_id for r in self.robots],
+            {track_record.SOURCE_ODOM: t['odom'], track_record.SOURCE_STATUS: t['robot_status']},
+            track_record.TrackStore(track_config).start() if track_config.db_path else None)
+        self._track_reason = None      # 마지막으로 로그한 저장 멈춤 사유
+        # 마지막으로 받은 임무 상태의 (임무 ID, 배정 로봇). 없으면 None
+        self._track_mission_state = (None, None)
         self.map_seq = 0
         self.map_msg = None            # (seq, 검증을 통과한 OccupancyGrid 값) 또는 None
         self.map_png_cache = None      # (seq, png)
@@ -608,9 +634,63 @@ class ConsoleNode(Node):
 
     def on_odom(self, robot_id, msg):
         pose, twist = msg.pose.pose, msg.twist.twist
-        self._received(robot_id, 'odom', odom_value(
+        value = odom_value(
             pose.position, pose.orientation, twist.linear, twist.angular,
-            msg.header.frame_id, stamp_to_sec(msg.header.stamp)))
+            msg.header.frame_id, stamp_to_sec(msg.header.stamp))
+        self._received(robot_id, 'odom', value)
+        now = time.monotonic()
+        with self.lock:
+            mission, pair = self._track_mission(robot_id, now)
+        # 작업 49: 화면에 보인 값(반올림한 것) 그대로 위치 기록에 넣는다. odom에는 pose_valid가 없다(None)
+        self.track.add(robot_id, track_record.SOURCE_ODOM, now, time.time(),
+                       (value['x'], value['y'], value['yaw']), value['frame_id'], None, mission,
+                       pair)
+
+    def _track_mission(self, robot_id, now):
+        """
+        이 로봇의 위치 표본에 적을 (임무 ID, 짝 구분)을 돌려준다 (작업 49 R13 b). 없으면 (None, None).
+
+        임무와 로봇의 짝은 임무 상태 전문의 assigned_robot으로만 안다. 그 값이 이 로봇이면 「배정됨」, 설정된
+        다른 로봇이면 이 로봇에는 임무가 없는 것이고, 값이 없거나 설정에 없는 이름이면 추측하지 않고
+        「짝 모름」으로 적는다(임무 ID는 그때 열려 있던 임무). 임무 상태가 수신 중이 아니면 적지 않는다.
+        모의 연결의 임무 ID는 관제가 만든 값이라 적지 않는다. self.lock을 쥔 채 부른다.
+        """
+        mid, assigned = self._track_mission_state
+        if (mid is None or self.link.source == 'mock'
+                or self.shared.status('mission', now) != LINK_OK):
+            return None, None
+        if assigned == robot_id:
+            return mid, track_record.PAIR_ASSIGNED
+        if assigned in self.robot_ids:
+            return None, None
+        return mid, track_record.PAIR_UNKNOWN
+
+    def _track_log(self):
+        """위치 기록 파일 저장이 멈추거나 다시 될 때 한 번씩만 로그한다."""
+        if self.track.store is None:
+            return
+        view = self.track.store.view()
+        reason = view['reason'] if view['mode'] == track_record.MODE_STOPPED else ''
+        if reason == self._track_reason:
+            return
+        self._track_reason = reason
+        if reason:
+            self.get_logger().warning(
+                f'위치 기록 파일 저장 멈춤 ({view["file"]}): {reason}. 메모리 기록과 화면은 그대로 동작합니다')
+        else:
+            self.get_logger().info(f'위치 기록 파일 저장 중: {view["file"]}')
+
+    def track_query(self, **query):
+        """위치 기록 조회 (웹 스레드). 인자는 track_record.parse_query가 만든 것이다."""
+        if query['robot_id'] is None:
+            # 임무 ID만 왔다: 그 임무 ID가 적힌 모든 로봇을 로봇별로 묶는다 (R13 e)
+            return self.track.query_mission(query['mission'], query['source'],
+                                            query['max_points'])
+        return self.track.query(**query)
+
+    def track_index(self, **query):
+        """로봇별 임무 기록 목록 (웹 스레드, R13 d). 인자는 track_record.parse_index_query가 만든 것이다."""
+        return self.track.index(**query)
 
     def on_stop_reason(self, robot_id, msg):
         self._received(robot_id, 'stop_reason', stop_reason_value(msg.data))
@@ -626,9 +706,17 @@ class ConsoleNode(Node):
             now = time.monotonic()
             monitor.received('robot_status', now, wall, value)
             monitor.received('battery', now, wall, value['battery'])
+            mission, pair = self._track_mission(robot_id, now)
+        # 작업 49: 로봇 상태 전문의 pose를 좌표계·pose_valid와 함께 받은 그대로 위치 기록에 넣는다
+        pose = value['pose']
+        self.track.add(robot_id, track_record.SOURCE_STATUS, now, wall,
+                       (pose['x'], pose['y'], pose['yaw']), pose['frame_id'],
+                       value['pose_valid'], mission, pair)
 
     def tick(self):
         now, wall = time.monotonic(), time.time()
+        self.track.tick(now)
+        self._track_log()
         self._camera_fallback_tick()
         self._cctv_fallback_tick()
         logs = []
@@ -747,6 +835,10 @@ class ConsoleNode(Node):
     def _on_mission_state(self, value, now, wall):
         """C 임무 state 한 건을 기록하고 자동 모드가 요청 없이 꺼졌는지 본다."""
         self.shared.received('mission', now, wall, value)
+        mid = value.get('mission_id') if isinstance(value, dict) else None
+        robot = value.get('assigned_robot') if isinstance(value, dict) else None
+        self._track_mission_state = (mid if isinstance(mid, str) and mid else None,
+                                     robot if isinstance(robot, str) and robot else None)
         if isinstance(value, dict):
             # 앞뒤 비교는 단조 시각으로 한다 (작업 28 R3: 벽시계가 뒤로 가면 요청이 켜짐보다 먼저로 보인다)
             self.auto_watch.observe(value.get('auto_mode'), value.get('auto_off_reasons'),
@@ -855,6 +947,8 @@ class ConsoleNode(Node):
         for rid, r in state['robots'].items():
             cam = r['inputs']['camera']
             cam['rx_hz'] = None if cam['status'] == 'never' else self.frames.rx_hz(rid)
+        # 작업 49 R8: 위치 기록 상태 (키 추가만). 파일은 이름만 싣는다
+        state['track'] = self.track.view()
         return state
 
     def submit(self, kind, mission_id, operator, robot_id=None, hold_id=None, args=None):
@@ -1013,5 +1107,8 @@ def main():
                 node.get_logger().warning('C 임무 연결 스레드가 2 s 안에 끝나지 않음')
             node.server.shutdown()
             node.server.server_close()
+            # 작업 49: 남은 위치 표본을 파일에 쓰고 닫는다 (조회가 더 오지 않게 HTTP 서버를 닫은 뒤에)
+            if not node.track.close(2.0):
+                node.get_logger().warning('위치 기록 쓰기 스레드가 2 s 안에 끝나지 않음')
             node.destroy_node()
         rclpy.try_shutdown()
