@@ -121,24 +121,36 @@
   .cnt { background:var(--acc); color:var(--on-acc); border-radius:7px; padding:0 7px; font-size:12px; }
   .cnt.zero { background:var(--mute2); color:var(--sub); }
   .ph p { margin:3px 0 0; color:var(--sub); font-size:12px; }
-  .tabs { display:flex; gap:4px; padding:4px 14px 8px; }
-  .tabs button, .seg button { flex:1; padding:5px 0; border:1px solid var(--line); border-radius:8px; font-size:12px; color:var(--sub); background:var(--card); }
-  .tabs button.on, .seg button.on { background:var(--mute); color:var(--ink); font-weight:600; }
-  .seg { display:flex; gap:4px; padding:0 14px 8px; }
+  /* 작업 54 B3: 탭 줄(보는 목록을 바꿈)과 그 아래 구분 줄(목록을 거름)은 다른 종류라 모양을 다르게 한다.
+     탭은 테두리 없는 글자 아래 밑줄(고른 탭은 굵은 밑줄·굵은 글자), 구분은 작은 알약 칸(고른 칸은 채움·굵은 글자·진한 테두리) */
+  .tabs { display:flex; margin:4px 14px 9px; border-bottom:1px solid var(--line); }
+  .tabs button { flex:1; padding:5px 0 6px; border:0; border-bottom:3px solid var(--card); border-radius:0; font-size:12.5px; color:var(--sub); background:none; }
+  .tabs button.on { color:var(--ink); font-weight:700; border-bottom-color:var(--acc); }
+  .seg { display:flex; gap:5px; padding:0 14px 8px; }
+  .seg button { flex:1; padding:2px 0; border:1px solid var(--line); border-radius:999px; font-size:11.5px; color:var(--sub); background:var(--card); }
+  .seg button.on { background:var(--mute); color:var(--ink); font-weight:600; border-color:var(--line-strong); }
   .list { overflow:auto; padding:0 12px 12px; display:flex; flex-direction:column; gap:9px; min-height:0; flex:1; }
   .empty { color:var(--sub); font-size:12.5px; padding:14px 4px; text-align:center; }
   .nd { border:1px solid var(--line); border-radius:12px; padding:10px 12px; background:var(--card); }
   .nd.hot { border:1.5px solid var(--acc); box-shadow:0 6px 18px var(--acc-glow); }
-  .nd.click { cursor:pointer; }
+  /* 작업 54 B2: 눌리는 카드(로봇 선택·임무 열기)는 오른쪽에 화살표를 두어 안 눌리는 카드와 모양으로 가른다.
+     화살표는 카드 오른쪽 안여백에 두어 내용 폭을 줄이지 않는다. Tab으로 닿고(tabindex) 초점 테두리가 보인다. 눌러도 할 일이 없는 카드에는 click을 붙이지 않는다 */
+  .nd.click, .nd.hist { cursor:pointer; position:relative; }
+  .nd.click::after, .nd.hist::after { content:'›'; position:absolute; right:2px; top:50%; transform:translateY(-50%); font-size:17px; line-height:1; color:var(--sub); }
+  .nd.click:hover, .nd.hist:hover { border-color:var(--line-strong); }
+  .nd.click:hover::after, .nd.hist:hover::after, .nd.click:focus-visible::after, .nd.hist:focus-visible::after { color:var(--ink); }
+  .nd.click:focus-visible, .nd.hist:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
   .nd .who { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--sub); flex-wrap:wrap; }
   .nd .who b { color:var(--ink); font-weight:600; }
   .nd .due { margin-left:auto; font-size:12px; }
-  .nd h3 { margin:5px 0 7px; font-size:14px; }
+  /* 작업 54 B4: 띄어쓰기 없는 긴 값(대상 키·임무 ID)은 칸 폭에서 줄바꿈한다 (가로 스크롤 없음) */
+  .nd h3 { margin:5px 0 7px; font-size:14px; overflow-wrap:anywhere; }
+  .nd .why { overflow-wrap:anywhere; }
   .facts { display:grid; grid-template-columns:repeat(3,1fr); border:1px solid var(--line); border-radius:9px; }
   .facts div { padding:6px 8px; min-width:0; } .facts div + div { border-left:1px solid var(--line); }
   .facts small { display:block; color:var(--sub); font-size:11px; } .facts b { font-size:12.5px; display:block; overflow-wrap:anywhere; }
   .facts em { display:block; font-style:normal; font-size:11px; color:var(--faint); }
-  .nd.hist { cursor:pointer; padding:8px 11px; }
+  .nd.hist { padding:8px 11px; }
   .hist-head { font-size:11.5px; color:var(--sub); line-height:1.5; border:1px solid var(--line); border-radius:10px; padding:7px 10px; background:var(--sunk); word-break:break-all; }
   .hist-bar { display:flex; gap:5px; align-items:center; }
   .hist-bar input { flex:1; min-width:0; padding:4px 7px; border:1px solid var(--line); border-radius:7px; font-size:12px; }
@@ -368,16 +380,28 @@
   .ops .ag .ab small { white-space:normal; }
   .ops .ab.busy { border-style:dashed; border-color:var(--wait-line); background:var(--wait-soft); color:var(--wait-ink); }
   .ops .ab.busy small { color:var(--wait-ink); }
-  .ops .arow { display:flex; align-items:center; gap:6px; font-size:12px; padding-top:7px; border-top:1px solid var(--line-soft); white-space:nowrap; }
+  /* 작업 54 B1: 상태 글이 길어 한 줄에 못 들어가면 요청 버튼 묶음이 다음 줄(오른쪽)로 내려간다. 칸 밖으로 나가지 않는다 */
+  .ops .arow { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; font-size:12px; padding-top:7px; border-top:1px solid var(--line-soft); white-space:nowrap; }
+  .ops .arow .pill { min-width:0; max-width:100%; white-space:normal; }
   .ops .arow .sw { margin-left:auto; display:flex; gap:4px; }
   .ops .arow .sw button { border:1px solid var(--line-strong); background:var(--card); border-radius:8px; padding:4px 9px; font-size:11.5px; font-weight:600; color:var(--ink); }
   .ops .arow .sw button.busy { border-style:dashed; border-color:var(--wait-line); background:var(--wait-soft); color:var(--wait-ink); }
-  .ops .asub { font-size:11px; color:var(--wait-ink); margin-top:-3px; }
+  .ops .asub { font-size:11px; color:var(--wait-ink); margin-top:2px; }
+  /* 작업 54 B5: 자동 출동 안내 줄은 조작 칸 맨 위에 둔다. 조작 칸은 아래에 붙어 있어, 버튼 아래에 줄이 생기면 요청 버튼이 그만큼 올라간다.
+     맨 위에 두면 줄이 몇 개든 칸 위쪽만 늘고 그 아래(임무 줄·요청 버튼·자동 출동 줄)는 제자리다. 글은 줄이지 않고 줄바꿈한다 */
+  .ops #fleet-notes { padding-bottom:5px; border-bottom:1px solid var(--line-soft); overflow-wrap:anywhere; }
+  .ops #fleet-notes:empty { display:none; }
+  .ops #fleet-notes .asub:first-child { margin-top:0; }
   .note { text-align:center; font-size:11.5px; color:var(--sub); }
 
   table.obs { width:100%; border-collapse:collapse; font-size:12px; }
   table.obs th, table.obs td { padding:4px 5px; border-bottom:1px solid var(--line-soft); text-align:left; vertical-align:top; }
-  table.obs th { color:var(--sub); font-weight:600; }
+  table.obs th { color:var(--sub); font-weight:600; white-space:nowrap; }
+  /* 작업 54 B4: 한글은 낱말 단위로만 줄바꿈한다 (「위치 무/효」처럼 낱말 중간에서 끊기지 않게). 한 낱말이 칸보다 길 때만 끊는다 */
+  table.obs th, table.obs td { word-break:keep-all; overflow-wrap:break-word; }
+  /* 작업 54 B4 r1: 사유 코드(ambiguous_association 등)는 열로 두면 표가 목록보다 넓어진다. 관측 줄 바로 아래 줄에 따로 두고, 그래도 길면 줄 안에서 끊는다 */
+  table.obs tr.has-why td { border-bottom:0; padding-bottom:0; }
+  table.obs tr.obs-why td { padding-top:1px; overflow-wrap:anywhere; }
 
   /* 확인 창 */
   #dlg { position:fixed; inset:0; background:var(--veil); display:none; place-items:center; z-index:10; }
@@ -434,8 +458,13 @@
     .ops .ab { padding:3px 10px; }
     .ops .ab.big { padding:5px 12px; font-size:13.5px; }
     .ops .ag .ab { line-height:1.2; }
-    .ops .arow { padding-top:4px; }
-    .ops .arow .sw button { padding:2px 9px; }
+    /* 작업 54 B1 r1: 낮은 화면에서는 자동 출동 줄을 늘 한 줄로 둔다. 상태 글 길이에 따라 줄 수가 바뀌면 위의 요청 버튼이 움직인다.
+       글·버튼 여백을 줄여 모든 상태 글이 들어가게 하고, 그래도 넘치면 알약만 말줄임한다(전체 글은 title) */
+    .ops .arow { padding-top:4px; flex-wrap:nowrap; gap:4px; }
+    .ops .arow > b { flex:none; }
+    .ops .arow .pill { display:block; flex:0 1 auto; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:1px 6px; font-size:11px; }
+    .ops .arow .sw { flex:none; gap:3px; }
+    .ops .arow .sw button { padding:2px 5px; }
     .ops .note { line-height:1.2; }
     .tl { display:none; }
     /* 오른쪽 상세: 상태 줄이 3줄이어도 위치 칸의 프레임 표기(map (A))가 버튼 영역에 가리지 않게 세로 간격만 줄인다 */
@@ -571,6 +600,7 @@
         <div class="tl" id="timeline"></div>
       </div>
       <div class="ops">
+        <div id="fleet-notes"></div>
         <div class="ctx"><span id="ctx-robot"></span><span class="v" id="ctx-mission">임무 <b class="mono">없음</b></span><span class="v">· 운영자 <b id="ctx-operator">없음</b></span><button type="button" id="who-toggle" aria-expanded="false" aria-controls="who-edit">변경</button></div>
         <div class="who" id="who-edit" hidden><label>운영자 <input id="operator"></label><label>임무 ID <input id="mission-id"></label></div>
         <div id="robot-buttons"></div>
@@ -971,8 +1001,12 @@ function stagePill(r) {
   if (r.stage === 'c_accepted') return '<span class="pill p-wait">◔ 로봇 확인 대기</span>';
   return '<span class="pill p-wait">◔ 임무 서버 응답 대기</span>';
 }
+// 눌리는 카드에 붙이는 속성 (작업 54 B2): Tab으로 닿고 보조 기기가 버튼으로 읽는다. Enter·Space 처리는 아래 keydown·keyup
+const PRESS_CARD = ' tabindex="0" role="button"';
 function requestCard(s, r, extra = '') {
-  return `<div class="nd click" data-robot="${esc(r.robot_id ?? '')}"><div class="who">${stagePill(r)}<b>${badge(s, r.robot_id)} ${esc(r.kind_label)}</b>` +
+  // 작업 54 B2: 로봇이 있는 요청만 눌린다(그 로봇 선택). 로봇 없는 요청(승인·전체 자동)은 눌러도 할 일이 없어 눌리는 표시를 붙이지 않는다
+  const press = r.robot_id ? ` click" data-req="${esc(r.request_id)}"${PRESS_CARD}` : '"';
+  return `<div class="nd${press} data-robot="${esc(r.robot_id ?? '')}"><div class="who">${stagePill(r)}<b>${badge(s, r.robot_id)} ${esc(r.kind_label)}</b>` +
     `<span class="due mono">${esc(r.request_id)}</span></div><h3>${esc(r.stage_label)}</h3>${stageCells(s, r)}${extra}</div>`;
 }
 
@@ -1003,7 +1037,7 @@ function attentionCard(s, it) {
     // C state.recovering이 참일 때만 서버가 만든다. reason은 C 값 그대로 (작업 10 R6)
     const who = it.robot_id ? badge(s, it.robot_id) : '<span class="rb all">임무 서버</span>';
     const old = it.stale ? ' <span class="bad-t">(임무 서버 연결 단절, 마지막 값)</span>' : '';
-    return `<div class="nd hot${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">복구 잠금</span><b>${who} 운영자 복구 필요</b>` +
+    return `<div class="nd hot${it.robot_id ? ' click' : ''}"${it.robot_id ? ` data-att="${esc(it.kind)}"${PRESS_CARD}` : ''} data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">복구 잠금</span><b>${who} 운영자 복구 필요</b>` +
       `<span class="due mono">${esc(it.phase || '')}</span></div><h3>${esc(it.mission_id || '임무 ID 없음')}${old}</h3>` +
       `<div class="facts"><div><small>임무 서버 사유</small><b>${esc(reasonText(it.reason) || '제공 안 됨')}</b></div>` +
       `<div><small>배정 로봇</small><b>${it.robot_id ? badge(s, it.robot_id) : '<span class="off-t">제공 안 됨</span>'}</b></div></div>` +
@@ -1022,7 +1056,7 @@ function attentionCard(s, it) {
   if (it.kind === 'input_stale') {
     const names = it.inputs.map((n) => (it.robot_id == null ? (s.shared[n] || {}).label : INPUT_SHORT[n]) || n);
     const who = it.robot_id == null ? '<span class="rb all">공통</span>' : badge(s, it.robot_id);
-    return `<div class="nd${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">⨯ 단절</span><b>${who} 입력 끊김</b>` +
+    return `<div class="nd${it.robot_id ? ' click' : ''}"${it.robot_id ? ` data-att="${esc(it.kind)}"${PRESS_CARD}` : ''} data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">⨯ 단절</span><b>${who} 입력 끊김</b>` +
       `<span class="due bad-t mono">${ago}</span></div><h3>${esc(names.join(' · '))} 수신 없음</h3>` +
       `<div class="why">마지막 ${hms(it.since)} · 마지막 값은 흐리게 남깁니다.${relayAttentionNote(s, it)}</div></div>`;
   }
@@ -1076,12 +1110,14 @@ function obsGroupHtml(title, ob, isCctv) {
   // 작업 34 R3: 지도 위 줄과 같은 판단. 정상 영상의 빈 목록은 0명, 영상 이상은 판정 불가(0명 아님)
   const verdict = obsVerdict(ob);
   const rows = v.observations.length === 0
-    ? `<tr><td colspan="5" class="${verdict.kind === 'ok' ? 'off-t' : 'unk-t'}">${verdict.kind === 'ok' ? '정상 영상, 대상 미검출 (0명)' : `판정 불가 — ${esc(verdict.text)}: 관측 없음`}</td></tr>`
-    : v.observations.map((o) => `<tr><td class="mono">${o.track_id}</td><td>${esc(o.track_state)}</td>` +
+    ? `<tr><td colspan="4" class="${verdict.kind === 'ok' ? 'off-t' : 'unk-t'}">${verdict.kind === 'ok' ? '정상 영상, 대상 미검출 (0명)' : `판정 불가 — ${esc(verdict.text)}: 관측 없음`}</td></tr>`
+    : v.observations.map((o) => `<tr${o.helmet_reason ? ' class="has-why"' : ''}><td class="mono">${o.track_id}</td><td>${esc(o.track_state)}</td>` +
       `<td><b style="color:${helmetColor(o.helmet_confirmed)}">${esc(helmetText(o.helmet_confirmed))}</b><br><span class="off-t">${esc(helmetText(o.helmet))} ${o.confidence}</span></td>` +
-      `<td class="mono">${o.position_valid ? o.position.join(', ') : '<span class="off-t">위치 무효</span>'}</td><td class="off-t">${esc(o.helmet_reason)}</td></tr>`).join('');
+      `<td class="mono">${o.position_valid ? o.position.join(', ') : '<span class="off-t">위치 무효</span>'}</td></tr>` +
+      // 작업 54 B4 r1: 사유는 있을 때만 관측 줄 아래 줄에 둔다 (열로 두면 긴 코드 때문에 표가 목록 밖으로 나간다)
+      (o.helmet_reason ? `<tr class="obs-why"><td></td><td colspan="3" class="off-t">사유 ${esc(o.helmet_reason)}</td></tr>` : '')).join('');
   return head + `<div class="${ob.status === 'ok' ? '' : 'old'}" data-obs="${isCctv ? 'cctv' : 'onboard'}"><div class="why">source ${esc(v.source_status)} · ${esc(v.camera_id)} · frame ${esc(v.frame_id)}</div>` +
-    `<table class="obs"><tr><th>track</th><th>추적</th><th>안전모(확정)</th><th>위치</th><th>사유</th></tr>${rows}</table></div>`;
+    `<table class="obs"><tr><th>track</th><th>추적</th><th>안전모(확정)</th><th>위치</th></tr>${rows}</table></div>`;
 }
 function renderLeft(s) {
   const att = s.attention;
@@ -1228,7 +1264,7 @@ function histListHtml(d) {
   if (d.events && d.events.ok === false) return html;
   if (d.unreadable_rows) html += `<div class="why bad-t">읽을 수 없음: 임무 번호를 알 수 없는 기록 ${d.unreadable_rows}줄</div>`;
   const shown = d.missions.map((m) =>
-    `<div class="nd hist" data-hist-mid="${esc(m.mid)}"><div class="who"><b class="mono">${esc(m.mid)}</b>` +
+    `<div class="nd hist" data-hist-mid="${esc(m.mid)}"${PRESS_CARD}><div class="who"><b class="mono">${esc(m.mid)}</b>` +
     `<span class="due mono">${m.events}건</span></div>` +
     `<div class="why">단계 <b class="mono">${esc(fv(m.phase))}</b> · 결과 ${esc(fv(m.result))} · 사유 ${reasonCell(m.reason)} · 방식 ${esc(fv(m.mode))}</div>` +
     `<div class="why">처음 기록 PC 시각 ${wallCell(m.first_wall_ms)} · 실행 ${runCell(m.first_run_id)}</div>` +
@@ -2500,6 +2536,9 @@ function renderWho() {
   const holdId = hold && hold.hold_id;
   const mono = (v) => `<b class="mono">${esc(v || '없음')}</b>`;
   $('ctx-mission').innerHTML = !holdId ? `임무 ${mono(input)}` : `승인 대기 ${mono(holdId)} · 취소·수령 임무 ${mono(input)}`;
+  // 작업 54 B1: 이 줄은 길면 말줄임된다. 전체 값은 title로 본다 (같은 값이면 다시 쓰지 않는다)
+  const whole = $('ctx-mission').textContent;
+  if ($('ctx-mission').title !== whole) $('ctx-mission').title = whole;
   $('ctx-operator').textContent = $('operator').value || '없음';
 }
 function renderButtons(s, rid, r) {
@@ -2533,9 +2572,11 @@ function renderButtons(s, rid, r) {
   const busyFleet = fleet.map((k) => [k, activeRequest(s, null, k)]).filter(([, q]) => q);
   const ms = s.shared.mission;
   const am = ms.value && typeof ms.value.auto_mode === 'boolean' ? ms.value.auto_mode : null;
-  const autoPill = am === null ? '<span class="pill p-off">임무 서버 상태 제공 안 됨</span>'
-    : ms.status !== 'ok' ? `<span class="pill p-bad">${am ? '켜짐' : '꺼짐'} (단절, ${hms(ms.last_received)} 값)</span>`
-      : am ? '<span class="pill p-ok">● 켜짐 (임무 서버 상태)</span>' : '<span class="pill p-off">꺼짐 (임무 서버 상태)</span>';
+  // 알약 글은 title에도 둔다 (작업 54 B1 r1: 낮은 화면에서 한 줄에 못 들어가 말줄임될 때 전체 글을 볼 수 있게)
+  const [autoCls, autoText] = am === null ? ['p-off', '임무 서버 상태 제공 안 됨']
+    : ms.status !== 'ok' ? ['p-bad', `${am ? '켜짐' : '꺼짐'} (단절, ${hms(ms.last_received)} 값)`]
+      : am ? ['p-ok', '● 켜짐 (임무 서버 상태)'] : ['p-off', '꺼짐 (임무 서버 상태)'];
+  const autoPill = `<span class="pill ${autoCls}" title="${esc(autoText)}">${esc(autoText)}</span>`;
   const off = s.auto_off_unrequested;
   const offNote = off ? `<div class="asub bad-t"><b>⚠ 자동 모드 꺼짐 (요청 없음)</b> ${hms(off.wall)} · 사유 ${esc(off.reasons.length ? off.reasons.map(reasonText).join(', ') : '제공 안 됨')}</div>` : '';
   const offReasonNote = offReasonHtml(ms, am, off);
@@ -2544,7 +2585,9 @@ function renderButtons(s, rid, r) {
   const holdNote = am === true && autoHold.length ? `<div class="asub bad-t">자동 출동 보류 사유: ${esc(autoHold.map(reasonText).join(', '))}</div>` : '';
   $('fleet-buttons').innerHTML = `<div class="arow"><b>전체 자동 출동</b>${autoPill}<span class="sw">` +
     fleet.map((k) => `<button class="${activeRequest(s, null, k) ? 'busy' : ''}" data-ask="${esc(k)}" data-robot="">${esc(short[k] || s.request_kinds[k])} 요청</button>`).join('') +
-    `</span></div>` + offNote + offReasonNote + holdNote + busyFleet.map(([k, q]) => `<div class="asub">전체 ${label(k)} 요청 진행 중 · ${stageNote(s, q)}</div>`).join('');
+    `</span></div>`;
+  // 작업 54 B5: 안내 줄은 버튼 아래가 아니라 조작 칸 맨 위(#fleet-notes)에 둔다 (줄이 생겨도 요청 버튼 자리가 안 바뀜)
+  $('fleet-notes').innerHTML = offNote + offReasonNote + holdNote + busyFleet.map(([k, q]) => `<div class="asub">전체 ${label(k)} 요청 진행 중 · ${stageNote(s, q)}</div>`).join('');
   renderWho();
 }
 
@@ -2553,7 +2596,7 @@ function renderButtons(s, rid, r) {
 function offReasonHtml(ms, am, off) {
   const reasons = ms.value && Array.isArray(ms.value.auto_off_reasons) ? ms.value.auto_off_reasons.filter((x) => typeof x === 'string' && x) : [];
   if (am !== false || !reasons.length || off) return '';
-  return `<div class="asub bad-t">꺼진 사유: ${esc(reasons.map(reasonText).join(', '))}${ms.status !== 'ok' ? ` (단절, ${hms(ms.last_received)} 값)` : ''}</div>`;
+  return `<div class="asub bad-t">자동 출동 꺼진 사유: ${esc(reasons.map(reasonText).join(', '))}${ms.status !== 'ok' ? ` (단절, ${hms(ms.last_received)} 값)` : ''}</div>`;
 }
 
 function renderTop(s) {
@@ -2896,6 +2939,19 @@ $('who-toggle').onclick = () => {
 
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'hist-q') { ui.hist.q = e.target.value; ui.hist.from = $('hist-from').value; ui.hist.to = $('hist-to').value; histLoadList(); }
+});
+
+// 작업 54 B2: 눌리는 카드(.nd.click·.nd.hist)는 버튼이 아니라서 키보드 누름을 직접 잇는다. 버튼과 같게 Enter는 누를 때,
+// Space는 뗄 때 눌린다. 카드 안의 버튼·복사 칸에 초점이 있을 때는 건드리지 않는다 (그 요소가 스스로 처리한다).
+// Space를 누르고 떼는 사이에 카드가 새것으로 바뀌었으면 다시 그리기 지킴(작업 46)이 같은 카드를 눌러 주므로 여기서는 누르지 않는다
+const pressCard = (e) => (e.target && e.target.matches && e.target.matches('.nd.click, .nd.hist') ? e.target : null);
+document.addEventListener('keydown', (e) => {
+  if ((e.key !== 'Enter' && e.key !== ' ') || e.repeat || !pressCard(e)) return;
+  e.preventDefault();                    // Space로 목록이 스크롤되지 않게
+  if (e.key === 'Enter') e.target.click();
+});
+document.addEventListener('keyup', (e) => {
+  if (e.key === ' ' && pressCard(e) && !redraw.rescue) e.target.click();
 });
 
 document.addEventListener('click', (e) => {
