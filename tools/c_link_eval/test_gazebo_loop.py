@@ -1,7 +1,12 @@
 """Local-only C Gazebo relay tests. No hardware, API or real ROS graph."""
+from contextlib import nullcontext
 import json
+import os
 from pathlib import Path
 import runpy
+import sys
+import threading
+import time
 from types import SimpleNamespace
 
 from launch import LaunchContext
@@ -110,7 +115,7 @@ def test_final_zero(monkeypatch, failure):
             if failure == 'disconnect':
                 return b''
             if failure == 'late':
-                sleep(loop.FAST + .04)
+                sleep(loop.RESPONSE + .04)
                 return json.dumps(dict(seq=3, reason=0, rx_ns=samples.stamps, safe=[.1, 0., 0.]))
             return json.dumps(dict(seq=1, reason=0, safe=[.1, 0., 0.]))
         return json.dumps(dict(seq=len(out)+1, reason=0, rx_ns=samples.stamps, safe=[v, 0., 0.]))
@@ -296,3 +301,260 @@ def test_model_warmup_before_handshake():
     assert not loop.camera_readers_ready(node)
     readers['/cctv/image_raw'].append(SimpleNamespace(node_name='cctv_perception_node'))
     assert loop.camera_readers_ready(node)
+
+
+# 통합 진단 응답 기한 350ms, 정지 감시·시계·odom 250ms. 가짜 시계라 실제 부하와 무관하다.
+# 350ms는 C가 시험을 위해 임의로 정한 잠정 값이며 다른 파트와 합의한 값이 아니다.
+class Late:
+    """run() with real Samples on a fake clock. Each reply arrives a set delay after its batch."""
+
+    def __init__(self, monkeypatch, delays, sync=False):
+        self.now, self.delays, self.sync = 100., iter(delays), sync
+        self.sent, self.out, self.due = [], [], None
+        self.silent = lambda name, now: False
+        clock = lambda: self.now
+        monkeypatch.setattr(loop, 'time', SimpleNamespace(monotonic=clock, time_ns=lambda: 0))
+        monkeypatch.setattr(loop, 'raw_clock', clock)
+        monkeypatch.setattr(loop.rclpy, 'ok', lambda: len(self.out) < 2)
+        monkeypatch.setattr(loop.rclpy, 'spin_once', self.spin)
+        monkeypatch.setattr(loop, 'encode', lambda msg: '')
+        monkeypatch.setattr(loop, 'send', self.send)
+        self.samples = loop.Samples(loop.SYNC_INPUT if sync else loop.INPUT, clock)
+        self.feed()
+
+    def feed(self):
+        for name, cls in self.samples.topics.items():
+            if self.silent(name, self.now):
+                continue
+            msg = cls()
+            if cls is loop.TFMessage:
+                from geometry_msgs.msg import TransformStamped
+                msg.transforms = [TransformStamped()]
+            t = (msg.clock if cls is loop.Clock else
+                 msg.transforms[0].header.stamp if cls is loop.TFMessage else msg.header.stamp)
+            t.sec, t.nanosec = divmod(round(self.now * 1e9), 10**9)
+            self.samples.add(name, msg)
+
+    def spin(self, node, timeout_sec):
+        self.now += timeout_sec
+        self.feed()
+
+    def send(self, pipe, packet, deadline, clock=None):
+        if pipe == 'gz':
+            self.out.append((self.now, packet))
+        else:
+            self.sent.append(self.now)
+            self.stamps = self.samples.stamps.copy()
+            self.due = self.now + next(self.delays)
+
+    def read(self, limit, deadline):
+        if self.now < self.due:
+            raise TimeoutError()
+        seq = len(self.sent)
+        reply = dict(seq=seq, reason=0, rx_ns=self.stamps, safe=[0. if seq == 1 else .05, 0., 0.])
+        if self.sync:
+            reply['sync'] = dict(a_mode=None, done=seq == 2, fault='')
+            reply['safe'] = [0., 0., 0.]
+        return json.dumps(reply)
+
+    def run(self, duration=9.):
+        lines = SimpleNamespace(pending=lambda: self.now >= self.due, read=self.read)
+        gz = SimpleNamespace(topic_info=lambda _: ([1], [1]))
+        loop.run(None, self.samples, SimpleNamespace(stdin='pi'), lines, LIMIT, duration, 'gz',
+                 gz, sync=self.sync)
+
+
+def test_windows():
+    assert (loop.FAST, loop.RESPONSE, loop.SLOW) == (.25, .35, .8)
+    assert loop.sync_profile(False) == (.25, {'ready': 'sync-1'})
+
+
+@pytest.mark.parametrize('delay,accepted', [(.24, True), (.26, True), (.34, True),
+                                            (.352, False), (.4, False)])
+def test_cctv_response_cutoff(monkeypatch, capsys, delay, accepted):
+    trial = Late(monkeypatch, [.01, delay])
+    if accepted:
+        trial.run()
+        assert [p[1] for _, p in trial.out] == [0., .05]
+        # The forwarded expiry stays anchored to the previous accepted reply.
+        assert trial.out[1][1][0] == pytest.approx(trial.out[0][0] + .35)
+        rows = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
+        assert {(r['lease_ms'], r['watchdog_ms']) for r in rows} == {(350, 250)}
+    else:
+        with pytest.raises(TimeoutError, match='seq=2 deadline exceeded'):
+            trial.run()
+        assert [p[1] for _, p in trial.out] == [0.]
+
+
+@pytest.mark.parametrize('delay,accepted', [(.23, True), (.26, False)])
+def test_sync_response_cutoff_unchanged(monkeypatch, delay, accepted):
+    trial = Late(monkeypatch, [.01, delay], sync=True)
+    with nullcontext() if accepted else pytest.raises(TimeoutError, match='seq=2'):
+        trial.run()
+    assert len(trial.out) == 1 + accepted
+
+
+@pytest.mark.parametrize('name', ['/clock', '/odom'])
+def test_clock_odom_stall_unchanged(monkeypatch, name):
+    """Waiting for the next batch must still stop at 250 ms, not at the reply limit."""
+    trial = Late(monkeypatch, [.01])
+    trial.silent = lambda k, now: k == name and bool(trial.out or trial.sent)
+    with pytest.raises(TimeoutError, match='clock/odom stalled'):
+        trial.run()
+    assert .25 <= trial.now - trial.out[0][0] < .26
+
+
+@pytest.mark.parametrize('name', ['/clock', '/odom'])
+def test_slow_reply_does_not_hide_stale_input(monkeypatch, name):
+    trial = Late(monkeypatch, [.01, .3])
+    trial.silent = lambda k, now: k == name and len(trial.sent) == 2
+    with pytest.raises(RuntimeError, match='stale inputs .*' + name):
+        trial.run()
+    assert len(trial.out) == 1
+
+
+@pytest.mark.parametrize('name', list(loop.INPUT))
+def test_sensor_windows_unchanged(name):
+    window = .25 if name in ('/clock', '/odom') else .8
+    samples = loop.Samples()
+    samples.times = dict.fromkeys(loop.INPUT, 10.)
+    samples.times.update({k: 11. for k in loop.INPUT if k != name})
+    assert samples.missing(10. + window - .01) == []
+    assert samples.missing(10. + window + .01) == [name]
+
+
+def sink(commands, limit=.35, ok=lambda v: True, ttl=.25):
+    """Run the writer on a fake clock. commands are (arrival, expiry, velocity)."""
+    from gazebo_sink import forward
+    now, out, queue = [0.], [], list(commands)
+
+    def read(size, deadline):
+        if not queue or queue[0][0] >= deadline:
+            now[0] = max(now[0], deadline)
+            raise TimeoutError()
+        arrival, expires, v = queue.pop(0)
+        now[0] = max(now[0], arrival)
+        return json.dumps([expires, v, 0., 0.])
+
+    def publish(msg):
+        out.append((round(now[0], 3), msg.linear.x))
+        return ok(msg.linear.x)
+
+    gz = SimpleNamespace(topic_info=lambda _: ([1], [1]), advertise=lambda *a: SimpleNamespace(
+        publish=publish, has_connections=lambda: True))
+    error = None
+    try:
+        forward(gz, loop.Twist, SimpleNamespace(read=read), ttl, lambda: None,
+                lambda: now[0], limit)
+    except (TimeoutError, RuntimeError) as exc:
+        error = exc
+    return out, error
+
+
+def test_watchdog_zero_then_fresh_reply():
+    """Zero at 250 ms, resume on a fresh reply at 300 ms, then the watchdog is armed again."""
+    out, error = sink([(.1, 1., .1), (.4, .45, .2)])
+    assert out == [(.1, .1), (.35, 0.), (.4, .2), (.65, 0.), (.75, 0.)]
+    assert isinstance(error, TimeoutError)
+
+
+@pytest.mark.parametrize('command', [
+    (.46, 9., .2),     # arrives after the 350 ms limit
+    (.4, .39, .2)])    # arrives in time but its own expiry has passed
+def test_watchdog_rejects_late_or_expired(command):
+    out, error = sink([(.1, 1., .1), command])
+    assert out[:2] == [(.1, .1), (.35, 0.)]
+    assert all(v == 0. for _, v in out[1:])
+    assert isinstance(error, TimeoutError)
+
+
+def test_watchdog_without_limit_ends_at_250():
+    out, error = sink([(.1, 1., .1), (.4, 1., .2)], limit=None)
+    assert out == [(.1, .1), (.35, 0.)]
+    assert isinstance(error, TimeoutError)
+
+
+def test_watchdog_failed_zero_ends_trial():
+    out, error = sink([(.1, 1., .1), (.4, 1., .2)], ok=lambda v: v != 0.)
+    assert .2 not in [v for _, v in out]
+    assert isinstance(error, RuntimeError)
+
+
+def test_watchdog_cannot_exceed_limit():
+    with pytest.raises(ValueError):
+        sink([], limit=.2)
+
+
+@pytest.mark.parametrize('sync', [False, True])
+def test_pc_starts_writer_with_limits(monkeypatch, sync):
+    """pc() and writer() for real. Only the processes, sensors and run() are replaced."""
+    commands, ran = [], []
+
+    def popen(command, **kwargs):
+        commands.append(command)
+        stream = SimpleNamespace(close=lambda: None, first=len(commands) == 1)
+        return nullcontext(SimpleNamespace(stdin=stream, stdout=stream, wait=lambda timeout: 0,
+                                           pid=0)) if len(commands) > 1 else SimpleNamespace(
+            stdin=stream, stdout=stream, wait=lambda timeout: 0, pid=0)
+
+    hello = json.dumps({'ready': 'sync-1' if sync else 1}).encode()
+    monkeypatch.setattr(loop.subprocess, 'Popen', popen)
+    monkeypatch.setattr(loop, 'Lines', lambda stream, clock: SimpleNamespace(
+        pending=lambda: True, read=lambda *a: hello if stream.first else b'ready\n'))
+    monkeypatch.setattr(loop, 'sensors', lambda topics: nullcontext(
+        SimpleNamespace(poll=lambda: None)))
+    monkeypatch.setattr(loop.Samples, 'missing', lambda self, now: [])
+    monkeypatch.setattr(loop, 'run', lambda *a, **k: ran.append(k['sync']))
+    gz = SimpleNamespace(topic_info=lambda _: ([], [1]))
+    monkeypatch.setitem(sys.modules, 'gz', SimpleNamespace())
+    monkeypatch.setitem(sys.modules, 'gz.transport13', SimpleNamespace(Node=lambda: gz))
+    monkeypatch.setenv('GZ_PARTITION', 'test')
+    monkeypatch.setenv('GZ_IP', '127.0.0.1')
+    loop.pc(SimpleNamespace(create_subscription=lambda *a: None), ['peer'], 1., sync=sync)
+    assert ran == [sync]
+    assert commands[1][2:] == (['0.25', '--raw'] if sync else ['0.25', '0.35'])
+
+
+@pytest.mark.parametrize('option', ['5', '--raw'])
+def test_writer_command_line(monkeypatch, option):
+    """The real script over a real pipe, with only the Gazebo modules replaced."""
+    from sight_io import raw_clock
+    out, zero = [], threading.Event()
+
+    def publish(msg):
+        out.append(msg.linear.x)
+        if msg.linear.x == 0.:
+            zero.set()
+        return True
+
+    gz = SimpleNamespace(topic_info=lambda _: ([1], [1]), advertise=lambda *a: SimpleNamespace(
+        publish=publish, has_connections=lambda: True))
+    for name, module in {'gz': {}, 'gz.msgs10': {}, 'gz.msgs10.twist_pb2': {'Twist': loop.Twist},
+                         'gz.transport13': {'Node': lambda: gz}}.items():
+        monkeypatch.setitem(sys.modules, name, SimpleNamespace(**module))
+    path = str(Path(__file__).with_name('gazebo_sink.py'))
+    monkeypatch.setattr(sys, 'argv', [path, '0.2', option])
+    monkeypatch.setattr(loop.signal, 'signal', lambda *a: None)
+    clock = raw_clock if option == '--raw' else time.monotonic
+    reader, tx = os.pipe()
+
+    def command(v):
+        os.write(tx, (json.dumps([clock() + 5, v, 0., 0.]) + '\n').encode())
+
+    def resume():
+        if zero.wait(5):
+            command(.2)
+        os.close(tx)
+
+    command(.1)
+    worker = threading.Thread(target=resume)
+    with os.fdopen(reader, 'rb', buffering=0) as stream:
+        monkeypatch.setattr(sys, 'stdin', SimpleNamespace(buffer=stream))
+        worker.start()
+        try:
+            with pytest.raises(TimeoutError) if option == '--raw' else nullcontext():
+                runpy.run_path(path, run_name='__main__')
+        finally:
+            zero.set()
+            worker.join()
+    assert out == ([.1, 0.] if option == '--raw' else [.1, 0., .2, 0.])

@@ -20,7 +20,9 @@ C 임의, 다른 파트 미합의 (시간·반경·사유 이름·차단 범위 
 - 시작 직후 START_GRACE_NS 동안 아직 한 번도 확인되지 않은 것은 상실이 아니라 '확인 중'으로 보고
   출동만 모두 막는다, 운영자 승인도 (OnboardInference 는 첫 점검 전에도 internet_ok=False 를 준다).
   그 시간이 지나도 확인되지 않으면 상실이다.
-- 정상 시 API가 proceed를 내고 기존 출동 조건까지 충족해야 자동 출동할 수 있다.
+- Gazebo-Pi 자동 출동은 같은 후보에 대한 API와 로컬의 진행 동의가 모두 필요하다.
+  한쪽만으로 대체하지 않는다. 운영자 수동 승인과 실물 규칙은 바뀌지 않는다.
+- 실물 정상 시 API가 proceed를 내고 기존 출동 조건까지 충족해야 자동 출동할 수 있다.
   API만 실패하면 운영 모드에서는 자동 출동을 보류한다. 병렬 비교 시험에서만 API_WAIT_NS 후
   로컬 의견을 대신 쓸 수 있다. 운영 모드의 로컬 모델은 단절 중 점검 의견만 제시한다.
 
@@ -110,7 +112,9 @@ def at_base(robot_xy, base_xy, radius=AT_BASE_RADIUS_M):
 class OnboardControl:
     """파일 맨 위 설명 참고. judge 는 OnboardInference, feed 는 DecisionFeed (시험은 가짜를 넣는다)."""
 
-    def __init__(self, judge, feed, *, base_xy, start_mono, require_position=False):
+    def __init__(self, judge, feed, *, base_xy, start_mono, require_position=False,
+                 require_consensus=False):
+        self.require_consensus = require_consensus
         self.require_position = require_position
         self.judge, self.feed, self.base_xy = judge, feed, base_xy
         self.cctv = CctvMonitor()
@@ -212,6 +216,16 @@ class OnboardControl:
         if context['mission_id']:
             self._block = ('', '', '')      # 열린 임무는 모델 의견으로 멈추지 않는다
             return 'proceed', '임무 진행 중: 기존 안전 조건으로 계속'
+        if self.require_consensus:
+            if not context['candidate_id'] or cctv != 'ok':
+                self._block = (HOLD, '', '')
+                return 'hold', '유효한 단일 CCTV 대상 대기'
+            if result['api'] == result['local'] == 'proceed':
+                self._block = ('', '', '')
+                return 'proceed', 'API와 로컬 모두 진행 동의: 기존 출동 조건을 따름'
+            missing = any(result[k] not in VERDICTS for k in ('api', 'local'))
+            self._block = (NO_MODEL if missing else HOLD, '', '')
+            return 'hold', 'API와 로컬 판단 미완료' if missing else '두 모델의 진행 동의 없음'
         if self._api_wait and mono - self._api_wait[1] < API_WAIT_NS:
             self._block = (API_WAIT, '', '')
             return 'hold', 'API 의견을 기다리는 중: 자동 출동 보류'
