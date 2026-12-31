@@ -132,3 +132,27 @@ PY
 ```
 
 ROS 영상 변환기는 시스템 OpenCV·NumPy를 사용하고 RF-DETR 환경은 인식 실행 쪽에만 추가한다.
+
+## PC 시험 메모리 보호
+
+2027-01-01 C파트 P4. PC 단독 시험에는 전용 systemd 사용자 서비스를 사용한다. 아래 명령의 마지막에는 서버와 기록기, 제어 루프를 직접 실행하고 종료하는 PC 전용 실행기를 넣는다. 별도로 이미 실행한 프로세스, SSH 원격 장비와 Windows 프로세스에는 제한이 적용되지 않는다. 실물 드라이버에는 사용하지 않는다.
+
+**셸 스크립트의 마지막 실행기는 반드시 exec로 실행한다.** 예를 들어 6차의 pcenv.sh는 마지막에 `exec python3 -u build/headless31/run.py "$@"`를 사용한다. 보호기가 직접 시작한 PID에만 SIGINT를 보내므로 중간 셸이 남으면 실행기가 신호를 받지 못할 수 있다. 실행기는 자체적으로 자식들을 정리해야 한다. 서비스 자체의 중단·시간 초과 시에는 KillMode=control-group으로 그룹 전체에 신호를 보내므로 정상 순서가 보장되지 않는다.
+
+```bash
+# 저장소 루트, PC_TRIAL은 준비한 로컬 실행 스크립트 경로다.
+mkdir -p build
+systemd-run --user --pipe --wait --collect \
+  --property=MemoryMax=12G --property=MemorySwapMax=0 \
+  --property=RuntimeMaxSec=250s --property=TimeoutStopSec=25s \
+  --property=KillMode=control-group --setenv=PATH --working-directory="$PWD" \
+  python3 tools/c_link_eval/pc_memory_guard.py "build/guard-$(date +%s).jsonl" \
+  -- bash "${PC_TRIAL:?set PC_TRIAL first}" 1 round6 local
+```
+
+위 인자는 1단계 120초짜리 로컬 실행기 예시다. 6차에서는 이 PC의 Git 제외 경로인 `build/headless31/pcenv.sh`를 사용했다. 같은 이름의 시험 폴더나 보호 로그가 있으면 새 이름을 사용한다. 저장소만 새로 복제한 환경에는 이 로컬 실행기가 없다. 보호 동작만 확인할 때는 마지막 줄을 `-- /usr/bin/true`로 바꿀 수 있다.
+
+- cgroup v2와 메모리 컨트롤러가 필요하다. 상한이나 통계를 읽지 못하면 진행하지 않는다. 직접 실행한 headless_server.sh 또는 gazebo_loop.py 자체에는 이 보호 기능이 없다.
+- PC 시험용 임시 기준이다. WSL 가용 메모리 16GiB 미만, 시스템 스왑 사용 256MiB 이상, 기존 sync_resources 기준 위반, 시험 그룹 최고 사용량 10GiB 이상, 상한 도달·OOM 기록이 있으면 실패한다. 그룹 사용량에는 커널이 계산한 파일 캐시도 포함된다. 6차 이후 보호 로그에는 표본 시점의 memory.stat에서 anon(익명 메모리), file(공유 메모리 포함 파일 캐시)도 바이트로 기록한다. 이 둘의 합은 커널 메모리 등을 포함한 전체와 다를 수 있다.
+- 약 0.5초마다 감시한다. 중단 시 실행기에 SIGINT를 보내고 최대 20초 정리를 기다린다. 메모리가 갑자기 늘면 커널 한도가 먼저 작동할 수 있다. 종료 코드와 실제 자식 정리까지 확인한다. 호스트의 스왑 장치·설정과 다른 서비스는 변경하지 않는다.
+- 보호 로그에는 시스템 여유와 그룹 메모리 바이트, 상한 도달 및 OOM 횟수가 있다. 별도의 실행기 RSS 기록은 `python3 tools/c_link_eval/resource_summary.py build/headless31/round6/resources.jsonl --start 35 --end 135`로 분석한다. RSS 합계는 공유 페이지를 중복 계산하며 cgroup 사용량과 다르다. 짧은 구간의 기울기만으로 누수를 판정하지 않는다.
