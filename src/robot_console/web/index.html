@@ -445,6 +445,72 @@
     .tiles { gap:6px; } .tile { padding:5px 10px; } .tile b { font-size:15px; margin:0; } .tile b.na { font-size:13px; }
     .ctr { grid-template-rows:auto minmax(170px,1fr) auto auto; gap:8px; }
   }
+  /* ── 배치 고침 (작업 54 묶음 A): 위쪽 줄 · 로봇 카드 줄 · 지도 ─────────────────────── */
+  /* 앞쪽 규칙 가운데 기존 시험이 글자 그대로 고정한 것이 있어 그 줄은 두고 여기서 덮어쓴다 */
+  /* 위쪽 줄의 최소 폭이 틀을 창보다 넓히지 않게 한다(넓어지면 오른쪽 조작 칸이 창 밖으로 나가고 스크롤도 없다).
+     자리가 모자라면 위쪽 줄이 줄을 바꾼다: 칩 묶음이 먼저 아랫줄로 내려가고, 더 좁으면 비상 정지 묶음도 내려간다 */
+  .shell { grid-template-columns:minmax(0,1fr); }
+  .top { flex-wrap:wrap; row-gap:4px; }
+  .topr { flex:1 1 200px; }
+  /* 비상 정지 글은 다섯 줄 자리를 미리 잡는다: 입력이 끊겨 글이 길어져도(네 줄 → 다섯 줄) 위쪽 줄 높이와
+     그 아래 버튼 자리가 바뀌지 않는다. 글은 줄이거나 숨기지 않고, 다섯 줄보다 길면 그만큼 늘어난다 */
+  #estop .es-txt { min-height:calc(1.3em * 5); align-content:center; }
+  /* 낮은 창: 위쪽 줄 높이를 고정하지 않는다(고정하면 비상 정지 글의 첫 줄이 창 위로 잘린다). 여백과 줄 간격만 줄인다 */
+  @media (max-height:800px) {
+    .top { height:auto; padding-top:3px; padding-bottom:3px; }
+    #estop { padding-top:2px; padding-bottom:2px; }
+    #estop .es-txt { line-height:1.2; min-height:calc(1.2em * 5); }
+  }
+  /* 로봇 칸: 이름이 길어도 자기 열 폭을 넘지 않는다. 이름표는 줄을 바꾸고(높이 고정 없음), 이름 줄은 한 줄 말줄임 + title */
+  .rcw { grid-template-columns:minmax(0,1fr); }
+  .rcw .rce { min-width:0; }
+  .rc { min-width:0; grid-template-columns:fit-content(45%) minmax(0,1fr) auto; }
+  .rb { height:auto; min-height:19px; max-width:100%; padding:1px 5px; line-height:1.25; text-align:center; overflow-wrap:anywhere; }
+  .rc .dots { flex-wrap:wrap; row-gap:0; overflow:visible; }
+  /* 카드 글은 단절이 되면 한 줄 늘어난다(「(단절, 시각 값)」·「마지막 시각」). 그 자리를 미리 잡아 아래 정지 버튼이 움직이지 않게 한다 */
+  .rc .sub { min-height:calc(1.45em * 2); }
+  /* 로봇별 정지 줄: 버튼은 늘 줄의 맨 위에 붙어 왼쪽 글의 줄 수와 상관없이 같은 자리에 있다.
+     칸이 좁아 글과 버튼이 한 줄에 못 들어가면 버튼 묶음이 윗줄로 올라가고(글은 그 아래),
+     그래도 넓으면 버튼 글이 줄을 바꾼다. 「정지」·「해제」 낱말은 잘리지 않는다 */
+  .re { flex-wrap:wrap-reverse; align-items:flex-end; min-width:0; }
+  .re .re-t { flex:1 1 9em; }
+  .re .re-b { display:flex; gap:6px; flex:0 1 auto; min-width:0; max-width:100%; margin-left:auto; }
+  .re button { flex:0 1 auto; min-width:0; white-space:normal; word-break:keep-all; overflow-wrap:anywhere; }
+  /* 지도 요약 칩은 값만 보이는 글이다: 버튼처럼 보이지 않게 테두리·그림자를 뺀다 */
+  .filters .info { border-color:transparent; box-shadow:none; background:var(--glass); padding-left:5px; padding-right:5px; }
+  @media (max-width:1600px) {
+    /* 로봇 3대가 폭 1280에서 한 줄에 들어가게 카드 최소 폭을 줄인다 */
+    .fleet { grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); }
+    .rc .sub { min-height:calc(1.45em * 3); }
+    /* 큰 지도: 기준 줄과 요약 칩을 지도 칸 왼쪽 아래에 차례로 쌓는다(기준 줄 위, 칩 아래). 둘이 서로 겹치지 않고
+       위로 자란다. 오른쪽 위 작은 카메라 밑으로 들어가지 않게 폭을 그 왼쪽까지만 쓴다. 칩은 누름을 받지 않는다 */
+    .stage #pane-map.big { display:flex; flex-direction:column; justify-content:flex-end; align-items:flex-start; gap:4px; padding:0 12px 6px; }
+    .stage #pane-map.big .map-infos, .stage #pane-map.big .map-infos.wide { position:relative; right:auto; bottom:auto; margin:0; max-width:calc(100% - max(30%, 170px) - 12px); flex-wrap:wrap; justify-content:flex-start; gap:2px 6px; pointer-events:none; }
+    .stage #pane-map.big .map-infos .info { flex-wrap:wrap; white-space:normal; padding:0 5px; border:0; border-radius:5px; background:var(--glass); }
+    /* 기준 줄은 말줄임하지 않고 줄을 바꾼다(끝에 붙는 「위치 무효」 경고가 가려지지 않게) */
+    .stage #pane-map.big .frame { position:relative; left:auto; right:auto; bottom:auto; max-width:calc(100% - max(30%, 170px) - 12px); white-space:normal; overflow:visible; text-overflow:clip; word-break:keep-all; overflow-wrap:break-word; }
+    /* 지도 칸이 아주 낮아 쌓인 글이 버튼 줄까지 올라와도 버튼이 위에 보이고 눌린다 */
+    .stage #pane-map.big .filters, .stage #pane-map.big .layer { z-index:2; }
+  }
+  /* 영상·지도 칸이 낮으면(420px 이하) CCTV 작은 화면을 오른쪽 아래 대신 작은 지도 창의 왼쪽(위쪽 줄)에 둔다:
+     오른쪽 아래에 두면 작은 지도 창과 겹친다. 칸이 높으면 전과 같은 곳에 둔다 */
+  /* 가운데 칸: 위쪽(로봇 카드 줄)이 커지면 영상·지도 칸이 요약 줄(--kpih)만 남기고 눌려 지도 글과 버튼이 겹쳤다.
+     영상·지도 칸에 「요약 줄 + 내용」만큼의 최소 높이를 주고, 그래서 창에 다 안 들어가면 가운데 칸 안에서 스크롤한다
+     (전에는 넘친 아래쪽이 잘려 닿을 수 없었다). 큰 지도는 버튼 줄·기준 줄·요약 칩이 차례로 들어갈 높이를 더 잡는다 */
+  .ctr { grid-template-rows:auto minmax(auto,1fr) auto auto; overflow-y:auto; scrollbar-width:thin; }
+  .stage { min-height:max(200px, calc(var(--kpih) + 104px)); }
+  .stage:has(#pane-map.big) { min-height:max(200px, calc(var(--kpih) + 160px)); }
+  @media (max-height:800px) {
+    /* 낮은 창에서는 입력이 끊길 때 스크롤 막대가 생기며 버튼이 옆으로 밀리지 않게 막대 자리를 늘 비워 둔다 */
+    /* 비운 막대 자리(10px)는 오른쪽 칸과의 틈으로 내보내 가운데 칸 내용 폭이 줄지 않게 한다(폭이 줄면 카드 글 줄 수가 늘어 버튼이 밀린다) */
+    .ctr { scrollbar-gutter:stable; margin-right:-10px; }
+    .stage { min-height:max(170px, calc(var(--kpih) + 104px)); }
+    .stage:has(#pane-map.big) { min-height:max(170px, calc(var(--kpih) + 160px)); }
+  }
+  .stage { container-type:size; container-name:stage; }
+  @container stage (max-height:420px) {
+    .stage #pane-cam.big .scan img.sub { inset:12px calc(max(30%, 170px) + 22px) auto auto; }
+  }
   /* ── 테마 (작업 47) ───────────────────────────────────────────── */
   /* 전환 단추: 위쪽 줄 맨 오른쪽. 고른 테마는 브라우저에만 기억한다 (서버·/api/state와 무관) */
   .thm { flex:none; padding:4px 10px; border:1px solid var(--line-strong); border-radius:9px; background:var(--card); color:var(--sub); font-size:12px; white-space:nowrap; }
@@ -1449,7 +1515,7 @@ function robotCardHtml(s, rid) {
   const lock = recoveringFor(s, rid);
   const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(reasonText(lock.reason) || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (임무 서버, 배정 로봇 제공 안 됨)'}` : '';
   return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
-    `${badge(s, rid)}<span class="nm">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
+    `${badge(s, rid)}<span class="nm" title="${esc(r.name)} · ${lost ? '단절' : never ? '수신 전' : '입력 수신 중'}">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
     `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lockLine}${lastSeen}</span>` +
     `<span class="dots">${dots}<span class="t">위치 ${age}</span></span></button>`;
 }
@@ -2676,8 +2742,9 @@ function robotEstopRow(s, rid) {
     unconfirmed: ' — <span class="es-bad">⚠ 확인 안 됨</span>', other: ' — <span class="es-bad">관제가 켠 것 아님</span>'}[p.confirmation] || '';
   const alarm = p.confirmation === 'unconfirmed' || p.confirmation === 'other';
   return `<div class="re${alarm ? ' re-alarm' : ''}" data-conf="${esc(p.confirmation)}"><span class="re-t"><b>관제</b> ${sent}<br><b>로봇</b> ${estopReasonText(s, rid)}${conf}</span>` +
-    `<button type="button" class="re-on" data-estop="${esc(rid)}" data-on="1" aria-label="${n} 비상 정지 켬 (이 로봇만)">${n} 정지</button>` +
-    `<button type="button" class="re-off" data-estop="${esc(rid)}" data-on="0" aria-label="${n} 비상 정지 해제 (이 로봇만)">${n} 해제</button></div>`;
+    // 버튼 둘을 한 묶음으로 둔다: 칸이 좁으면 묶음째 윗줄로 올라가 정지·해제가 나란히 남는다 (작업 54)
+    `<span class="re-b"><button type="button" class="re-on" data-estop="${esc(rid)}" data-on="1" aria-label="${n} 비상 정지 켬 (이 로봇만)">${n} 정지</button>` +
+    `<button type="button" class="re-off" data-estop="${esc(rid)}" data-on="0" aria-label="${n} 비상 정지 해제 (이 로봇만)">${n} 해제</button></span></div>`;
 }
 // 기록 한 건의 대상. 로봇이 1대면 적지 않는다 (전과 같은 화면)
 function estopLogTarget(s, l) {
