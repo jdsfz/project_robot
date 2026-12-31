@@ -50,6 +50,9 @@ const stagePill = () => '', badge = () => '', stageCells = () => '';
 eval(line('const CONTROL_TAGS =')); eval(line('const CONTROL_DATA ='));
 eval(line('const PRESS_CARD ='));
 eval(pick('requestCard')); eval(pick('controlOf')); eval(pick('controlKey'));
+// 카드가 부르는 기한 함수(작업 53)도 화면 코드에서 그대로 꺼낸다
+eval(line('const DUE_BAR_SPAN =')); eval(line('const DUE_NEAR ='));
+eval(pick('requestDue')); eval(pick('dueHtml'));
 const req = (id, robot) => (
   {request_id: id, robot_id: robot, kind_label: '취소', stage_label: '완료'});
 out.withRobot = requestCard({}, req('D-1', 'r1'));
@@ -116,8 +119,11 @@ def page():
 
 def low_screen_rule(selector):
     """낮은 화면(@media (max-height:800px)) 묶음 안에서 선택자가 정확히 selector인 규칙의 선언을 준다."""
-    start = STYLE.index('@media (max-height:800px)')
-    block = STYLE[start:STYLE.index('@media', start + 1)]
+    # 같은 머리의 묶음이 여러 개일 수 있다(작업 53이 앞에 한 줄을 더했다). 모두 모아서 본다
+    head = '@media (max-height:800px)'
+    parts = STYLE.split(head)[1:]
+    assert parts, '낮은 화면 묶음 없음'
+    block = ' '.join(part.split('@media', 1)[0] for part in parts)
     pattern = r'(?:^|[;{}/])\s*' + re.escape(selector) + r'\s*\{([^}]*)\}'
     found = re.findall(pattern, block, flags=re.M)
     assert found, f'낮은 화면 규칙 없음: {selector}'
