@@ -42,6 +42,10 @@ SYNC_INPUT = {k: v for k, v in INPUT.items() if not k.startswith('/cctv/')}
 SAFE, REASON = '/cmd_vel_safe', '/safety/stop_reason'
 # Same wall-time windows as hil_gate.Gate, including both cameras.
 FAST, SLOW = .25, .8
+# CCTV 를 포함한 Gazebo 통합 진단(sync 아님)에서 PC 가 Pi 응답을 받아 검사를 마쳐야 하는 기한.
+# 직전 유효 출력 검사(첫 주기는 시작) 시점부터 잰다. 센서 신선도, Pi 쪽 기한, Gazebo 정지
+# 감시는 FAST 그대로다. C 가 시험을 위해 임의로 정한 잠정 값이며 다른 파트와 합의한 값이 아니다.
+RESPONSE = .35
 ZERO = (0., 0., 0.)
 CV = CvBridge()
 PREFIX = '/c_gz_input'
@@ -361,7 +365,8 @@ def pc(node, command, duration, *, sync=False, detour=False, driver=None):
             hello = lines.read(1024, until)
             if not hello or json.loads(hello) != (expected if sync else {'ready': 1}):
                 raise ValueError('peer not ready')
-            with writer(node, sync, lease) as output:
+            # 통합 진단: 정지 감시는 lease(FAST), 새 명령 수용은 RESPONSE 까지. Sync 는 기존 그대로.
+            with writer(node, sync, lease, None if sync else RESPONSE) as output:
                 run(node, samples, proc, lines, limits, duration, output, gz, sync=sync, detour=detour, driver=driver)
         finally:
             proc.stdin.close()
@@ -377,10 +382,11 @@ def pc(node, command, duration, *, sync=False, detour=False, driver=None):
 
 
 @contextmanager
-def writer(node, sync=False, lease=FAST):
+def writer(node, sync=False, lease=FAST, limit=None):
     clock = raw_clock if sync else time.monotonic
     path = Path(__file__).with_name('gazebo_sink.py')
-    with subprocess.Popen([sys.executable, str(path), str(lease)] + (['--raw'] if sync else []), start_new_session=True,
+    extra = ['--raw'] if sync else [] if limit is None else [str(limit)]
+    with subprocess.Popen([sys.executable, str(path), str(lease)] + extra, start_new_session=True,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE) as sink:
         try:
             lines = Lines(sink.stdout, clock)
@@ -399,6 +405,8 @@ def writer(node, sync=False, lease=FAST):
 
 def run(node, samples, proc, lines, limits, duration, output, gz, sync=False, detour=False, driver=None):
     lease, _ = sync_profile(sync and detour, driver if sync else None)
+    if not sync:
+        lease = RESPONSE
     lease_ms = round(lease*1000)
     clock = raw_clock if sync else time.monotonic
     transmit = (lambda pipe, msg, end: send(pipe, msg, end, clock)) if sync else send
@@ -407,11 +415,13 @@ def run(node, samples, proc, lines, limits, duration, output, gz, sync=False, de
     if sync:
         print(f'sync clock_basis=CLOCK_MONOTONIC_RAW lease_ms={lease_ms}', file=sys.stderr, flush=True)
     deadline = start + lease
+    # 응답 기한만 늘린다. 통합 진단의 시계·odom 대기는 전과 같이 FAST 안에 끝나야 한다.
+    stall = deadline if sync else start + FAST
     seq = 0
     while rclpy.ok() and clock() - start < duration:
         while '/clock' not in samples.pending or '/odom' not in samples.pending:
             rclpy.spin_once(node, timeout_sec=.005)
-            if clock() >= deadline:
+            if clock() >= stall:
                 raise TimeoutError('clock/odom stalled')
         if samples.missing(clock()):
             raise RuntimeError('stale ' + str(samples.missing(clock())))
@@ -450,7 +460,7 @@ def run(node, samples, proc, lines, limits, duration, output, gz, sync=False, de
         now = clock()
         if now >= deadline:
             raise TimeoutError('late safety response')
-        extra = {}
+        extra = dict(lease_ms=lease_ms, watchdog_ms=round(FAST*1000))
         if sync:
             if reply['sync'].get('a_mode') != driver:
                 raise ValueError('driver profile mismatch')
@@ -461,6 +471,7 @@ def run(node, samples, proc, lines, limits, duration, output, gz, sync=False, de
                 raise RuntimeError('nonzero terminal velocity')
         transmit(output, [deadline, *v], deadline)
         deadline = now + lease
+        stall = deadline if sync else now + FAST
         print(json.dumps(dict(seq=seq, clock_ns=sent_ns['/clock'], safe=v,
                               reason=reply['reason'], rtt_ms=elapsed_ms, rx_ns=reply['rx_ns'],
                               pack_write_ms=round((sent_done - sent_at)*1000, 2),

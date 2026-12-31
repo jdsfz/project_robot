@@ -52,6 +52,23 @@ def frames():
         tf('cctv_link', room['CCTV_FRAME'], x=.07, **optical)]
 
 
+def camera_profile(profile, name):
+    """Apply the trial load only to the chassis camera. Keep the fixed CCTV at 640."""
+    stage = profile.get('headless_stage')
+    if stage is not None and (type(stage) is not int or stage not in (1, 2, 3)):
+        raise ValueError('invalid headless stage')
+    detectors = profile['perception_node']['ros__parameters']['recognition']
+    params = {'recognition': detectors}
+    if stage is not None:
+        chassis = name == 'perception_node'
+        params['publish_rate_hz'] = 2.0 if chassis and stage == 1 else 5.0
+        if chassis and detectors['ppe_detector']['backend'] == 'yolo':
+            ppe = dict(detectors['ppe_detector'], input_width=416, input_height=320,
+                       weights='~/ppe_runs/pi/helmet_416x320_ncnn_model')
+            params['recognition'] = dict(detectors, ppe_detector=ppe)
+    return params
+
+
 def stack(context):
     def get(name):
         return LaunchConfiguration(name).perform(context)
@@ -70,11 +87,9 @@ def stack(context):
     a = Path(get_package_share_directory('raspbot_bringup'))
     b = Path(get_package_share_directory('robot_perception'))
     profile = yaml.safe_load(Path(get('recognition_file')).read_text())
-    detectors = profile['perception_node']['ros__parameters']['recognition']
-
     def camera(name, config_name):
         return Node(package='robot_perception', executable='perception_node', name=name,
-                    parameters=[str(b/'config'/config_name), {'recognition': detectors},
+                    parameters=[str(b/'config'/config_name), camera_profile(profile, name),
                                 {'use_sim_time': True, 'recognition.enabled': True,
                                  'timing_log': True}],
                     output='screen', on_exit=Shutdown(reason=name + ' stopped'))

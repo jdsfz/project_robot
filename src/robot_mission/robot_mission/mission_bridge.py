@@ -232,6 +232,8 @@ class MissionBridge:
         self.auto_allowed = auto_allowed or (lambda: True)
         self.d_auto_blocked = d_auto_blocked or (lambda mono: False)
         self.onboard = onboard or (lambda mono: ('', '', ''))
+        self.review_frame = None
+        self.before_auto_dispatch = None  # Optional Gazebo observer, never a gate.
         self._onboard_tried = None   # (mono, number) of the newest onboard return request
         self._p0_returned = False    # an idle return was opened in this loss of the link
         self._p0_estop_ns = 0        # ROS ns of the newest active e-stop report
@@ -622,9 +624,14 @@ class MissionBridge:
             if target is not None:
                 # C provisional format like an approved mission's (C-D1); mode says auto.
                 self._auto_mid = self._auto_mid or 'demo-' + uuid.uuid4().hex
+                inputs = self.inputs(mono, now, ros_now=now)
+                if self.before_auto_dispatch is not None:
+                    try:
+                        self.before_auto_dispatch(now, mono, inputs, self._auto_mid)
+                    except Exception as error:  # Diagnostic failures must not change approval.
+                        self.log('warn', f'pre-dispatch diagnostic failed: {type(error).__name__}')
                 reasons = self.controller.auto_dispatch(
-                    self._auto_mid, target, self.frame,
-                    self.inputs(mono, now, ros_now=now), now=now)
+                    self._auto_mid, target, self.frame, inputs, now=now)
                 if not reasons:
                     self.log('info', f'auto dispatch mission_id={self._auto_mid}')
                     self._auto_mid, self.demo_pending = None, False
@@ -747,6 +754,9 @@ class MissionBridge:
         if now <= 0:
             return
         self.frame, self.frame_mono, self._frame_ns = frame, mono, now
+        # Gazebo-Pi must invalidate the previous candidate's votes before auto dispatch.
+        if self.review_frame is not None:
+            self.review_frame(now, mono)
         self._step(now, mono, frame)
         if self.p0_target is None:
             self._recheck_ppe(frame, now)

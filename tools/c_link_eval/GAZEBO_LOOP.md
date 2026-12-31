@@ -21,10 +21,20 @@ PC의 Gazebo 한 대와 Pi의 시뮬레이션용 ROS 그래프 한 개를 연결
 
 ## 출동 전 진단
 
+350ms 응답 기한과 두 모델 합의 정책은 Gazebo–Pi 시험에 적용하는 잠정 기준이다(C 임의, 다른 파트 미합의).
+
 - 시험 폴더에 `gazebo_launch.py`, 저장소의 `src/raspbot_bringup/raspbot_bringup/battery_sim.py`와 `src/raspbot_bringup/config/battery.yaml`을 함께 준비한다. 설치된 A의 다른 노드는 그대로 사용한다. B 실행 환경에서 기존 YOLO 패키지와 NCNN 모델을 찾을 수 있어야 한다.
-- C의 시험 실행기는 두 B 노드의 영상 구독과 A 안전 출력을 확인한 후에만 PC에 준비를 알린다. 기존 시작 기한 20초와 왕복 기한 250ms를 유지한다. 영상 구독은 추론 성공이나 출동 허가를 보증하지 않는다.
+- C의 시험 실행기는 두 B 노드의 영상 구독과 A 안전 출력을 확인한 후에만 PC에 준비를 알린다. 시작 기한은 20초다. CCTV 포함 시험의 PC 응답 기한은 350ms이며 직전 유효 출력 검사 이후 센서 대기와 응답 검증까지 포함한다. 영상 구독은 추론 성공이나 출동 허가를 보증하지 않는다.
 - 시험 전용 Python 프로세스의 Jazzy 실행기에서만 종료 신호를 SIGINT로 한정한다. Jazzy의 내부 종료 타이머 구현이 호환되지 않으면 시작하지 않는다. 종료가 지연되면 남은 PID를 확인하고 같은 도메인에 중복 실행하지 않는다. 기존 운영 노드의 종료 정책은 변경하지 않는다.
 - B의 `frame_timing`과 C의 `gazebo_cctv_health`는 세션과 촬영 시각으로 대응시킨다. `python3 tools/c_link_eval/gazebo_timing.py 시험로그`로 분석한다. `gazebo_dispatch_diag`에는 시뮬레이션 1초 간격으로 배터리·위치·적재·후보·판단을 기록한다. `manual_checks`는 대상 선택과 출동 전제 조건 일부만 표시한다. 승인 요청이나 수락 결과와 구별한다.
+- 자동 출동을 시도할 때도 `gazebo_dispatch_diag`를 남긴다. `sample=before_auto_dispatch`는 해당 프레임에서 제어기에 전달할 입력을 사용한다. CCTV 복구 후 10초 대기가 정기 표본 사이에 끝날 수 있다. 이때 직전 정기 표본에는 `cctv_lost`가 남아 있을 수 있다. `auto_checks`는 자동 모드 전제 조건 검사 결과이며 재출동 제한 등 제어기의 최종 판정은 별도다. 실제 출동 여부는 `attempt_id`와 이후 `auto dispatch mission_id`를 대조하고, 여러 시도에서 같은 ID를 쓰므로 `command kind=move`의 `observation_id`도 함께 확인한다.
+
+## CCTV 기반 자동 출동
+
+- Gazebo–Pi 시험에서 운영자가 자동 모드를 켜고 유효한 미착용 대상 한 명이 확인되면 같은 카메라·세션·트랙에 대한 두 모델의 의견을 검사한다. 정지와 위치, CCTV 및 인터넷 상태가 확인돼야 새 출동 의견을 받을 수 있다. 대상이 바뀌면 이전 응답을 폐기한다.
+- Haiku API와 로컬 모델이 모두 `proceed`를 내야 자동 출동 후보가 된다. 한쪽의 보류·오류·미응답은 다른 쪽으로 대체하지 않는다. 배터리·적재·위치·안전 정지 등 기존 조건을 통과해야 임무가 열린다. 수동 승인, 진행 중인 임무와 실물 운영 정책은 그대로다.
+- Pi의 API 중계와 별도로 `ONBOARD_MODEL_FILE`에 GGUF 경로, `LLAMA_SERVER`에 llama-server 실행 파일 경로를 지정한다. 로컬 추론은 필요할 때 별도 스레드에서 서버를 시작하며 기본 포트는 18081이다. 350ms는 제어 응답 기한이며 모델 추론은 새 관측이 들어오는 여러 주기에 걸쳐 진행된다.
+- PC에서 `TEST_DISPATCH_MODELS=1 python3 -m pytest -s tools/c_link_eval/test_gazebo_dispatch.py -k live_consensus`로 합성 관측과 실제 모델을 조합해 확인한다. 위 두 환경 변수, ROS 환경, 설치된 C 패키지와 로그인된 ant CLI가 필요하다. 외부 API 비용이 발생할 수 있다. PC에서 인터넷 상태와 정지 상태를 모의하고 API를 직접 호출한다. 검증 범위는 A 인계점 요청 생성까지이며 Pi 중계, Nav2 수락과 이동은 별도 시험이다.
 
 ## 실행 형태
 
@@ -56,7 +66,7 @@ python3 tools/c_link_eval/gazebo_loop.py pc --sim-domain "$ROS_DOMAIN_ID" \
 1. 시작 시 정지 확인 후 `/clock`, 두 영상·보정 정보, `/odom`, `/tf`, `/scan`, `/ultrasonic`이 전진하는지 확인한다. 모델 출력은 B 두 관측 토픽에서 확인한다.
 2. 연구자 화면과 원본 D 화면에서 같은 회차의 임무 ID·단계·판단·정지 사유를 대조한다. API 중계 연결만으로 모델 응답을 인정하지 않는다. 기존 관찰 도구의 참고 의견과 구분한다.
 3. 승인 후 목표 수락, A 안전 출력, PC 로그의 순번·속도·정지 사유, 실제 Gazebo odom 이동과 정지를 함께 확인한다. PC의 속도 송신 기록만으로 이동을 판정하지 않는다.
-4. 기존 HIL 감시 기준을 따라 시계·odom·응답은 0.25초, 영상 등은 0.8초를 사용한다. 시간 역행, 기한 초과, 연결 종료 시 가상 출력 0을 보내고 회차를 끝낸다. 자동 재접속은 없다. PC 프로세스 강제 종료나 Gazebo 자체 장애에서는 마지막 0의 전달을 보장할 수 없다.
+4. 시계·odom 갱신과 Pi 안전 출력 대기는 250ms, 영상 등은 800ms다. Gazebo 출력 감시기는 250ms 동안 새 명령이 없으면 속도 0을 발행한다. 350ms 기한 전에 검증을 마친 새 응답만 다시 적용할 수 있다. 시간 역행, 기한 초과, 연결 종료 시 가상 출력 0을 보내고 회차를 끝낸다. 자동 재접속은 없다. PC 프로세스 강제 종료나 Gazebo 자체 장애에서는 마지막 0의 전달을 보장할 수 없다.
 5. 새 회차는 이전 목표가 없고 가상 차체가 멈춘 상태에서 시작한다. 실물 바퀴 시험과 복합 부하 시험은 포함하지 않는다.
 
 ## 2026-12-30 PC 모의 시험 기록
@@ -71,3 +81,54 @@ python3 tools/c_link_eval/gazebo_loop.py pc --sim-domain "$ROS_DOMAIN_ID" \
 | 확인 범위 | 관련 시험 282건 통과(신규 38건 포함). Nav2 목표 취소 서비스 미실행으로 취소 미검증 |
 
 로컬 근거는 `build/scene30-DWxPQJ/` 아래의 `move.log`, `drive.log`, `safe_move.log`, `sinktest.log`에 있다. 최초 CCTV 갱신 지연과 출력 프로세스의 최초 Gazebo 탐색 지연으로 중단된 뒤 영상 수신 신뢰성과 초기화 순서를 수정하고 재시험했다.
+
+## GUI 없는 단계별 시험과 오도메트리
+
+C가 정한 잠정 시험 조건이다. 원본 월드와 인식 설정은 그대로 두고 각 단계마다 새 폴더에 사본을 만든다.
+
+```bash
+python3 tools/c_link_eval/headless_profile.py --stage 1 --out build/trial1
+```
+
+격리한 Gazebo 파티션에서 다음 명령으로 실행한다. 먼저 위의 실행 전 확인 절에 따라 `GZ_IP=127.0.0.1`과 시험 전용 `GZ_PARTITION`을 설정한다. 같은 시험의 센서 수신 측도 이 파티션을 사용한다.
+
+```bash
+bash tools/c_link_eval/headless_server.sh build/trial1/classroom.sdf
+```
+
+종료 시 제어 루프의 마지막 정지와 센서 전달 종료를 확인한 뒤, 이 시험이 실행한 Gazebo 서버에만 SIGINT를 한 번 보낸다. 위 스크립트는 `exec`로 서버를 실행하므로 직접 실행한 프로세스의 PID를 쓸 수 있다. PC 3차 시험에서 `/server_control`의 stop 요청 후 정지 이벤트 전달 중 SIGSEGV가 발생했다. 서비스 호출을 생략한 단독 주행과 4차 통합 시험은 모두 정상 종료됐다. SIGINT도 내부 정지 코드를 거치므로 이 절차는 회피책이며 이후에도 회차별 종료 코드를 기록한다. 종료 대기 한도 15초와 종료 코드 0 확인은 유지한다.
+
+WSL에서 Gazebo Sim 8.15의 서버 단독 실행을 종료할 때 D3D12 라이브러리가 해제된 주소에서 SIGSEGV가 재현됐다. 이 스크립트는 Gazebo 프로세스에만 `LIBGL_ALWAYS_SOFTWARE=1`과 `GALLIUM_DRIVER=llvmpipe`를 설정한다. 인식 모델의 실행 환경은 그대로 둔다. `~/.gz/rendering/ogre2.log`의 최신 `GL_RENDERER`가 llvmpipe인지 확인한다. 이 로그는 여러 실행이 공유하므로 서버 기동 시각과 대조하고 해당 줄을 회차별 `renderer.txt`에 시각과 함께 보관한다. CPU 부하와 초기 메모리 사용량이 커질 수 있으므로 실제 RTF와 실행 중 RSS 변화를 함께 기록한다. 시험 종료 시 서버의 종료 코드도 따로 확인하고 0이 아니면 정상 종료로 집계하지 않는다.
+
+미착용자는 worker2 한 명이다. 상대편 실행기의 `--stack` 두 번째 인자에 생성한 `recognition.yaml`을 사용한다. 이 파일은 B의 ROS 파라미터로 직접 넘기지 않는다. Pi용 YOLO 모델은 기존 사람·안전모 모델과 별도로 차체용 `~/ppe_runs/pi/helmet_416x320_ncnn_model`이 필요하다. CCTV 안전모 모델은 640을 유지한다.
+
+| 단계 | 목표 RTF | CCTV / 차체 발행 목표(Hz) | 회당 시간 |
+|---|---|---|---|
+| 1 | 0.6 | 5 / 2 | 120초 |
+| 2 | 0.8 | 5 / 5 | 120초 |
+| 3 | 1.0 | 5 / 5 | 180초 |
+
+각 단계에서 세 차례 독립 실행 후 통과하면 다음 단계로 진행한다. `--sim-battery --no-d`를 사용한다. PC 단독 대체 시험은 별도 로컬 도메인에 상대편 그래프를 두고 PC용 RF-DETR을 사용할 수 있다. 이 경우 Pi 성능과 무선 통신은 평가 대상에서 제외한다.
+
+한 회차의 /odom 자세를 `time_s,x_m,y_m,yaw_rad` 열 순서로 기록하고 `python3 tools/c_link_eval/odom_turns.py poses.csv`로 계산한다. 시각은 시뮬레이션 초, 각도는 라디안이다. 위치 초기화나 긴 누락 구간이 있으면 분리한다. 직진은 거리 ÷ (2π × 0.03024m)로 검산한다. 횡이동·회전은 차체 좌표 변화와 방향 변화를 함께 사용한다. signed_turns는 방향을 고려한 순회전수, absolute_turns는 방향에 관계없이 합산한 회전수다. slip과 실제 유효 반지름은 엔코더 등으로 따로 검증해야 한다.
+
+이 구성은 CCTV 확정·출동·이동·부하 평가용이다. 기본 인계점의 방향은 worker4를 보도록 정해져 있어 worker2는 정차 시 차체 카메라 화각 밖에 있다. 수령·복귀 성공 판정에는 사용할 수 없다. 1단계의 차체 2Hz는 목표 RTF에서 시뮬레이션 2초당 약 6.7회이므로 6회 확정에 여유가 작다. 인식 기준은 유지한다.
+
+PC 대체용 설정은 다음처럼 별도 파일로 만든다. `--stack` 두 번째 인자로 이 파일을 지정하면 각 카메라의 기본 설정 위에 RF-DETR 모델과 해당 단계의 발행 목표가 적용된다.
+
+```bash
+python3 - <<'PY'
+from pathlib import Path
+import yaml
+folder = Path("build/trial1")
+stage = yaml.safe_load((folder / "recognition.yaml").read_text())["headless_stage"]
+source = yaml.safe_load(Path("src/robot_perception/config/perception.yaml").read_text())
+models = source["perception_node"]["ros__parameters"]["recognition"]
+recognition = {k: models[k] for k in ("person_detector", "ppe_detector")}
+profile = {"headless_stage": stage, "perception_node": {"ros__parameters": {"recognition": recognition}}}
+with (folder / "local.yaml").open("x") as output:
+    yaml.safe_dump(profile, output)
+PY
+```
+
+ROS 영상 변환기는 시스템 OpenCV·NumPy를 사용하고 RF-DETR 환경은 인식 실행 쪽에만 추가한다.

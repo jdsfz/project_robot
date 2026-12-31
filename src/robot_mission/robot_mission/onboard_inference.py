@@ -343,19 +343,19 @@ class _Judge:
         self.once, self.done = once, False
         self._ask, self._timeout, self._gap, self._no_server = ask, timeout, gap, no_server
         self._cond = threading.Condition()
-        self._want = self._call = self._result = None   # (key, facts), _Call, (판단, 문구, 시각)
+        self._want = self._call = self._result = None   # (key, facts, refresh), _Call, (판단, 문구, 시각)
         self._error, self._next, self._fails, self._closed = '', 0.0, 0, False
         self._thread = threading.Thread(target=self._run, name=name, daemon=True)
         self._thread.start()
 
-    def want(self, key, facts):
+    def want(self, key, facts, *, refresh=False):
         """물을 context 를 정한다. key 가 None 이면 묻지 않는다. 바뀌면 이전 결과와 진행 중 요청을 버린다."""
         with self._cond:
             if self._closed or key == (self._want and self._want[0]):
                 return
             if self.once:
                 self.done, self._error = False, ''
-            self._want = None if key is None else (key, facts)
+            self._want = None if key is None else (key, facts, refresh)
             self._result, call = None, self._call
             self._cond.notify()
         if call:
@@ -416,7 +416,7 @@ class _Judge:
                     if wait is not None:        # 다만 서버가 준 대기 시간은 지킨다
                         self._next = max(self._next, time.monotonic() + wait)
                     continue
-                self.done = self.once
+                self.done = self.once and not want[2]
                 now = time.monotonic()
                 if result:
                     self._result, self._error, self._fails = (*result, now), '', 0
@@ -522,7 +522,7 @@ def relay_api(facts, call):
 
 
 def pi_inference():
-    # Same on-demand operator checklist as real missions. No cloud key on the Pi.
+    # Gazebo-Pi only. The PC relay holds the cloud credential.
     return OnboardInference(api=relay_api)
 
 
@@ -558,6 +558,13 @@ class OnboardInference:
 
             def consult(facts, call):
                 with local_server(config, int(port), call):
+                    if self.pi_relay and facts['has_candidate'] and not facts['has_mission']:
+                        raw = local_completion(facts, call, int(port), actions=True)
+                        verdict = parse_choice(raw, ('proceed', 'hold', 'return_base'))
+                        expected, reason, _ = CHOICES[expected_choice(facts)]
+                        if verdict != expected:
+                            raise _Failed('규칙과 다른 로컬 행동을 거절함')
+                        return verdict, reason
                     return operator_advice(facts, call, int(port))
             local = consult
         local = local or (lambda facts, call: ask_local(facts, call, int(port)))
@@ -596,13 +603,17 @@ class OnboardInference:
                 'API 비활성' if not api_enabled else self._api_off) or (
                 '' if online else '인터넷 확인 중' if online is None else '인터넷 연결 안 됨'))
             off = paused or self._local_off or ('인터넷 확인 중' if online is None else '')
-            if not self.benchmark:
+            # Both workers use the same mission/session/track key. A change cancels
+            # outstanding requests before the next frame can trigger auto dispatch.
+            candidate_review = (self.pi_relay and not mission and candidate
+                                and online is True and facts['cctv_ok'] and not paused)
+            if not self.benchmark and not candidate_review:
                 eligible = (not off and online is False and mission and phase == 'operator_wait'
                             and context.get('at_base') is False
                             and context.get('advice_allowed') is True)
                 waiting = self._demand(key, eligible)
                 off = off or waiting
-            local = self._side(self._local, key, facts, off)
+            local = self._side(self._local, key, facts, off, refresh=bool(candidate_review))
         return {'internet_ok': facts['internet_ok'] and not self._closed,
                 'api': api[0], 'local': local[0], 'api_reason': api[1], 'local_reason': local[1]}
 
@@ -634,6 +645,6 @@ class OnboardInference:
             self._local.wait_closed()
 
     @staticmethod
-    def _side(judge, key, facts, off):
-        judge.want(None if off else key, facts)
+    def _side(judge, key, facts, off, *, refresh=False):
+        judge.want(None if off else key, facts, refresh=refresh)
         return (UNAVAILABLE, off) if off else judge.view()

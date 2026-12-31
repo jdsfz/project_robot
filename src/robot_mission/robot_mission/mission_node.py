@@ -479,7 +479,11 @@ class MissionNode(Node):
         base = points.get('base') or ()
         self.onboard = onboard_control.OnboardControl(
             judge, feed, base_xy=tuple(base[:2]) if len(base) >= 2 else None,
-            start_mono=time.monotonic_ns(), require_position=self.gazebo_pi)
+            start_mono=time.monotonic_ns(), require_position=self.gazebo_pi,
+            require_consensus=self.gazebo_pi)
+        if self.gazebo_pi:
+            self.bridge.review_frame = self._onboard_tick
+            self.bridge.before_auto_dispatch = self._gazebo_before_dispatch
         self.bridge.onboard = self.onboard.block
         if self.dual:
             self.ros_local = onboard_control.ros_local_only(os.environ)
@@ -543,15 +547,22 @@ class MissionNode(Node):
         except Exception:  # noqa: B902 - diagnostics must never alter the decision
             pass
 
-    def _gazebo_dispatch_diag(self, now, mono, data):
+    def _gazebo_before_dispatch(self, now, mono, inputs, attempt_id):
+        # 주기 표본 사이에 CCTV 회복 대기가 끝날 수 있어 같은 프레임의 출동 입력을 기록한다.
+        self._gazebo_dispatch_diag(now, mono, self._state_data(now, mono),
+                                   inputs=inputs, attempt_id=attempt_id)
+
+    def _gazebo_dispatch_diag(self, now, mono, data, *, inputs=None, attempt_id=None):
         """Read-only sample of bridge inputs, never an approval or a dispatch."""
-        if self._gazebo_diag_ns is not None and 0 <= now - self._gazebo_diag_ns < NS_PER_SEC:
-            return
-        self._gazebo_diag_ns = now
+        if attempt_id is None:
+            if self._gazebo_diag_ns is not None and 0 <= now - self._gazebo_diag_ns < NS_PER_SEC:
+                return
+            self._gazebo_diag_ns = now
         try:
             from robot_mission import dispatch
             bridge = self.bridge
-            inputs = bridge.inputs(mono, ros_now=now)
+            if inputs is None:
+                inputs = bridge.inputs(mono, ros_now=now)
             frame = bridge.frame
             valid = {}
             if frame is not None and now > 0:
@@ -582,6 +593,15 @@ class MissionNode(Node):
                          capture_ns=time_to_ns(frame.header.stamp) if frame is not None else None,
                          session_id=frame.session_id if frame is not None else None,
                          candidates=len(valid), confirmed=len(confirmed), manual_checks=reasons)
+            if attempt_id is not None:
+                event.update(sample='before_auto_dispatch', attempt_id=attempt_id,
+                             a_ready=inputs.robot_ready, onboard_hold=inputs.onboard_hold,
+                             onboard_block=inputs.onboard_block, onboard_return=inputs.onboard_return)
+                if len(confirmed) == 1 and inputs.confirmed == confirmed[0]:
+                    target = confirmed[0]
+                    event['auto_checks'] = bridge.controller._unmet(
+                        valid[target], target, inputs.robot_session, inputs, now, True, dispatch.FIXED)
+                    event['observation_id'] = valid[target].observation_id
             self.log('info', 'gazebo_dispatch_diag ' + json.dumps(event, sort_keys=True))
         except Exception as error:  # noqa: B902 - diagnostics must never alter the decision
             self.log('warn', f'gazebo_dispatch_diag failed: {type(error).__name__}')
@@ -613,11 +633,12 @@ class MissionNode(Node):
             except Exception as error:  # noqa: B902 - optional diagnostics only
                 self.log('warn', f'gazebo_intake failed: {type(error).__name__}')
 
-    def _onboard_tick(self):
+    def _onboard_tick(self, now=None, mono=None):
         """One onboard decision per tick, before the bridge acts on it."""
         if self.onboard is None:
             return
-        now, mono = self.now(), time.monotonic_ns()
+        if now is None:
+            now, mono = self.now(), time.monotonic_ns()
         try:
             m = self.bridge.controller.current()
             candidate = self.bridge.candidate_id(now)
