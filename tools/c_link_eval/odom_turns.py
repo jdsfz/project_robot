@@ -37,12 +37,14 @@ def gazebo_geometry(path=MODEL):
     return radius, base/2, track/2
 
 
-def read_poses(path):
+def iter_poses(path):
+    """Yield validated poses one row at a time. Errors surface while iterating."""
+    # 긴 기록도 직전 자세 하나만 들고 검사한다. 파일을 끝까지 읽어야 전체가 유효하다고 볼 수 있다.
+    previous, count = None, 0
     with open(path, newline='', encoding='utf-8-sig') as stream:
         rows = csv.reader(stream)
         if next(rows, None) != FIELDS:
             raise ValueError('header must be ' + ','.join(FIELDS))
-        poses = []
         for row in rows:
             if not row:
                 continue
@@ -52,12 +54,18 @@ def read_poses(path):
                 pose = ()
             if len(pose) != 4 or not all(map(math.isfinite, pose)):
                 raise ValueError(f'line {rows.line_num}: need four finite numbers')
-            if poses and pose[0] <= poses[-1][0]:
+            if previous and pose[0] <= previous[0]:
                 raise ValueError(f'line {rows.line_num}: time must increase')
-            poses.append(pose)
-    if len(poses) < 2:
+            yield pose
+            previous = pose
+            count += 1
+    if count < 2:
         raise ValueError('need at least two poses')
-    return poses
+
+
+def read_poses(path):
+    """All poses as a list, for callers that need them more than once."""
+    return list(iter_poses(path))
 
 
 def body_increment(before, after):
@@ -72,9 +80,17 @@ def body_increment(before, after):
 
 
 def summarize(poses, geometry):
+    """Totals over any iterable of poses, read once and not kept."""
+    poses = iter(poses)
+    first = last = next(poses, None)
+    if first is None:
+        raise ValueError('no poses')
+    samples = 1
     signed, absolute = [0.]*4, [0.]*4
     path = max_yaw = max_dt = 0.
-    for before, after in zip(poses, poses[1:]):
+    for after in poses:
+        before, last = last, after
+        samples += 1
         step = body_increment(before, after)
         path += math.hypot(after[1]-before[1], after[2]-before[2])
         max_yaw = max(max_yaw, abs(step[2]))
@@ -83,8 +99,7 @@ def summarize(poses, geometry):
         for i, angle in enumerate(wheels(step, geometry)):
             signed[i] += angle/math.tau
             absolute[i] += abs(angle)/math.tau
-    first, last = poses[0], poses[-1]
-    return dict(samples=len(poses), duration_s=last[0]-first[0], max_step_s=max_dt,
+    return dict(samples=samples, duration_s=last[0]-first[0], max_step_s=max_dt,
                 max_yaw_step_rad=max_yaw, path_length_m=path,
                 displacement_m=math.hypot(last[1]-first[1], last[2]-first[2]),
                 signed_turns=dict(zip(NAMES, signed)), absolute_turns=dict(zip(NAMES, absolute)),
@@ -97,7 +112,7 @@ def main():
     parser.add_argument('poses', type=Path, help='CSV with header ' + ','.join(FIELDS))
     args = parser.parse_args()
     try:
-        result = summarize(read_poses(args.poses), gazebo_geometry())
+        result = summarize(iter_poses(args.poses), gazebo_geometry())
     except (OSError, ValueError, csv.Error) as exc:
         parser.error(str(exc))
     print(json.dumps(result, indent=2, allow_nan=False))
