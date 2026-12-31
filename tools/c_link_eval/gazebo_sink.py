@@ -1,18 +1,20 @@
 """Gazebo-only writer. EOF from a lost PC relay must also clear the last twist."""
+# 중계가 끊기거나 늦어도 마지막 속도가 남지 않도록 Gazebo 쓰기를 별도 프로세스로 둔다.
+# gazebo_loop.py 를 거쳐 Gazebo 통합 진단과 Sync 01(CCTV 제외)이 함께 쓴다.
 import json
 import signal
 import sys
 import time
 
-from sight_io import Lines
+from sight_io import Lines, raw_clock
 
 
-def forward(node, cls, lines, ttl, ready):
+def forward(node, cls, lines, ttl, ready, clock=time.monotonic):
     pub = node.advertise('/cmd_vel', cls)
     try:
-        end = time.monotonic() + 5
+        end = clock() + 5
         while not pub.has_connections():
-            if time.monotonic() >= end:
+            if clock() >= end:
                 raise TimeoutError('Gazebo command subscriber not found')
             time.sleep(.01)
         # First discovery may take seconds. Finish before starting the watchdog.
@@ -20,13 +22,13 @@ def forward(node, cls, lines, ttl, ready):
         if len(writers) != 1 or len(readers) != 1:
             raise RuntimeError('virtual chassis link changed')
         ready()
-        deadline = time.monotonic() + ttl
+        deadline = clock() + ttl
         while True:
             raw = lines.read(1024, deadline)
             if not raw:
                 return
             expires, x, y, yaw = json.loads(raw)
-            now = time.monotonic()
+            now = clock()
             if not now < min(deadline, expires):
                 raise TimeoutError('expired Gazebo command')
             msg = cls()
@@ -47,5 +49,6 @@ if __name__ == '__main__':
     from gz.transport13 import Node
     signal.signal(signal.SIGHUP, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
-    forward(Node(), Twist, Lines(sys.stdin.buffer), float(sys.argv[1]),
-            lambda: print('ready', flush=True))
+    clock = raw_clock if sys.argv[2:] == ['--raw'] else time.monotonic
+    forward(Node(), Twist, Lines(sys.stdin.buffer, clock), float(sys.argv[1]),
+            lambda: print('ready', flush=True), clock)

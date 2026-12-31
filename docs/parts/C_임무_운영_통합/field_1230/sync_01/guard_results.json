@@ -1,0 +1,741 @@
+{
+  "measure_server": {
+    "seconds": 60.239,
+    "min_available_mib": 43533.3828125,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 703.4765625
+    },
+    "final_rss_mib": {
+      "server": 703.4765625
+    },
+    "peak_sum_mib": 703.4765625
+  },
+  "measure_gui": {
+    "seconds": 60.343,
+    "min_available_mib": 42558.55859375,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 707.27734375,
+      "gui": 874.71875
+    },
+    "final_rss_mib": {
+      "server": 707.27734375,
+      "gui": 1162.18359375
+    },
+    "peak_sum_mib": 1869.4609375
+  },
+  "mock350_4_retry": {
+    "seconds": 34.123,
+    "min_available_mib": 43303.57421875,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 755.4609375
+    },
+    "final_rss_mib": {
+      "server": 795.921875
+    },
+    "peak_sum_mib": 795.921875,
+    "result": {
+      "checks": {
+        "ready": false,
+        "distance": false,
+        "directions": false,
+        "held": false,
+        "feedback": true,
+        "raw_clock": true
+      },
+      "mode": "mock",
+      "completed": false,
+      "count": 70,
+      "start_xy": [
+        -1.8159347980557214e-19,
+        7.553948773261927e-19
+      ],
+      "end_xy": [
+        0.25116000000001143,
+        -2.4553337333187125e-14
+      ],
+      "delta_xy": [
+        0.25116000000001143,
+        -2.455409272806445e-14
+      ],
+      "path_m": 0.2511600000000356,
+      "displacement_m": 0.25116000000001143,
+      "pi_forward_target_m": 0.23212827416069548,
+      "error_mm": -19.03172583931595,
+      "a_estimated_xy": [
+        0.23055161408222066,
+        0.0
+      ],
+      "physical_turns": null,
+      "target_turns": [
+        1.4070240451966118,
+        1.4070240451966118,
+        1.4070240451966118,
+        1.4070240451966118
+      ],
+      "signed_turns": [
+        1.055933439074413,
+        1.055933439074413,
+        1.4070240451966118,
+        1.4070240451966118
+      ],
+      "stop_ms": {
+        "stop": {
+          "target": 0.0,
+          "odom": 209.0,
+          "a_odom_velocity": 103.6
+        },
+        "stop_left": {
+          "target": 0.0,
+          "odom": null,
+          "a_odom_velocity": 111.4
+        }
+      },
+      "max_c": 41.35,
+      "median_rtt_ms": 107.93,
+      "max_rtt_ms": 204.57,
+      "seq_ok": true,
+      "command_feedback": {
+        "ready": [
+          0.0,
+          0.0
+        ],
+        "forward": [
+          0.06,
+          0.0
+        ],
+        "stop": [
+          0.05999999999999894,
+          0.0
+        ],
+        "left": [
+          0.0,
+          0.19999999999997112
+        ],
+        "stop_left": [
+          0.0,
+          0.1999999999999711
+        ]
+      },
+      "lease_ms": 350,
+      "clock_basis": "CLOCK_MONOTONIC_RAW",
+      "elapsed_before_s": 8.041099147000068,
+      "elapsed_raw_s": 7.945769413999983,
+      "correction_ms": -95.32973300008507,
+      "max_rtt_before_ms": 203.31
+    }
+  },
+  "mock350_direct1": {
+    "seconds": 38.141,
+    "min_available_mib": 43582.51953125,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 753.84765625
+    },
+    "final_rss_mib": {
+      "server": 805.03515625
+    },
+    "peak_sum_mib": 805.03515625,
+    "result": {
+      "checks": {
+        "ready": true,
+        "distance": true,
+        "directions": true,
+        "held": true,
+        "feedback": true,
+        "raw_clock": true
+      },
+      "mode": "mock",
+      "completed": true,
+      "count": 385,
+      "start_xy": [
+        -1.555850155298546e-19,
+        7.053865998185964e-19
+      ],
+      "end_xy": [
+        0.24401999999999768,
+        -2.3066514040929727e-15
+      ],
+      "delta_xy": [
+        0.24401999999999768,
+        -2.3073567906927913e-15
+      ],
+      "path_m": 0.24402000000011675,
+      "displacement_m": 0.24401999999999768,
+      "pi_forward_target_m": 0.23785326122383046,
+      "error_mm": -6.166738776167219,
+      "a_estimated_xy": [
+        0.23680886954851496,
+        0.0
+      ],
+      "physical_turns": null,
+      "target_turns": [
+        1.6554207139917916,
+        1.6554207139917916,
+        1.6554207139917916,
+        1.6554207139917916
+      ],
+      "signed_turns": [
+        1.2668398487593355,
+        1.2668398487593355,
+        1.2568616348606942,
+        1.2568616348606942
+      ],
+      "stop_ms": {
+        "stop": {
+          "target": 0.0,
+          "odom": 111.4,
+          "a_odom_velocity": 39.9
+        },
+        "stop_left": {
+          "target": 0.0,
+          "odom": 229.0,
+          "a_odom_velocity": 71.0
+        },
+        "estop": {
+          "target": 0.0,
+          "odom": 228.7,
+          "a_odom_velocity": 69.3
+        }
+      },
+      "max_c": 41.9,
+      "median_rtt_ms": 23.94,
+      "max_rtt_ms": 58.97,
+      "seq_ok": true,
+      "command_feedback": {
+        "ready": [
+          0.0,
+          0.0
+        ],
+        "forward": [
+          0.06,
+          0.0
+        ],
+        "stop": [
+          0.05952056584463986,
+          0.0
+        ],
+        "left": [
+          0.0,
+          0.19999999999998225
+        ],
+        "stop_left": [
+          0.0,
+          0.19999999999997112
+        ],
+        "right": [
+          0.0,
+          -0.19999999999998783
+        ],
+        "estop": [
+          0.0,
+          0.0
+        ]
+      },
+      "lease_ms": 350,
+      "clock_basis": "CLOCK_MONOTONIC_RAW",
+      "elapsed_before_s": 13.076243556999998,
+      "elapsed_raw_s": 13.025496878000013,
+      "correction_ms": -50.746678999985306,
+      "max_rtt_before_ms": 58.61
+    }
+  },
+  "mock350_direct2": {
+    "seconds": 37.135,
+    "min_available_mib": 43486.87109375,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 754.0234375
+    },
+    "final_rss_mib": {
+      "server": 801.80859375
+    },
+    "peak_sum_mib": 801.80859375,
+    "result": {
+      "checks": {
+        "ready": true,
+        "distance": true,
+        "directions": true,
+        "held": true,
+        "feedback": true,
+        "raw_clock": true
+      },
+      "mode": "mock",
+      "completed": true,
+      "count": 380,
+      "start_xy": [
+        -1.1357545226385623e-19,
+        6.626506219111961e-19
+      ],
+      "end_xy": [
+        0.24419999999999925,
+        -2.1652288623306877e-15
+      ],
+      "delta_xy": [
+        0.24419999999999925,
+        -2.165891512952599e-15
+      ],
+      "path_m": 0.24420000000011308,
+      "displacement_m": 0.24419999999999925,
+      "pi_forward_target_m": 0.23658232945005045,
+      "error_mm": -7.6176705499488016,
+      "a_estimated_xy": [
+        0.23775810970032654,
+        0.0
+      ],
+      "physical_turns": null,
+      "target_turns": [
+        1.6412050377328729,
+        1.6412050377328729,
+        1.6412050377328729,
+        1.6412050377328729
+      ],
+      "signed_turns": [
+        1.2559660008856806,
+        1.2559660008856806,
+        1.2542504777923733,
+        1.2542504777923733
+      ],
+      "stop_ms": {
+        "stop": {
+          "target": 0.0,
+          "odom": 116.0,
+          "a_odom_velocity": 116.0
+        },
+        "stop_left": {
+          "target": 0.0,
+          "odom": 228.4,
+          "a_odom_velocity": 95.5
+        },
+        "estop": {
+          "target": 0.0,
+          "odom": 239.4,
+          "a_odom_velocity": 71.9
+        }
+      },
+      "max_c": 44.1,
+      "median_rtt_ms": 24.08,
+      "max_rtt_ms": 68.12,
+      "seq_ok": true,
+      "command_feedback": {
+        "ready": [
+          0.0,
+          0.0
+        ],
+        "forward": [
+          0.06,
+          0.0
+        ],
+        "stop": [
+          0.05920928324328104,
+          0.0
+        ],
+        "left": [
+          0.0,
+          0.19999999999998225
+        ],
+        "stop_left": [
+          0.0,
+          0.19538044955571574
+        ],
+        "right": [
+          0.0,
+          -0.19999999999998225
+        ],
+        "estop": [
+          0.0,
+          0.0
+        ]
+      },
+      "lease_ms": 350,
+      "clock_basis": "CLOCK_MONOTONIC_RAW",
+      "elapsed_before_s": 12.91639773199995,
+      "elapsed_raw_s": 12.986355884999966,
+      "correction_ms": 69.95815300001595,
+      "max_rtt_before_ms": 67.84
+    }
+  },
+  "mock350_direct3": {
+    "seconds": 36.132,
+    "min_available_mib": 43505.32421875,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 754.82421875
+    },
+    "final_rss_mib": {
+      "server": 801.13671875
+    },
+    "peak_sum_mib": 801.13671875,
+    "result": {
+      "checks": {
+        "ready": true,
+        "distance": true,
+        "directions": true,
+        "held": true,
+        "feedback": true,
+        "raw_clock": true
+      },
+      "mode": "mock",
+      "completed": true,
+      "count": 365,
+      "start_xy": [
+        -1.1617025831375158e-19,
+        6.644632574782406e-19
+      ],
+      "end_xy": [
+        0.24629999999999974,
+        -2.2927220032296975e-15
+      ],
+      "delta_xy": [
+        0.24629999999999974,
+        -2.2933864664871758e-15
+      ],
+      "path_m": 0.24630000000011706,
+      "displacement_m": 0.24629999999999974,
+      "pi_forward_target_m": 0.23826779716546131,
+      "error_mm": -8.032202834538428,
+      "a_estimated_xy": [
+        0.2399238940938029,
+        0.0
+      ],
+      "physical_turns": null,
+      "target_turns": [
+        1.6531595933558847,
+        1.6531595933558847,
+        1.6531595933558847,
+        1.6531595933558847
+      ],
+      "signed_turns": [
+        1.269005678175051,
+        1.269005678175051,
+        1.259094168391633,
+        1.259094168391633
+      ],
+      "stop_ms": {
+        "stop": {
+          "target": 0.0,
+          "odom": 121.8,
+          "a_odom_velocity": 121.8
+        },
+        "stop_left": {
+          "target": 0.0,
+          "odom": 232.0,
+          "a_odom_velocity": 71.9
+        },
+        "estop": {
+          "target": 0.0,
+          "odom": 248.9,
+          "a_odom_velocity": 71.6
+        }
+      },
+      "max_c": 47.95,
+      "median_rtt_ms": 26.37,
+      "max_rtt_ms": 261.63,
+      "seq_ok": true,
+      "command_feedback": {
+        "ready": [
+          0.0,
+          0.0
+        ],
+        "forward": [
+          0.06,
+          0.0
+        ],
+        "stop": [
+          0.05866581123819656,
+          0.0
+        ],
+        "left": [
+          0.0,
+          0.19999999999998783
+        ],
+        "stop_left": [
+          0.0,
+          0.18681257437259832
+        ],
+        "right": [
+          0.0,
+          -0.1999999999999878
+        ],
+        "estop": [
+          0.0,
+          0.0
+        ]
+      },
+      "lease_ms": 350,
+      "clock_basis": "CLOCK_MONOTONIC_RAW",
+      "elapsed_before_s": 12.962645101999897,
+      "elapsed_raw_s": 12.98505016099989,
+      "correction_ms": 22.405058999993344,
+      "max_rtt_before_ms": 261.57
+    }
+  },
+  "corner350_retry": {
+    "seconds": 98.868,
+    "min_available_mib": 43368.75,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 755.296875
+    },
+    "final_rss_mib": {
+      "server": 913.77734375
+    },
+    "peak_sum_mib": 913.77734375,
+    "result": {
+      "mode": "gazebo",
+      "count": 2390,
+      "checks": {
+        "sequence": true,
+        "stages": true,
+        "heading": true,
+        "forward_only": true,
+        "stop": true,
+        "raw_clock": true
+      },
+      "choice": "left",
+      "completed": true,
+      "path_m": 2.4294799999990047,
+      "max_rtt_ms": 310.12,
+      "max_c": 47.4,
+      "physical_turns": null,
+      "lease_ms": 350,
+      "clock_basis": "CLOCK_MONOTONIC_RAW",
+      "elapsed_before_s": 83.32303923699988,
+      "elapsed_raw_s": 83.25368962799985,
+      "correction_ms": -69.34960900002807,
+      "max_rtt_before_ms": 308.53
+    }
+  },
+  "mock350_routecheck": {
+    "seconds": 36.137,
+    "min_available_mib": 43498.12109375,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 754.28515625
+    },
+    "final_rss_mib": {
+      "server": 800.41015625
+    },
+    "peak_sum_mib": 800.41015625,
+    "result": {
+      "checks": {
+        "ready": true,
+        "distance": true,
+        "directions": true,
+        "held": true,
+        "feedback": true,
+        "raw_clock": true
+      },
+      "mode": "mock",
+      "completed": true,
+      "count": 380,
+      "start_xy": [
+        -1.1357545226385623e-19,
+        6.626506219111961e-19
+      ],
+      "end_xy": [
+        0.24449999999999916,
+        -2.230314332522687e-15
+      ],
+      "delta_xy": [
+        0.24449999999999916,
+        -2.2309769831445983e-15
+      ],
+      "path_m": 0.24450000000011313,
+      "displacement_m": 0.24449999999999916,
+      "pi_forward_target_m": 0.2378369456556,
+      "error_mm": -6.66305434439915,
+      "a_estimated_xy": [
+        0.23783344507589213,
+        0.0
+      ],
+      "physical_turns": null,
+      "target_turns": [
+        1.6492923617482498,
+        1.6492923617482498,
+        1.6492923617482498,
+        1.6492923617482498
+      ],
+      "signed_turns": [
+        1.2605711639083188,
+        1.2605711639083188,
+        1.2629572061561627,
+        1.2629572061561627
+      ],
+      "stop_ms": {
+        "stop": {
+          "target": 0.0,
+          "odom": 112.9,
+          "a_odom_velocity": 112.9
+        },
+        "stop_left": {
+          "target": 0.0,
+          "odom": 279.2,
+          "a_odom_velocity": 63.6
+        },
+        "estop": {
+          "target": 0.0,
+          "odom": 251.7,
+          "a_odom_velocity": 118.0
+        }
+      },
+      "max_c": 42.45,
+      "median_rtt_ms": 24.105,
+      "max_rtt_ms": 77.36,
+      "seq_ok": true,
+      "command_feedback": {
+        "ready": [
+          0.0,
+          0.0
+        ],
+        "forward": [
+          0.06,
+          0.0
+        ],
+        "stop": [
+          0.05718759188487009,
+          0.0
+        ],
+        "left": [
+          0.0,
+          0.19999999999998783
+        ],
+        "stop_left": [
+          0.0,
+          0.19857431623012017
+        ],
+        "right": [
+          0.0,
+          -0.1999999999999934
+        ],
+        "estop": [
+          0.0,
+          0.0
+        ]
+      },
+      "lease_ms": 350,
+      "clock_basis": "CLOCK_MONOTONIC_RAW",
+      "elapsed_before_s": 12.952967669999907,
+      "elapsed_raw_s": 12.906079602999853,
+      "correction_ms": -46.888067000054434,
+      "max_rtt_before_ms": 77.21
+    }
+  },
+  "lifted350_1": {
+    "seconds": 36.642,
+    "min_available_mib": 43504.6015625,
+    "max_swap_mib": 0.0,
+    "rss_at_15s_mib": {
+      "server": 755.05078125
+    },
+    "final_rss_mib": {
+      "server": 801.4765625
+    },
+    "peak_sum_mib": 801.4765625,
+    "result": {
+      "checks": {
+        "ready": true,
+        "distance": true,
+        "directions": true,
+        "held": true,
+        "feedback": true,
+        "raw_clock": true
+      },
+      "mode": "lifted",
+      "completed": true,
+      "count": 377,
+      "start_xy": [
+        -1.8140939942041185e-19,
+        6.975562560837678e-19
+      ],
+      "end_xy": [
+        0.24461999999999814,
+        -2.1959811306829986e-15
+      ],
+      "delta_xy": [
+        0.24461999999999814,
+        -2.1966786869390823e-15
+      ],
+      "path_m": 0.24462000000011894,
+      "displacement_m": 0.24461999999999814,
+      "pi_forward_target_m": 0.23708533354233338,
+      "error_mm": -7.534666457664763,
+      "a_estimated_xy": [
+        0.23715155240231495,
+        0.0
+      ],
+      "physical_turns": null,
+      "target_turns": [
+        1.6481881702752723,
+        1.6481881702752723,
+        1.6481881702752723,
+        1.6481881702752723
+      ],
+      "signed_turns": [
+        1.2567141123692962,
+        1.2567141123692962,
+        1.2588394054875764,
+        1.2588394054875764
+      ],
+      "stop_ms": {
+        "stop": {
+          "target": 0.0,
+          "odom": 101.1,
+          "a_odom_velocity": 68.4
+        },
+        "stop_left": {
+          "target": 0.0,
+          "odom": 248.6,
+          "a_odom_velocity": 109.3
+        },
+        "estop": {
+          "target": 0.0,
+          "odom": 245.7,
+          "a_odom_velocity": 64.4
+        }
+      },
+      "max_c": 43.0,
+      "median_rtt_ms": 23.82,
+      "max_rtt_ms": 56.39,
+      "seq_ok": true,
+      "command_feedback": {
+        "ready": [
+          0.0,
+          0.0
+        ],
+        "forward": [
+          0.06,
+          0.0
+        ],
+        "stop": [
+          0.059077266670714855,
+          0.0
+        ],
+        "left": [
+          0.0,
+          0.19999999999999898
+        ],
+        "stop_left": [
+          0.0,
+          0.19316191390238258
+        ],
+        "right": [
+          0.0,
+          -0.1999999999999934
+        ],
+        "estop": [
+          0.0,
+          0.0
+        ]
+      },
+      "lease_ms": 350,
+      "clock_basis": "CLOCK_MONOTONIC_RAW",
+      "elapsed_before_s": 12.84385956999995,
+      "elapsed_raw_s": 12.898585262999859,
+      "correction_ms": 54.72569299990937,
+      "max_rtt_before_ms": 54.9
+    }
+  }
+}

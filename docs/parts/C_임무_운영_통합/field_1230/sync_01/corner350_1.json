@@ -1,0 +1,40 @@
+{
+  "mode": "gazebo",
+  "count": 1405,
+  "checks": {
+    "sequence": true,
+    "stages": false,
+    "heading": false,
+    "forward_only": true,
+    "stop": false,
+    "raw_clock": true
+  },
+  "choice": "left",
+  "completed": false,
+  "path_m": 1.3848799999993595,
+  "max_rtt_ms": 257.48,
+  "max_c": 47.95,
+  "physical_turns": null,
+  "lease_ms": 350,
+  "clock_basis": "CLOCK_MONOTONIC_RAW",
+  "elapsed_before_s": 48.65881172199806,
+  "elapsed_raw_s": 48.78620249500091,
+  "correction_ms": 127.39077300284407,
+  "max_rtt_before_ms": 265.74,
+  "elapsed_raw_s_max_gap_ms": 282.242,
+  "elapsed_raw_s_gaps_ge_250": 4,
+  "elapsed_raw_s_gaps_ge_300": 0,
+  "elapsed_raw_s_gaps_ge_350": 0,
+  "t_max_gap_ms": 271.315,
+  "t_gaps_ge_250": 4,
+  "t_gaps_ge_300": 0,
+  "t_gaps_ge_350": 0,
+  "rtt_ge_300": 0,
+  "max_abs_yaw_deg": 89.7881,
+  "final_yaw_deg": 68.2047,
+  "end_xy": [
+    0.3360141916495927,
+    1.052752797607154
+  ],
+  "llm_latency_s": 1.213
+}

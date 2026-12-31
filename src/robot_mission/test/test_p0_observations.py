@@ -296,3 +296,118 @@ def test_count_is_unknown_for_unhealthy_video():
     assert obs.cctv_count(NOW+MS, MONO+MS) == 1
     obs.cctv(cctv(status=STALE, at=NOW+2*MS), NOW+2*MS, MONO+2*MS)
     assert obs.cctv_count(NOW+2*MS, MONO+2*MS) is None
+
+
+def test_gazebo_cctv_health_transitions(p0):
+    """Use real C logic on two synthetic clocks without opening ROS endpoints."""
+    import json
+
+    pytest.importorskip('project_robot_interfaces.msg')
+    from robot_mission.mission_node import MissionNode
+
+    events = []
+
+    class Node:
+        gazebo_pi = True
+        _last_gazebo_health = None
+        dual = p0
+        now_ns = NOW
+        state = MissionNode.state
+        _log_gazebo_health = MissionNode._log_gazebo_health
+
+        def now(self):
+            return self.now_ns
+
+        def log(self, level, text):
+            events.append((level, text))
+
+    node = Node()
+    node.p0 = None
+    assert node.state(MONO) == 'none'
+    assert node.state(MONO) == 'none'
+    assert len(events) == 1
+    assert p0.cctv(cctv(at=NOW - 600 * MS), NOW, MONO)
+    assert node.state(MONO) == 'ok'
+    node.now_ns += 400 * MS
+    assert node.state(MONO + 400 * MS) == 'silent'
+    assert node.state(MONO + SEC) == 'silent'
+    assert node.state(MONO + 2 * SEC) == 'silent'
+    assert p0.cctv(cctv(at=node.now_ns, status=STALE), node.now_ns, MONO + 3 * SEC)
+    assert node.state(MONO + 3 * SEC) == 'silent'
+    node.now_ns -= SEC
+    assert node.state(MONO + 4 * SEC) == 'none'
+
+    records = [json.loads(text.removeprefix('gazebo_cctv_health ')) for _, text in events]
+    assert [r['health'] for r in records] == ['never', 'ok', 'expired', 'timeout', 'stale', 'never']
+    assert records[2] == dict(previous='ok', health='expired', session_id='s1',
+                              sim_ns=node.now_ns + SEC,
+                              mono_ns=MONO + 400 * MS, capture_ns=NOW - 600 * MS,
+                              receipt_mono_ns=MONO, capture_age_ms=1000.0,
+                              since_receipt_ms=400.0, source_status='CAMERA_OK')
+    assert records[3]['since_receipt_ms'] == 2000.
+    assert records[4]['source_status'] == 'STALE'
+    assert records[5]['capture_ns'] is None and records[5]['receipt_mono_ns'] is None
+
+    node.gazebo_pi = False
+    assert p0.cctv(cctv(at=node.now_ns), node.now_ns, MONO + 5 * SEC)
+    assert node.state(MONO + 5 * SEC) == 'ok'
+    assert len(events) == len(records)
+    node.gazebo_pi = True
+    node.log = lambda *_: 1 / 0
+    assert node.state(MONO + 5 * SEC) == 'ok'
+
+
+def test_gazebo_dispatch_sample_is_read_only():
+    import json
+
+    pytest.importorskip('project_robot_interfaces.msg')
+    from robot_mission.mission_bridge import MissionBridge
+    from robot_mission.mission_node import MissionNode
+
+    events = []
+    bridge = MissionBridge(':memory:', publish=pytest.fail, log=lambda *_: None,
+                           command_ready=lambda: True, env='gazebo',
+                           robot_inputs=lambda _: dict(battery=None, sensors_ok=True,
+                                                        robot_xy=(0., 0.)))
+    node = NS(bridge=bridge, _gazebo_diag_ns=None,
+              log=lambda level, line: events.append(line))
+    try:
+        bridge.frame = cctv(person(1), person(2, confirmed=UNKNOWN))
+        data = bridge.mission_state(NOW, MONO)
+        before = bridge.controller.db.total_changes
+        for delta in (0, MS, SEC):
+            MissionNode._gazebo_dispatch_diag(node, NOW + delta, MONO + delta, data)
+        bridge.frame = cctv(person(1), person(2))
+        MissionNode._gazebo_dispatch_diag(node, NOW, MONO + 2 * SEC, data)
+        assert len(events) == 3
+        first, _, last = [json.loads(s.removeprefix('gazebo_dispatch_diag ')) for s in events]
+        assert first['candidates'] == 2 and first['confirmed'] == 1
+        assert 'battery_unknown' in first['manual_checks']
+        assert first['battery'] is None and first['sensors_ok']
+        assert first['loaded'] == bridge.config.loaded
+        assert last['manual_checks'] == ['ambiguous_target']
+        assert bridge.controller.db.total_changes == before
+    finally:
+        bridge.controller.db.close()
+
+
+def test_gazebo_intake_records_exclusions_without_changing_delivery(p0):
+    import json
+
+    pytest.importorskip('project_robot_interfaces.msg')
+    from robot_mission.mission_node import MissionNode
+
+    delivered, logs = [], []
+    node = NS(p0=None, dual=p0, now=lambda: NOW, gazebo_pi=True,
+              on_frame=delivered.append, log=lambda level, text: logs.append(text))
+    msg = cctv(person(1, position_valid=False), person(2, confirmed=UNKNOWN))
+    MissionNode._fixed_frame(node, msg)
+    MissionNode._fixed_frame(node, msg)
+    first, duplicate = [json.loads(s.removeprefix('gazebo_intake ')) for s in logs]
+    assert first['intake'] == [intake.INVALID_POSITION, intake.VALID]
+    assert first['tracks'][1]['confirmed'] == UNKNOWN
+    assert first['accepted'] and not duplicate['accepted']
+    assert delivered == [msg]
+    node.gazebo_pi = False
+    MissionNode._fixed_frame(node, msg)
+    assert len(logs) == 2
