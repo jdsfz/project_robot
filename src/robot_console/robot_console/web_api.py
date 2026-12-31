@@ -11,6 +11,7 @@ ROS 없이 가짜 node 객체로 시험할 수 있게 한다. 핸들러가 쓰�
   history_missions(query, limit, since_ms, until_ms)·history_mission(mid)(임무 이력 dict, 작업 18)·
   history_stats()(작업 20), track_query(**인자)(위치 기록 dict, 범위가 너무 넓으면 ValueError, 작업 49),
   track_index(**인자)(로봇별 임무 기록 목록 dict, 작업 49 R13),
+  robot_figure(로봇 모형 그림 PNG 바이트 또는 None. 속성이 없어도 None으로 본다, 작업 55),
   max_body_bytes, body_read_timeout, get_logger()
 
 POST /api/request 응답 코드 (패키지 README HTTP API 표와 같다)
@@ -144,6 +145,13 @@ def make_handler(node):
             path, _, query = self.path.partition('?')
             if path in ('/', '/index.html'):
                 self._send(200, node.page, 'text/html; charset=utf-8')
+            elif path == '/robot_figure.png':
+                # 작업 55: 미리 뽑아 둔 로봇 모형 그림. 주소에 내용 지문(v=)이 붙으므로 오래 보관해도 된다
+                figure = getattr(node, 'robot_figure', None)
+                if figure is None:
+                    self._send(404, {'error': '로봇 모형 그림 없음'})
+                else:
+                    self._send(200, figure, 'image/png', cache='max-age=86400, immutable')
             elif path == '/api/state':
                 self._send(200, node.state())
             elif path == '/api/map.png':

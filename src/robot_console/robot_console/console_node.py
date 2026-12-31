@@ -70,7 +70,9 @@ from robot_console.map_image import grid_meta, grid_png, yaw_of_quaternion
 from robot_console.mission_link import MockMissionLink
 from robot_console.mission_protocol import check_args, check_id_text, NO_MISSION_KINDS
 from robot_console.mission_tcp import TcpMissionLink
-from robot_console.robot_status import SessionWatch, status_value, stop_reason_value
+from robot_console.robot_figure import load_figure
+from robot_console.robot_status import (
+    SessionWatch, status_value, STOP_CODE_ESTOP, stop_reason_value)
 from robot_console.web_api import HttpError, make_handler, render_page
 from robot_perception.video_input import image_msg_to_array, stamp_to_sec
 from sensor_msgs.msg import CompressedImage, Image
@@ -200,6 +202,10 @@ class ConsoleNode(Node):
         ui_config = {
             'poll_interval_ms': int(p('ui_poll_interval', 0.5).value * 1000),
             'fetch_timeout_ms': int(p('ui_fetch_timeout', 2.0).value * 1000),
+            # TODO(미확정: 작업 50 지시서 R1·R7) 지나온 길의 조회 주기·그리는 구간·전체 다시 받는 간격. 잠정값
+            'trail_interval_ms': int(p('ui_trail_interval', 2.0).value * 1000),
+            'trail_window_ms': int(p('ui_trail_window_min', 10.0).value * 60000),
+            'trail_refresh_ms': int(p('ui_trail_refresh', 60.0).value * 1000),
         }
         # TODO(미확정: UI 설계 §8.6 U7·U10) 로봇 목록·접두어. 기본 1대, 접두어 없음 = 지금 토픽.
         # 형을 고정해 선언하면 목록이 아닌 값(robots:=r1)을 rclpy가 형 오류로만 거부해 무엇이 틀렸는지 알기 어렵다.
@@ -313,6 +319,15 @@ class ConsoleNode(Node):
         self.camera_fail[CCTV_KEY] = None
         self.session_watch = {r.robot_id: SessionWatch() for r in self.robots}
         web = Path(get_package_share_directory('robot_console')) / 'web' / 'index.html'
+        # 작업 55: 로봇 카드의 로봇 모형 그림. 미리 뽑아 실어 둔 파일만 읽는다(형상 파일을 읽지 않는다).
+        # 그림이 없으면 주소를 None으로 주어 화면이 그림 없이 전과 같이 보인다
+        self.robot_figure, figure_url = load_figure(web.parent)
+        if self.robot_figure is None:
+            self.get_logger().warn(f'로봇 모형 그림이 없어 카드에 그림을 넣지 않습니다: {web.parent}')
+        ui_config['robot_figure'] = figure_url
+        ui_config['stop_code_estop'] = STOP_CODE_ESTOP
+        # 되감기에서 구간의 마지막 표본을 그 구간의 위치로 보는 시간: 가만히 있어도 남기는 간격 + 1초 (작업 50)
+        ui_config['trail_hold_ms'] = int((track_config.keepalive_sec + 1.0) * 1000)
         self.page = render_page(web.read_text(encoding='utf-8'), ui_config)
 
         self.relay = None   # (C 어댑터가 self.telemetry를 쓰므로 이름을 겹치지 않는다)

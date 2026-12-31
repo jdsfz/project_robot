@@ -26,6 +26,8 @@ STOP_REASONS = {
     sm.REASON_OBSTACLE: '전방 장애물',
     sm.REASON_SENSOR_LOST: '센서 끊김',
 }
+# 화면이 「로봇이 알린 비상 정지」를 가릴 때 쓰는 코드 (화면에 숫자를 따로 적지 않는다, 작업 55)
+STOP_CODE_ESTOP = int(sm.REASON_ESTOP)
 
 
 def stop_reason_value(code):

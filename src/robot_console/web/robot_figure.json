@@ -1,0 +1,50 @@
+{
+  "figure": {
+    "file": "robot_figure.png",
+    "height": 108,
+    "sha256": "2e3774f4d542d94f5bcb54b5804912199cd2c712af33da1b4d30b7f215330567",
+    "width": 144
+  },
+  "regenerate": "cd src/robot_console && python3 tools/render_robot_figure.py",
+  "render": {
+    "light": [
+      0.35,
+      -0.45,
+      0.82
+    ],
+    "supersample": 4,
+    "view": [
+      1.0,
+      -0.85,
+      0.75
+    ]
+  },
+  "source": {
+    "digest": "f976e528a668a9446555f770342dc30f1018e476318d140c57de54908cf35ee2",
+    "meshes": {
+      "chassis": "c1b04a8a05a3c59d7a2b65ebff62c573e24ca0c29eb87794d16cd95d6c99f9e2",
+      "front_left_wheel": "d3cbe9bc67bbe3c723a230cfcac790a0fce7cdb75d27c1e5369cdb2bd049b091",
+      "front_right_wheel": "11418505f7c491dbc5dbb31a8fd38301158ec84eddd15f0756149a1609ab8ff4",
+      "rear_left_wheel": "01dda2e84f4d8a4d1ebeab5e883db6f825e5f7527838fe91467ad06f8fc0d507",
+      "rear_right_wheel": "1afd14a40f6d2f2d2f5b706fb891ec7cfdaf2f2f98358a9624ddafa9d440409c"
+    },
+    "wheel_poses": {
+      "front_left_wheel": {
+        "link": "0.0583 0.0663 0.0302 -1.5707963 0 0",
+        "visual": "0 0 0 1.5707963 0 0"
+      },
+      "front_right_wheel": {
+        "link": "0.0583 -0.0663 0.0302 -1.5707963 0 0",
+        "visual": "0 0 0 1.5707963 0 0"
+      },
+      "rear_left_wheel": {
+        "link": "-0.0583 0.0663 0.0302 -1.5707963 0 0",
+        "visual": "0 0 0 1.5707963 0 0"
+      },
+      "rear_right_wheel": {
+        "link": "-0.0583 -0.0663 0.0302 -1.5707963 0 0",
+        "visual": "0 0 0 1.5707963 0 0"
+      }
+    }
+  }
+}
