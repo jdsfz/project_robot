@@ -90,6 +90,10 @@ robot_console:
     http_body_read_timeout: 2.0   # 선언한 길이만큼 본문이 안 오면 이 시간(초) 뒤 408
     ui_poll_interval: 0.5         # 화면이 /api/state를 다시 조회하기까지 쉬는 시간(초)
     ui_fetch_timeout: 2.0         # 화면 요청 제한 시간(초). 넘으면 '관제 서버 연결 끊김'
+    # 지나온 길 (작업 50, 잠정값): 화면이 /api/track을 상태 조회와 따로 이 주기로 이어 받는다
+    ui_trail_interval: 2.0        # 길을 이어 받는 주기(초). 마지막으로 받은 시각 뒤의 점만 받는다
+    ui_trail_window_min: 10.0     # 지도에 그리는 최근 구간(분). track_memory_min보다 길면 파일 저장이 켜져 있어야 채워진다
+    ui_trail_refresh: 60.0        # 이 간격(초)마다 구간 전체를 다시 받아 맞춘다
 
     # 로봇 목록 (잠정: 로봇 namespace 규칙 U7, 목록 출처 U10 미정). 세 목록은 같은 길이·순서.
     # 접두어가 빈 값이면 지금 토픽(/odom 등)을 그대로 쓴다. 2대 이상 예: ['', '/r2']

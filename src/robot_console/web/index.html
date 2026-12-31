@@ -277,6 +277,66 @@
   .kpi b span { font-size:11.5px; color:var(--faint); font-weight:500; margin-left:4px; }
   .kpi b.na { font-size:14px; color:var(--faint); padding:5px 0 4px; }
 
+  /* 지나온 길·되감기 (작업 50). 색은 토큰만 쓴다. 과거 표시는 상태색이 아니라 점선 테두리·고리 표식·글자로 가른다 */
+  .rp { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:5px 12px; font-size:12px; min-width:0; }
+  .rp.replaying { border:2px dashed var(--ink); padding:4px 11px; }
+  .rp-head, .rp-ctl { display:flex; align-items:center; gap:4px 8px; min-width:0; flex-wrap:wrap; }
+  .rp button { flex:none; white-space:nowrap; padding:3px 9px; border:1px solid var(--line-strong); border-radius:7px; font-size:12px; background:var(--card); color:var(--ink); cursor:pointer; }
+  .rp button.on { background:var(--pri); color:var(--on-pri); border-color:var(--pri); font-weight:600; }
+  .rp button:focus-visible, .rp input:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
+  .rp-seg { display:flex; align-items:center; gap:4px; flex:none; color:var(--sub); }
+  .rp-note { flex:1 1 240px; min-width:0; color:var(--sub); line-height:1.35; max-height:2.7em; overflow:auto; }
+  .rp-note b, .rp-foot b { color:var(--bad-ink); font-weight:700; }
+  .rp-body { margin-top:5px; padding-top:5px; border-top:1px solid var(--line); display:grid; gap:4px; min-width:0; }
+  .rp-body[hidden], .rp-view[hidden], .rp-badge[hidden] { display:none; }
+  .rp-past { flex:none; padding:1px 8px; border:2px dashed var(--ink); border-radius:7px; font-weight:700; white-space:nowrap; }
+  .rp-view { height:66px; overflow:auto; min-width:0; }
+  .rp-tl { position:relative; }
+  .rp-lane, .rp-scrub { display:grid; grid-template-columns:96px minmax(0,1fr) 104px; align-items:center; gap:6px; height:16px; }
+  .rp-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:700; }
+  .rp-track { position:relative; height:10px; margin:0 7px; border:1px dashed var(--line-strong); border-radius:3px; background:var(--sunk); }
+  .rp-bar { position:absolute; top:-1px; bottom:-1px; min-width:2px; border-radius:2px; }
+  .rp-tick { position:absolute; top:-4px; bottom:-4px; width:2px; margin-left:-1px; background:var(--ink); }
+  .rp-tick::before { content:''; position:absolute; left:-3px; top:-3px; border:4px solid transparent; border-top-color:var(--ink); border-bottom:0; }
+  .rp-cnt, .rp-scrub span { color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:11px; }
+  .rp-scrub span:first-child { text-align:right; }
+  .rp-cursor-box { position:absolute; left:109px; right:117px; top:0; bottom:0; pointer-events:none; }
+  .rp-cursor { position:absolute; top:-1px; bottom:-1px; width:2px; margin-left:-1px; background:var(--ink); }
+  .rp-scrub input { width:100%; min-width:0; margin:0; height:14px; -webkit-appearance:none; appearance:none; background:transparent; cursor:pointer; }
+  .rp-scrub input::-webkit-slider-runnable-track { height:4px; background:var(--mute2); border-radius:2px; }
+  .rp-scrub input::-webkit-slider-thumb { -webkit-appearance:none; width:14px; height:14px; margin-top:-5px; border-radius:7px; background:var(--card); border:3px solid var(--ink); }
+  .rp-scrub input::-moz-range-track { height:4px; background:var(--mute2); border-radius:2px; }
+  .rp-scrub input::-moz-range-thumb { width:8px; height:8px; border-radius:7px; background:var(--card); border:3px solid var(--ink); }
+  .rp-list { display:grid; gap:3px; align-content:start; }
+  .rp .rp-item { display:flex; flex-wrap:wrap; gap:1px 10px; width:100%; text-align:left; white-space:normal; align-items:baseline; }
+  .rp-item .unk { color:var(--unk-ink); font-weight:700; }
+  .rp-item .part { color:var(--bad-ink); font-weight:700; }
+  .rp-foot { color:var(--sub); line-height:1.35; max-height:2.7em; overflow:auto; }
+  .rp-foot #rp-now { color:var(--ink); margin-right:8px; }
+  .rp-badge { position:absolute; left:12px; top:var(--frame-top, 52px); z-index:2; padding:2px 9px; border:2px dashed var(--ink); border-radius:8px; background:var(--card); color:var(--ink); font-size:12.5px; font-weight:700; pointer-events:none; max-width:calc(100% - 24px); }
+  @media (min-width:1601px) { .stage #pane-map.big .rp-badge { top:calc(var(--frame-top, 52px) + 30px); } }
+  .stage .pane.mini #map-replay .rp-tag { display:none; }   /* 작은 창: 이름표는 빼고 고리와 칸 알림만 */
+  .stage .pane.mini .rp-badge { left:6px; top:24px; font-size:10px; padding:0 5px; border-width:1px; max-width:calc(100% - 12px); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .rp-badge.short .rp-more { display:none; }
+  .rp-badge.bl { top:auto; bottom:8px; } .rp-badge.tr { left:auto; right:12px; } .rp-badge.none { visibility:hidden; }
+  /* 좁은 화면: 되감기 중 첫 줄 글은 한 줄(전체는 title·아래 알림 줄). 낮은 화면: 띠 높이를 줄여 아래 칸이 눌리지 않게 한다 */
+  @media (max-width:1600px) { .rp.replaying .rp-note { flex-basis:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-height:none; } }
+  @media (min-height:1000px) { .rp-list { height:112px; } }
+  @media (max-height:800px) { .rp-view { height:50px; } .rp-foot { max-height:1.4em; } .rp-body { gap:3px; margin-top:3px; padding-top:3px; } }
+  #pane-map.replaying::after { content:''; position:absolute; inset:0; border:3px dashed var(--ink); pointer-events:none; z-index:2; }
+  #map-trail .tr-line { fill:none; vector-effect:non-scaling-stroke; stroke-width:3; stroke-linejoin:round; stroke-linecap:round; opacity:.6; }
+  #map-trail .tr-start { fill:var(--mp-tag); stroke-width:2; }
+  #map-trail .tr-label { font-size:11px; fill:var(--mp-sub); paint-order:stroke; stroke:var(--mp-tag); stroke-width:3px; }
+  #map-replay .rp-all { fill:none; vector-effect:non-scaling-stroke; stroke-width:2.5; stroke-linecap:round; stroke-dasharray:1 6; opacity:.55; }
+  #map-replay .rp-done { fill:none; vector-effect:non-scaling-stroke; stroke-width:4; stroke-linejoin:round; stroke-linecap:round; opacity:.85; }
+  #map-replay .rp-ring { fill:var(--mp-tag); fill-opacity:.55; stroke-width:3.5; }
+  #map-replay .rp-dir { stroke-width:3.5; stroke-linecap:round; }
+  .stage .pane.mini #map-replay .rp-ring, .stage .pane.mini #map-replay .rp-dir { vector-effect:non-scaling-stroke; stroke-width:1.5; }   /* 작은 창: 키운 고리의 선이 얇아지지 않게 */
+  /* 고리에 붙은 로봇 이름: 이름표가 감춰져도(좁은 칸·작은 창) 남는다. 고리를 색만으로 가르지 않게 한다 */
+  #map-replay .rp-link { stroke-width:2.5; stroke-linecap:round; vector-effect:non-scaling-stroke; }   /* 고리에서 떨어진 이름을 자기 고리에 잇는 선 */
+  #map-replay .rp-id { fill:var(--mp-ink); stroke:var(--mp-tag); stroke-width:3.5; paint-order:stroke; stroke-linejoin:round; font-size:12px; font-weight:800; text-anchor:middle; }
+  #map-replay .rp-tagbox { fill:var(--mp-tag); stroke:var(--mp-ink); stroke-width:1.5; stroke-dasharray:4 3; }
+  #map-replay .rp-tagtext { fill:var(--mp-ink); font-size:12px; font-weight:700; }
   .steps { display:flex; align-items:center; gap:6px; background:var(--card); border:1px solid var(--line); border-radius:12px; padding:8px 12px; flex-wrap:wrap; }
   .st { display:flex; align-items:center; gap:5px; color:var(--faint); font-size:12.5px; }
   .st i { width:20px; height:20px; border-radius:6px; display:grid; place-items:center; font-style:normal; font-size:11px; font-weight:700; background:var(--mute); color:var(--faint); }
@@ -602,6 +662,42 @@
   html[data-theme=dark] #map-image { filter:invert(.9); }
   /* 어두운 테마: 작은 창 이름표가 어두운 지도에 묻히지 않게 테두리를 둔다 */
   html[data-theme=dark] .pane-tag { box-shadow:0 0 0 1px var(--line-strong); }
+
+  /* ---- 로봇 모형 그림 (작업 55) ----
+     로봇 카드 왼쪽에 미리 뽑아 둔 3D 그림(robot_figure.png)을 둔다. 그림은 카드 안에 떠 있는 칸(.rfig)이라 카드의 칸 나눔을 바꾸지 않고,
+     #fleet에 .figs가 붙었을 때만 보인다. .figs는 스크립트(fitRobotFigures)가 「그림을 넣어도 카드 높이가 늘지 않고 이름·입력 점 줄이
+     더 잘리지 않을 때」만 붙인다. 보통 크기(52 px)가 안 되면 작은 크기(.figs-s, 36 px), 그것도 안 되면 그림을 숨긴다.
+     어두운 테마에서도 검은 로봇이 보이게 그림 밑에 밝은 판을 깐다. 상태는 색만이 아니라 모양(✕ 원, 점선 원, 네모, 점선 칸)으로도 가린다. */
+  .rfig { display:none; }
+  .fleet.figs .rc { position:relative; padding-left:71px; }
+  .fleet.figs .rc.sel { padding-left:70px; }
+  .fleet.figs.figs-s .rc { padding-left:55px; }
+  .fleet.figs.figs-s .rc.sel { padding-left:54px; }
+  /* 판 색은 두 테마에서 모두 밝아야 한다(검은 로봇). 색 토큰 묶음에 새 이름을 더하지 않고 있는 토큰 둘을 섞어 쓴다.
+     아래 줄의 색(로봇 식별색)은 그림 요소의 style로 온다 */
+  .fleet.figs .rfig { display:grid; place-items:center; position:absolute; left:11px; top:8px; bottom:8px; width:52px; box-sizing:border-box;
+    border-radius:8px; background:color-mix(in srgb, var(--on-es) 86%, var(--sub)); border-bottom:3px solid var(--r-other); }
+  .fleet.figs.figs-s .rfig { width:36px; }
+  .fleet.figs .rc.sel .rfig { left:10px; top:7px; bottom:7px; }
+  .rfig .rfig-im { position:relative; display:block; width:calc(100% - 6px); aspect-ratio:144 / 108; max-height:calc(100% - 4px); background:center / contain no-repeat; }
+  /* 표: 지름 15 px. ✕ = 단절, 점선 원의 – = 수신 전, 네모 = 로봇이 알린 비상 정지 */
+  .rfig .rmk { position:absolute; z-index:1; display:grid; place-items:center; width:15px; height:15px; box-sizing:border-box; border-radius:50%; font:800 10px/1 Consolas,monospace; }
+  .rfig .rmk-x { background:var(--bad); color:var(--on-bad); border:1.5px solid var(--card); }
+  .rfig .rmk-n { background:var(--card); color:var(--ink); border:1.5px dashed var(--ink); }
+  .rfig .rmk-sq { border-radius:3px; background:var(--es-fill); border:1.5px solid var(--card); }
+  .rfig .rmk-sq::after { content:''; width:6px; height:6px; background:var(--on-es); }
+  .rfig .rmk-corner { right:-6px; top:-6px; }
+  .rfig .rmk-cam { left:73%; top:43%; transform:translate(-50%,-50%); }
+  .fleet.figs-s .rfig .rmk { width:13px; height:13px; font-size:9px; }
+  /* 로봇 입력 전체 단절: 흐린 회색. 색 줄도 뺀다(번호 표가 점선으로 바뀌는 것과 같은 뜻) */
+  .fleet.figs .rfig.st-lost { border-bottom-color:var(--dash) !important; }
+  .rfig.st-lost .rfig-im { filter:grayscale(1); opacity:.4; }
+  /* 수신 전: 판 없이 점선 칸에 옅은 윤곽만 */
+  .fleet.figs .rfig.st-never { background:none; border:1.5px dashed var(--dash); }
+  .rfig.st-never .rfig-im { filter:brightness(0); opacity:.14; }
+  html[data-theme=dark] .rfig.st-never .rfig-im { filter:brightness(0) invert(1); opacity:.24; }
+  /* 로봇이 알린 비상 정지: 굵은 테두리 + 네모 표. 화면 위 비상 정지 묶음(채운 빨강)보다 약하다 */
+  .rfig.st-estop { outline:2.5px solid var(--es); outline-offset:1px; }
 </style>
 </head>
 <body>
@@ -659,7 +755,7 @@
           <span class="pane-tag">카메라</span>
         </div>
         <div class="pane mini" id="pane-map">
-          <svg id="map" preserveAspectRatio="xMidYMid meet"><g id="map-base"><image id="map-image" style="display:none;image-rendering:pixelated"/></g><g id="map-draw"></g></svg>
+          <svg id="map" preserveAspectRatio="xMidYMid meet"><g id="map-base"><image id="map-image" style="display:none;image-rendering:pixelated"/></g><g id="map-trail"></g><g id="map-draw"></g><g id="map-replay"></g></svg>
           <div class="filters" id="filters"></div>
           <div class="layer" id="layer">
             <button data-view="iso" class="on">3D</button><button data-view="plan">평면</button>
@@ -667,10 +763,38 @@
           <div class="frame" id="frame"></div>
           <div class="map-infos" id="map-infos"></div>
           <div class="map-near" id="map-near"></div>
+          <!-- 되감기 중 알림 (작업 50 R4): 지금 위치가 아니라 과거 기록을 보는 중임을 지도 칸 안에도 적는다 -->
+          <div class="rp-badge" id="replay-badge" hidden></div>
           <span class="pane-tag">지도</span>
         </div>
         <div class="kpis" id="kpis" style="z-index:5"></div>
       </section>
+      <!-- 지나온 길·되감기 (작업 50): 첫 줄은 늘 보이고 아래 칸은 「기록 보기」일 때만 보인다.
+           단추는 여기에 정적으로 두어 화면을 다시 그려도 바뀌지 않는다. 요청·비상 정지 단추는 이 줄과 무관하게 실시간 대상에 작동한다 -->
+      <div class="rp" id="replay">
+        <div class="rp-head">
+          <b>지나온 길</b>
+          <button id="trail-toggle" data-trail="toggle" aria-pressed="true" title="지도에 로봇별 지나온 길을 그리거나 숨깁니다">켜짐 ✓</button>
+          <span class="rp-seg" role="group" aria-label="길의 출처"><span>출처</span><button data-trail-src="robot_status" title="로봇 상태 보고의 위치 (지도 좌표계)">robot_status</button><button data-trail-src="odom" title="주행 거리계 위치 (odom 좌표계)">odom</button></span>
+          <span class="rp-note" id="trail-note"></span>
+          <button id="replay-open" data-replay="open" title="지난 위치 기록을 시각을 골라 다시 봅니다. 상태·경고·비상 정지 표시는 지금 값 그대로입니다">기록 보기</button>
+        </div>
+        <div class="rp-body" id="replay-body" hidden>
+          <div class="rp-ctl">
+            <b class="rp-past" id="rp-title">기록 보기</b>
+            <button id="rp-play" data-replay="play">▶ 재생</button>
+            <span class="rp-seg" role="group" aria-label="재생 배속"><button data-replay-speed="1">1×</button><button data-replay-speed="8">8×</button><button data-replay-speed="30">30×</button></span>
+            <button id="rp-list-btn" data-replay="list" aria-pressed="false">지난 임무</button>
+            <button id="rp-live" data-replay="live" title="되감기를 끝내고 지금 화면으로 돌아갑니다">지금으로</button>
+          </div>
+          <div class="rp-view" id="rp-timeline">
+            <div class="rp-tl"><div id="rp-lanes"></div><div class="rp-cursor-box"><i class="rp-cursor" id="rp-cursor"></i></div></div>
+            <div class="rp-scrub"><span class="mono" id="rp-t0"></span><input type="range" id="rp-range" min="0" max="1000" step="1" value="1000" aria-label="되감기 시각"><span class="mono" id="rp-t1"></span></div>
+          </div>
+          <div class="rp-view rp-list" id="rp-list" hidden></div>
+          <div class="rp-foot"><span id="rp-now"></span><span id="rp-notes"></span></div>
+        </div>
+      </div>
       <div class="steps" id="steps"></div>
       <div class="mxc"><h3>입력 연결 <span>✓ 정상 ✕ 단절 — 수신 전 ○ 꺼 둠 · 기한은 잠정값 · 수신 전은 단절이 아님</span></h3>
         <div class="mx2">
@@ -1657,6 +1781,59 @@ function copyText(text, button) {
 function recoveringFor(s, rid) {
   return s.attention.find((it) => it.kind === 'mission_recovering' && (!it.robot_id || it.robot_id === rid));
 }
+// ---- 로봇 모형 그림 (작업 55) ----
+// 그림은 받은 입력 상태만 따른다(받지 않는 값: 초음파 거리·적재 여부는 그리지 않는다). 글 표시(입력 점·빗금·정지 사유)는 그대로 둔다.
+//  수신 전(받은 입력 없음)      점선 칸에 옅은 윤곽
+//  로봇 입력 전체 단절           흐린 회색 + 모서리 ✕ (정상 입력이 하나도 없고 끊긴 입력이 있음)
+//  카메라 단절 / 카메라 수신 전  카메라 자리에 ✕ / 점선 원의 – (수신 전을 단절로 보이지 않게)
+//  로봇이 알린 비상 정지         굵은 테두리 + 모서리 네모. 지금 값(단절 아님, 중계로 새 값을 받음)일 때만
+// estopCode는 서버가 준 비상 정지 사유 코드다(화면에 숫자를 적지 않는다). 없으면 비상 정지 표를 그리지 않는다.
+function robotFigureState(I, estopCode) {
+  const all = Object.values(I);
+  if (all.every((v) => v.status === 'never')) return {cls: 'st-never', marks: [], notes: ['수신 전 (받은 입력 없음)']};
+  if (!all.some((v) => v.status === 'ok')) return {cls: 'st-lost', marks: [['rmk-x rmk-corner', '✕', '로봇 입력 전체 단절']], notes: ['로봇 입력 전체 단절']};
+  const marks = [], notes = [];
+  if (I.camera.status === 'stale') { marks.push(['rmk-x rmk-cam', '✕', '카메라 입력 단절']); notes.push('카메라 입력 단절'); }
+  else if (I.camera.status === 'never') { marks.push(['rmk-n rmk-cam', '–', '카메라 수신 전 (단절 아님)']); notes.push('카메라 수신 전'); }
+  const sr = I.stop_reason;
+  const estop = estopCode != null && sr.status === 'ok' && !sr.relay_stale && !!sr.value && sr.value.code === estopCode;
+  if (estop) { marks.push(['rmk-sq rmk-corner', '', '로봇이 알린 비상 정지']); notes.push('로봇이 알린 비상 정지'); }
+  return {cls: estop ? 'st-estop' : '', marks, notes};
+}
+// 서버가 그림 주소를 주지 않았으면(그림 파일 없음) 빈 글을 주어 카드가 전과 같다
+function robotFigureHtml(s, rid, cfg) {
+  if (!cfg || !cfg.robot_figure) return '';
+  const st = robotFigureState(s.robots[rid].inputs, cfg.stop_code_estop);
+  const label = ['로봇 모형', ...st.notes].join(' · ');
+  return `<span class="rfig${st.cls ? ' ' + st.cls : ''}" role="img" aria-label="${esc(label)}" title="${esc(label)}" style="border-bottom-color:${robotColor(s, rid)}"><i class="rfig-im" style="background-image:url(&quot;${esc(cfg.robot_figure)}&quot;)">` +
+    st.marks.filter((m) => m[0].includes('rmk-cam')).map(([c, g, tt]) => `<b class="rmk ${c}" title="${esc(tt)}">${g}</b>`).join('') + '</i>' +
+    st.marks.filter((m) => !m[0].includes('rmk-cam')).map(([c, g, tt]) => `<b class="rmk ${c}" title="${esc(tt)}">${g}</b>`).join('') + '</span>';
+}
+function figureConfig() {
+  return typeof CONFIG === 'undefined' ? null : CONFIG;
+}
+// 그림을 넣을지 정한다 (R5): 그림 없이 잰 카드 높이보다 커지지 않고, 이름·입력 점 줄이 새로 잘리지 않는 가장 큰 크기.
+// 폭이나 카드 글이 달라졌을 때만 다시 잰다(경과 시간 숫자만 바뀐 것은 같은 것으로 본다). 재는 동안 화면은 그려지지 않는다.
+const figFit = {key: null};
+function fitRobotFigures(fleet) {
+  const cfg = figureConfig();
+  if (!cfg || !cfg.robot_figure) return;
+  const cards = [...fleet.querySelectorAll('.rc')];
+  const key = fleet.clientWidth + '|' + cards.map((c) => c.className + '/' + c.querySelector('.nm').textContent + '/' + c.querySelector('.sub').textContent + '/' +
+    c.querySelector('.dots').textContent.replace(/[0-9]/g, '0')).join('|');
+  if (key === figFit.key) return;
+  figFit.key = key;
+  const cut = (c) => ['.nm', '.dots'].map((q) => { const e = c.querySelector(q); return e.scrollWidth > e.clientWidth; });
+  fleet.classList.remove('figs', 'figs-s');
+  const base = cards.map((c) => [c.offsetHeight, cut(c)]);
+  const fits = () => cards.every((c, i) => c.offsetHeight <= base[i][0] && cut(c).every((v, k) => !v || base[i][1][k]));
+  fleet.classList.add('figs');
+  if (fits()) return;
+  fleet.classList.add('figs-s');
+  if (fits()) return;
+  fleet.classList.remove('figs', 'figs-s');
+}
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', () => { const f = $('fleet'); if (f && f.children.length) fitRobotFigures(f); });
 function robotCardHtml(s, rid) {
   const r = s.robots[rid];
   const I = r.inputs;
@@ -1676,7 +1853,7 @@ function robotCardHtml(s, rid) {
   const lock = recoveringFor(s, rid);
   const lockLine = lock ? ` · <b class="bad-t">복구 잠금</b> ${esc(reasonText(lock.reason) || '사유 제공 안 됨')}${lock.robot_id ? '' : ' (임무 서버, 배정 로봇 제공 안 됨)'}` : '';
   return `<button class="rc${rid === ui.selected ? ' sel' : ''}${lost ? ' lost' : ''}" data-select="${esc(rid)}">` +
-    `${badge(s, rid)}<span class="nm" title="${esc(r.name)} · ${lost ? '단절' : never ? '수신 전' : '입력 수신 중'}">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
+    `${robotFigureHtml(s, rid, figureConfig())}${badge(s, rid)}<span class="nm" title="${esc(r.name)} · ${lost ? '단절' : never ? '수신 전' : '입력 수신 중'}">${esc(r.name)} · ${head}</span><span class="bat">${bat}</span>` +
     `<span class="sub">${stop} · ${statusLine(I.robot_status)}${posLine} · 임무 배정 제공 안 됨${lockLine}${lastSeen}</span>` +
     `<span class="dots">${dots}<span class="t">위치 ${age}</span></span></button>`;
 }
@@ -2296,7 +2473,8 @@ function renderMap(s) {
   $('frame').title = $('frame').textContent;   // 줄이 말줄임되어도 전체 문구는 title로 본다
 
   // 좌표 범위: 받은 점 + 여백 1 m, 최소 6 × 4 m. 격자는 1 m.
-  const pts = robots.map((r) => [r.x, r.y]).concat(obs.map((o) => o.position)).concat(ccObs.map((o) => o.position)).concat(goal ? [[goal.x, goal.y]] : []);
+  const pts = robots.map((r) => [r.x, r.y]).concat(obs.map((o) => o.position)).concat(ccObs.map((o) => o.position)).concat(goal ? [[goal.x, goal.y]] : [])
+    .concat(trackExtent(baseFrame));   // 지나온 길·되감기 길이 화면 밖으로 잘리지 않게 범위에 넣는다 (작업 50)
   // 지도가 있으면 지도 네 모서리(원점 yaw 반영)가 범위다. 지도 밖 점이 있으면 그만큼 넓힌다
   const mcorners = mm ? mapCorners(mm) : null;
   let x0, x1, y0, y1;
@@ -2435,7 +2613,7 @@ function renderMap(s) {
       // 견줄 상자: 필터 단추, 3D·평면 단추, 프레임 줄, 숫자 카드, 먼저 놓은 이름표. 작은 창(카메라)은 왼쪽으로 비켜서 피한다
       const miniEl = document.querySelector('#pane-cam.mini');
       const mini = miniEl && seen(miniEl) ? box(miniEl) : null;
-      const blocks = [...$('filters').children, ...$('layer').children, $('frame'), ...$('map-infos').children].filter(seen).map(box);
+      const blocks = [...$('filters').children, ...$('layer').children, $('frame'), ...$('map-infos').children, $('replay-badge')].filter(seen).map(box);
       // 아래 후보는 표식 바로 아래(0)가 먼저고, 그 자리가 막히면 한 칸씩 더 띄운 자리다
       const placedTags = [];
       tagPlace = (px, py, w, lift, k) => {
@@ -2476,6 +2654,11 @@ function renderMap(s) {
   }
   $('map-draw').innerHTML = out.join('');
   avoidMiniWindow();
+  // 지나온 길·되감기 (작업 50): 같은 투영으로 따로 그린다. 받은 기록이나 보기가 바뀔 때만 다시 쓴다
+  // ppu: 지도 좌표 1이 화면에서 몇 px인지. 작은 창에서도 재서 되감기 고리·이름이 읽을 수 있는 크기로 남게 한다
+  const scr = ctm || (svg.getScreenCTM ? svg.getScreenCTM() : null);
+  mapProj = {P, iso, baseFrame, rk, ppu: scr ? scr.a : 0};
+  drawTrack();
 
   // KPI: 서버 값으로 셀 수 있는 것만 숫자 (F12, P7)
   // 지도 기준일 때는 지도 위에 그린(위치 유효·단절 아님) 로봇 수, 아니면 odom 수신 중인 로봇 수
@@ -3055,6 +3238,7 @@ function render(s) {
   renderEstop(s);
   renderLeft(s);
   renderFleet(s);
+  fitRobotFigures($('fleet'));   // 작업 55: 그림을 넣어도 카드가 커지지 않을 때만 보인다
   renderMap(s);
   renderSteps(s);
   renderInputs(s);
@@ -3251,6 +3435,743 @@ async function send(d) {
   }
   poll();
 }
+
+// ---- 지나온 길·되감기 (작업 50) ----
+// 길은 /api/track(작업 49)에서 받는다. 0.5초 상태 조회와 따로 느린 주기로, 마지막으로 받은 시각 뒤만 이어 받는다 (R7).
+// 지도 그림(#map-draw)은 조회마다 다시 쓰지만 길(#map-trail)과 되감기 표식(#map-replay)은 받은 기록·보기·시각이 바뀔 때만 쓴다.
+// 되감기(replay)는 보는 것만 바꾼다. 실시간 표식·상태·경고·비상 정지·요청은 이 상태를 읽지 않는다 (R4).
+// 값은 config/console.yaml의 ui_trail_*에서 온다 (잠정값). 페이지만 따로 열면 아래 기본값을 쓴다
+const TRACK_UI = {
+  intervalMs: CONFIG.trail_interval_ms || 2000,     // 길을 이어 받는 주기
+  windowMs: CONFIG.trail_window_ms || 600000,       // 지도에 그리는 최근 구간
+  refreshMs: CONFIG.trail_refresh_ms || 60000,      // 이 간격마다 구간 전체를 다시 받아 맞춘다 (시계가 뒤로 간 경우 등)
+  holdMs: CONFIG.trail_hold_ms || 6000,             // 구간의 마지막 표본을 그 구간의 위치로 보는 시간 (기록 간격 + 1초)
+  maxPoints: 2000,                                  // 한 번에 받는 점의 상한 (서버 기본값과 같다)
+  labelsPerRobot: 5,                                // 구간 시작 글자는 로봇마다 최근 몇 개만
+};
+const trail = {on: true, pick: null, robots: {}, rev: 0, busy: false, again: false, timer: null, drawnKey: null, extentKey: null, extent: []};
+const replay = {open: false, seq: 0, pick: null, src: '', label: '', t0: 0, t1: 0, t: 0, playing: false, speed: 1, timer: null,
+  robots: {}, loading: false, error: '', fileError: '', rev: 0, drawnKey: null, pathKey: null, pathAll: '',
+  list: false, index: null, indexError: '', indexLoading: false, items: [], badgeKey: ''};
+// renderMap이 마지막으로 쓴 투영. 길과 되감기 표식을 같은 좌표로 그리는 데 쓴다
+let mapProj = null;
+
+const hmsMs = (ms) => hms(ms / 1000);
+// 날짜가 오늘(서버 시각 기준)이 아니면 월-일을 앞에 붙인다
+function dayHms(ms, todayMs) {
+  const d = new Date(ms), n = new Date(todayMs);
+  const same = d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate();
+  return (same ? '' : `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} `) + hmsMs(ms);
+}
+function hasMapOf(s) {
+  const m = s.shared.map;
+  return m.status !== 'never' && !!m.value && !!m.value.valid;
+}
+// 길의 출처 (R2). 고르지 않았으면 실시간 표식과 같은 출처다: 지도를 받았으면 robot_status(지도 좌표계),
+// 아니면 odom. 좌표계가 같아야 같은 그림에 그릴 수 있기 때문이다. 두 출처는 한 길로 섞지 않는다
+function trailSource(pick, hasMap) {
+  return pick === 'odom' || pick === 'robot_status' ? pick : (hasMap ? 'robot_status' : 'odom');
+}
+function trackEmpty(src, cutMs) {
+  return {src, segments: [], invalid: [], lastMs: cutMs == null ? 0 : cutMs - 1, tailInvalid: false, count: 0,
+    earliest: null, total: 0, returned: 0, thinned: false, truncated: false, fileError: '', readFrom: '', error: '',
+    pairs: [], sinceMs: cutMs, fullAt: 0};
+}
+// 받은 응답(resp)을 지금까지의 기록(prev, 없으면 null)에 잇고 cutMs보다 오래된 점을 버린다.
+// 이어 받은 첫 구간은 서버가 range_start(조회 범위의 시작)로 준다. 그 앞에 끊김이 없었다는 뜻이므로 출처·좌표계가
+// 같으면 앞 구간에 붙인다. 다른 사유면(입력 끊김·위치 무효·좌표계 변화 등) 새 구간으로 둔다 — 구간 사이는 잇지 않는다 (R1).
+// 지난 조회가 위치 무효 표본으로 끝났으면 그 뒤 첫 구간은 붙이지 않는다
+function trackMerge(prev, resp, cutMs) {
+  const base = prev || trackEmpty(resp.source, cutMs);
+  const segments = base.segments.map((g) => ({...g, points: g.points.slice()}));
+  const invalid = base.invalid.concat(resp.invalid || []);
+  let lastMs = base.lastMs, lastSeg = -Infinity, lastBad = -Infinity;
+  (resp.segments || []).forEach((g, i) => {
+    const last = segments[segments.length - 1];
+    const joins = !!prev && i === 0 && !!last && g.begin_reason === 'range_start' && !base.tailInvalid &&
+      last.source === g.source && last.frame_id === g.frame_id && g.start_ms > last.end_ms;
+    if (joins) {
+      last.points.push(...g.points);
+      last.end_ms = g.end_ms;
+      last.total_points += g.total_points;
+    } else {
+      segments.push({...g, points: g.points.slice(),
+        begin_reason: !!prev && i === 0 && g.begin_reason === 'range_start' && base.tailInvalid ? 'pose_invalid' : g.begin_reason});
+    }
+    lastSeg = Math.max(lastSeg, g.end_ms);
+  });
+  for (const b of resp.invalid || []) lastBad = Math.max(lastBad, b.end_ms);
+  lastMs = Math.max(lastMs, lastSeg, lastBad);
+  const kept = [];
+  for (const g of segments) {
+    const points = cutMs == null ? g.points : g.points.filter((p) => p.t_ms >= cutMs);
+    if (points.length) kept.push({...g, points, start_ms: points[0].t_ms});
+  }
+  return {
+    ...base, segments: kept,
+    invalid: cutMs == null ? invalid : invalid.filter((b) => b.end_ms >= cutMs),
+    lastMs,
+    tailInvalid: lastSeg === -Infinity && lastBad === -Infinity ? base.tailInvalid : lastBad > lastSeg,
+    count: kept.reduce((n, g) => n + g.points.length, 0),
+    earliest: resp.earliest_ms == null ? base.earliest : resp.earliest_ms,
+    fileError: resp.file_error || '', readFrom: resp.read_from || '', error: '',
+    pairs: resp.pairs || base.pairs,
+    // 줄여 받았는지는 구간 전체를 받은 조회의 값만 쓴다 (이어 받기는 몇 점뿐이다)
+    total: prev ? base.total : resp.total_points, returned: prev ? base.returned : resp.returned_points,
+    thinned: prev ? base.thinned : !!resp.thinned, truncated: prev ? base.truncated : !!resp.truncated,
+  };
+}
+// 기준 좌표계와 같은 구간만 그린다. 기준이 아직 없으면(실시간 위치 수신 전) 첫 구간의 좌표계를 기준으로 삼는다.
+// 좌표계가 달라 그리지 않는 구간은 hidden에 좌표계별 수로 알린다 (R1)
+function trackShown(segments, baseFrame) {
+  const frame = baseFrame || (segments.length ? segments[0].frame_id : null);
+  const shown = [], hidden = {};
+  for (const g of segments) {
+    if (g.frame_id === frame) shown.push(g);
+    else hidden[g.frame_id] = (hidden[g.frame_id] || 0) + 1;
+  }
+  return {frame, shown, hidden};
+}
+// 시각 t의 위치: t가 들어 있는 구간에서 t 이전 가장 가까운 표본이다. 표본 사이를 채워 넣지 않는다 (받은 값만).
+// 구간의 마지막 표본은 holdMs 동안(다음 구간이 시작되기 전까지)만 그 구간의 위치로 본다. 끊긴 구간이면 null
+function trackAt(segments, t, holdMs) {
+  let hit = null;
+  for (let i = 0; i < segments.length; i += 1) {
+    const g = segments[i], next = segments[i + 1];
+    if (!g.points.length || t < g.start_ms || t > g.end_ms + holdMs) continue;
+    if (t > g.end_ms && next && t >= next.start_ms) continue;
+    let lo = 0, hi = g.points.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (g.points[mid].t_ms <= t) lo = mid; else hi = mid - 1;
+    }
+    hit = {point: g.points[lo], segment: g, index: lo};
+  }
+  return hit;
+}
+// 시간 띠의 막대: 구간마다 [t0, t1] 안의 부분을 백분율로. 구간 사이는 빈 칸으로 남는다 (R3)
+function trackBars(segments, t0, t1) {
+  const span = Math.max(1, t1 - t0), out = [];
+  for (const g of segments) {
+    const a = Math.max(t0, g.start_ms), b = Math.min(t1, g.end_ms);
+    if (b < a) continue;
+    out.push({left: (a - t0) / span * 100, width: (b - a) / span * 100, start_ms: g.start_ms, end_ms: g.end_ms,
+      points: g.points.length, reason: g.begin_reason, frame_id: g.frame_id});
+  }
+  return out;
+}
+// 임무가 바뀐 시각 (시간 띠의 눈금): 받은 표본을 시각 순으로 훑어 임무 ID가 달라진 첫 표본의 시각을 모은다.
+// 맨 첫 표본은 바뀐 것이 아니라 넣지 않는다
+function missionMarks(segments) {
+  const out = [];
+  let seen = false, cur = null;
+  for (const g of segments) for (const p of g.points) {
+    const m = p.mission == null ? null : p.mission;
+    if (seen && m !== cur) out.push({t_ms: p.t_ms, mission: m, from: cur});
+    seen = true; cur = m;
+  }
+  return out;
+}
+// 구간의 끊긴 사유를 화면 글로 (서버의 begin_reason)
+const TRACK_REASONS = {console_start: '관제 시작', input_lost: '입력 끊김 뒤', pose_invalid: '위치 무효 뒤', frame_changed: '좌표계 바뀜',
+  clock_back: '시계가 뒤로 감', storage_gap: '저장 못 한 구간 뒤', range_start: '조회 범위 시작', other_mission: '다른 임무 뒤', pair_changed: '임무 배정 구분 바뀜'};
+// 기록에 대해 알려야 할 것을 글로 모은다 (R6). 없는 것을 「움직이지 않음」으로 읽히게 두지 않는다.
+// d는 trackMerge 결과, c는 {name, src, sinceMs, mode, memoryMin, keepDays, hidden, frame, today}.
+// 돌려주는 것은 [{warn, name, text}] — warn이 참이면 강조한다. name은 그 글이 가리키는 로봇이다
+function trackNotes(d, c) {
+  const out = [], day = (ms) => dayHms(ms, c.today);
+  if (d.error) out.push({warn: true, name: c.name, text: `기록 조회 실패(${d.error})` + (d.count ? ` — ${day(d.lastMs)}까지 받은 것만 보임` : '')});
+  if (d.fileError) out.push({warn: true, name: c.name, text: `기록 파일 오류 — ${d.fileError}`});
+  if (!d.error && d.count === 0) {
+    out.push({warn: true, name: c.name, text: `이 구간에 ${c.src} 기록 없음(멈춰 있었다는 뜻이 아님)` +
+      (d.earliest == null ? ' · 남은 기록이 없음' : ` · 남은 기록은 ${day(d.earliest)}부터`)});
+  }
+  if (c.sinceMs != null && d.earliest != null && d.earliest > c.sinceMs) {
+    out.push({warn: false, name: c.name, text: `${day(d.earliest)} 이전 기록 없음` + (c.mode === 'file'
+      ? `(받기 전이거나 보관 기간 ${c.keepDays}일·용량 한도로 지워짐)` : `(받기 전이거나 메모리 보관 시간 ${c.memoryMin}분 밖 · 파일 저장 ${c.mode === 'stopped' ? '멈춤' : '꺼짐'})`)});
+  }
+  const bad = d.invalid.reduce((n, b) => n + b.rows, 0);
+  if (bad) out.push({warn: true, name: c.name, text: `위치 무효 표본 ${bad}개는 길에 넣지 않음`});
+  for (const [frame, n] of Object.entries(c.hidden || {})) {
+    out.push({warn: true, name: c.name, text: `구간 ${n}개는 좌표계(${frame})가 지도 기준(${c.frame})과 달라 그리지 않음`});
+  }
+  if (d.truncated) out.push({warn: true, name: c.name, text: `구간이 너무 많아 뒤쪽 구간은 받지 못함`});
+  if (d.total > d.returned) out.push({warn: false, name: c.name, text: `점 ${d.total}개 가운데 ${d.returned}개만 받음(고르게 줄임)`});
+  return out;
+}
+// 알림 글을 한 줄로. 글이 같은 로봇은 이름을 묶는다 (「R1·R2 12:00:00 이전 기록 없음」). 강조할 것이 앞에 온다
+function notesHtml(notes) {
+  const groups = [];
+  for (const n of notes) {
+    const g = groups.find((x) => x.text === n.text && x.warn === n.warn);
+    if (!g) groups.push({warn: n.warn, text: n.text, names: n.name ? [n.name] : []});
+    else if (n.name && !g.names.includes(n.name)) g.names.push(n.name);
+  }
+  return groups.sort((a, b) => Number(b.warn) - Number(a.warn)).map((g) => {
+    const text = esc((g.names.length ? g.names.join('·') + ' ' : '') + g.text);
+    return g.warn ? `<b>${text}</b>` : text;
+  }).join(' · ');
+}
+const polyPoints = (points, P) => points.map((p) => { const q = P(p.x, p.y); return q[0].toFixed(1) + ',' + q[1].toFixed(1); }).join(' ');
+// 지나온 길 그림 (R1). items = [{name, color, segments}]. 구간마다 선 하나, 시작점에 빈 원과 「이름 시각」 글자.
+// 구간 사이는 잇지 않는다. 색만으로 로봇을 가르지 않도록 시작점에 이름을 적는다. k는 글자·원의 배율
+function trailSvg(items, P, maxLabels, k) {
+  const out = [];
+  for (const it of items) {
+    const st = `style="stroke:${it.color}"`;
+    it.segments.forEach((g, i) => {
+      if (!g.points.length) return;
+      const a = P(g.points[0].x, g.points[0].y);
+      if (g.points.length > 1) out.push(`<polyline class="tr-line" ${st} points="${polyPoints(g.points, P)}"/>`);
+      // 시작점의 원과 글자는 지도 배율과 무관하게 같은 크기로 보이게 k배 한다 (이름표와 같은 방식)
+      out.push(`<g transform="translate(${a[0].toFixed(1)} ${a[1].toFixed(1)}) scale(${k.toFixed(3)})"><circle class="tr-start" ${st} r="4"/>` +
+        (i >= it.segments.length - maxLabels ? `<text class="tr-label" x="8" y="4">${esc(it.name)} ${hmsMs(g.start_ms)}</text>` : '') + '</g>');
+    });
+  }
+  return out.join('');
+}
+// 되감기 표식 (R4): 속이 빈 고리 + 방향 선 + 고리 바로 위의 로봇 이름 + 점선 테두리 이름표 「이름 기록 시각」.
+// 로봇 이름(rp-id)은 고리에 붙어 있고 감추지 않는다. 긴 이름표는 자리가 없으면 감춰도 어느 로봇의 고리인지 글로 남는다. 실시간 표식(채운 세모·실선 이름표)과 모양이 다르다.
+// 이름표의 시각은 고른 시각이 아니라 그 표본을 받은 시각이다
+// 고리와 고리 이름의 배율. ppu는 지도 좌표 1이 화면에서 몇 px인지(모르면 0)다.
+// 지도가 작게 그려져도(작은 창) 고리 반지름은 화면에서 RP_RING_MIN_PX, 이름 글자는 RP_ID_MIN_PX 아래로 줄지 않는다
+const RP_RING_MIN_PX = 5, RP_ID_MIN_PX = 10, RP_ID_FONT = 12, RP_ID_STEPS = 5;
+// 이름을 둘 방향(고리 가운데 기준, 화면 좌표): 위·아래·오른쪽·왼쪽, 그다음 대각선 넷
+const RP_ID_DIRS = [[0, -1], [0, 1], [1, 0], [-1, 0], [0.75, -0.75], [-0.75, -0.75], [0.75, 0.75], [-0.75, 0.75]];
+function replayMarkScale(k, ppu) {
+  const known = ppu > 0 && isFinite(ppu);
+  return {ring: known ? Math.max(1, RP_RING_MIN_PX / (14 * ppu)) : 1, id: known ? Math.max(k, RP_ID_MIN_PX / (RP_ID_FONT * ppu)) : k};
+}
+// 이름 자리 고르기: grade(i)가 가장 낮은 자리 가운데 첫 자리. 등급 0 비어 있고 자기 고리가 뚜렷이 더 가까움, 1 비어 있으나 다른
+// 로봇의 고리가 더 가깝거나 비슷함(선으로 잇는다), 2·3 실시간 이름표 상자나 다른 로봇의 고리와 겹침(자기 고리 쪽·아님),
+// RP_ID_BLOCKED 놓을 수 없음(지도 칸 밖, 지도 위 글띠·단추·작은 창 밑, 다른 이름 위). 모두 놓을 수 없으면 -1
+const RP_ID_BLOCKED = 4;
+// 자기 고리 쪽으로 치는 기준: 이름 가운데에서 자기 고리까지가 다른 고리까지의 이 배율 이하
+const RP_ID_OWN_RATIO = 0.75;
+function rpIdGrade(hard, soft, own) { return hard ? RP_ID_BLOCKED : (soft ? 2 : 0) + (own ? 0 : 1); }
+function rpIdPick(n, grade) {
+  let at = -1, best = RP_ID_BLOCKED;
+  for (let i = 0; i < n && best > 0; i++) {
+    const g = grade(i);
+    if (g < best) { best = g; at = i; }
+  }
+  return at;
+}
+// 이름을 자기 고리에 잇는 선이 필요한가: 고리에 맞닿은 자리(첫 단계 RP_ID_DIRS자리)가 아니거나, 다른 로봇의 고리가 더 가까울 때
+function rpLinkNeeded(i, own) { return i >= RP_ID_DIRS.length || !own; }
+// 고리 테두리에서 이름 가운데로 가는 선. 이름 가운데가 고리 안이면 null
+function rpLinkLine(cx, cy, rx, ry, tx, ty) {
+  const dx = tx - cx, dy = ty - cy, t = 1 / Math.sqrt((dx / rx) ** 2 + (dy / ry) ** 2);
+  return t < 1 ? [cx + dx * t, cy + dy * t, tx, ty] : null;
+}
+function replayMarkSvg(it, hit, P, iso, k, ppu) {
+  const p = hit.point, st = `style="stroke:${it.color}"`;
+  const c = P(p.x, p.y), h = P(p.x + 0.45 * Math.cos(p.yaw), p.y + 0.45 * Math.sin(p.yaw));
+  const text = `${it.name} 기록 ${hmsMs(p.t_ms)}`;
+  const w = tagWidth('', text, '') - 14;
+  const m = replayMarkScale(k, ppu), rx = 14 * m.ring, ry = (iso ? 8 : 14) * m.ring;
+  // 이름 자리: 고리에 맞닿은 여덟 방향(위가 기본), 그다음은 같은 순서로 글자 한 줄씩 더 떨어진 자리(RP_ID_STEPS단계).
+  // settleReplayTags가 고른다. 글자 가운데는 글자 밑줄(translate의 y)보다 4.5만큼 위다
+  const reachX = rx + (4 + 4 * String(it.name).length) * m.id, reachY = ry + 8.5 * m.id;
+  const spots = [];
+  for (let i = 0; i < RP_ID_STEPS; i++) {
+    const far = 16 * m.id * i;
+    for (const [ux, uy] of RP_ID_DIRS) {
+      spots.push(`translate(${(c[0] + ux * (reachX + far)).toFixed(1)} ${(c[1] + uy * (reachY + far) + 4.5 * m.id).toFixed(1)}) scale(${m.id.toFixed(3)})`);
+    }
+  }
+  return `<g class="rp-mark"><ellipse class="rp-ring" ${st} cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>` +
+    `<line class="rp-dir" ${st} x1="${c[0].toFixed(1)}" y1="${c[1].toFixed(1)}" x2="${h[0].toFixed(1)}" y2="${h[1].toFixed(1)}"/>` +
+    `<line class="rp-link" style="stroke:${it.color};display:none"/>` +
+    `<text class="rp-id" data-spots="${spots.join('|')}" transform="${spots[0]}">${esc(it.name)}</text>` +
+    `<g class="rp-tag" data-at="${c[0].toFixed(1)} ${c[1].toFixed(1)} ${w.toFixed(0)} ${k.toFixed(3)}" ` +
+    `transform="translate(${(c[0] - 10 * k).toFixed(1)} ${(c[1] + 20 * k).toFixed(1)}) scale(${k.toFixed(3)})">` +
+    `<rect class="rp-tagbox" width="${w.toFixed(0)}" height="24" rx="6"/><text class="rp-tagtext" x="8" y="16.5">${esc(text)}</text></g></g>`;
+}
+// 기록 목록(/api/track/index)을 고를 수 있는 항목으로 편다 (R5). 최근에 끝난 것부터.
+// names는 {로봇 ID: 표시 이름}. 설정에 없는 로봇 ID는 ID 그대로 적는다
+function replayItems(index, names) {
+  const out = [];
+  for (const [rid, entries] of Object.entries((index && index.robots) || {})) {
+    for (const e of entries) out.push({...e, rid, name: names[rid] || rid});
+  }
+  return out.sort((a, b) => b.last_ms - a.last_ms || (a.rid < b.rid ? -1 : 1));
+}
+// 목록 항목 하나의 글: 처음·끝 시각, 표본 수(괄호 안은 지금 고른 출처 src의 수), 끊긴 구간 수, 「일부만 남음」, 임무와 로봇의 짝 구분.
+// 짝을 모르는 기록(unknown)은 「배정이 확인되지 않은 기록」이라고 적어 배정된 임무의 길처럼 읽히지 않게 한다
+function replayItemHtml(e, i, today, src) {
+  const own = e.by_source && e.by_source[src] ? e.by_source[src].samples : 0;
+  return `<button class="rp-item" data-replay-pick="${i}" title="${e.mission == null ? '이 로봇의 임무 없는 구간을 봅니다' : '이 임무 ID가 적힌 로봇을 모두 봅니다'}">` +
+    `<b>${esc(e.name)}</b><span>${e.mission == null ? '임무 없음' : '임무 <span class="mono">' + esc(e.mission) + '</span>'}</span>` +
+    `<span class="mono">${dayHms(e.first_ms, today)} ~ ${dayHms(e.last_ms, today)}</span>` +
+    `<span>표본 ${e.samples}(${esc(src)} ${own}) · 끊긴 구간 ${e.breaks}${e.invalid_samples ? ' · 위치 무효 ' + e.invalid_samples : ''}</span>` +
+    (e.partial ? '<span class="part">일부만 남음</span>' : '') +
+    (e.pair === 'unknown' ? `<span class="unk">배정이 확인되지 않은 기록 (${esc(e.pair_label)})</span>` : e.pair === 'none' ? '' : `<span>${esc(e.pair_label)}</span>`) +
+    '</button>';
+}
+// 시간 띠 (R3): 로봇마다 한 줄. 기록이 있는 구간은 막대, 끊긴 구간은 빈 칸, 임무가 바뀐 시각은 눈금
+function replayLanesHtml(items, t0, t1, today) {
+  return items.map((it) => {
+    const bars = trackBars(it.segments, t0, t1).map((b) =>
+      `<i class="rp-bar" style="left:${b.left.toFixed(2)}%;width:${b.width.toFixed(2)}%;background:${it.color}" ` +
+      `title="${esc(dayHms(b.start_ms, today))} ~ ${esc(dayHms(b.end_ms, today))} · ${b.points}점 · ${esc(TRACK_REASONS[b.reason] || b.reason)}"></i>`).join('');
+    const span = Math.max(1, t1 - t0);
+    const ticks = missionMarks(it.segments).filter((m) => m.t_ms >= t0 && m.t_ms <= t1).map((m) =>
+      `<i class="rp-tick" style="left:${((m.t_ms - t0) / span * 100).toFixed(2)}%" title="${esc(dayHms(m.t_ms, today))} 임무 바뀜: ${esc(m.from == null ? '없음' : m.from)} → ${esc(m.mission == null ? '없음' : m.mission)}"></i>`).join('');
+    const gaps = Math.max(0, it.segments.length - 1);
+    return `<div class="rp-lane"><span class="rp-name" title="${esc(it.name)}">${esc(it.name)}</span><div class="rp-track">${bars}${ticks}</div>` +
+      `<span class="rp-cnt">${it.count ? `${it.count}점 · 빈 칸 ${gaps}` : '기록 없음'}</span></div>`;
+  }).join('');
+}
+
+async function trackGet(path, params) {
+  const q = Object.entries(params).filter(([, v]) => v != null && v !== '').map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+  let r;
+  try {
+    r = await fetchJson(path + (q ? '?' + q : ''), {cache: 'no-store'});
+  } catch (e) {
+    throw new Error(e.name === 'AbortError' ? '응답 없음' : '관제 서버 연결 끊김');
+  }
+  if (!r.ok || r.data === null) throw new Error(r.data && r.data.error ? r.data.error : `HTTP ${r.status}`);
+  return r.data;
+}
+const trackNowMs = (s) => Math.round(s.server_time * 1000);
+// 실시간 길을 한 번 받는다. 로봇마다 처음·출처 바뀜·오류 뒤·refreshMs마다는 구간 전체, 그 밖에는 마지막 시각 뒤만
+async function trailFetch(s) {
+  const src = trailSource(trail.pick, hasMapOf(s));
+  const nowMs = trackNowMs(s), cut = nowMs - TRACK_UI.windowMs;
+  const next = {};
+  for (const rid of s.robot_order) {
+    const d = trail.robots[rid];
+    const full = !d || d.src !== src || !!d.error || nowMs - d.fullAt >= TRACK_UI.refreshMs || nowMs < d.lastMs;
+    try {
+      const resp = await trackGet('/api/track', {robot: rid, source: src, since_ms: full ? cut : d.lastMs + 1, max_points: TRACK_UI.maxPoints});
+      next[rid] = {...trackMerge(full ? null : d, resp, cut), src, sinceMs: cut, fullAt: full ? nowMs : d.fullAt};
+    } catch (e) {
+      // 조회 실패: 받아 둔 길은 그대로 두고 실패를 글로 알린다. 빈 길로 바꾸지 않는다
+      next[rid] = {...(d && d.src === src ? d : trackEmpty(src, cut)), error: e.message};
+    }
+  }
+  trail.robots = next;
+  trail.rev += 1;
+}
+async function trailTick() {
+  clearTimeout(trail.timer);
+  const s = ui.s;
+  if (s && trail.on && !replay.open) {
+    if (trail.busy) { trail.again = true; return; }
+    trail.busy = true;
+    try { await trailFetch(s); } finally { trail.busy = false; }
+    drawTrack();
+    if (trail.again) { trail.again = false; trailTick(); return; }
+  }
+  trail.timer = setTimeout(trailTick, TRACK_UI.intervalMs);
+}
+// 출처를 바꾸거나 되감기에서 돌아오면 구간 전체를 바로 다시 받는다
+function trailReload() {
+  for (const d of Object.values(trail.robots)) d.fullAt = -Infinity;
+  trailTick();
+}
+// 지도 범위에 넣을 길의 바깥 모서리 (renderMap이 부른다). 그리는 길이 화면 밖으로 잘리지 않게 한다
+function trackExtent(baseFrame) {
+  const key = [replay.open, replay.open ? replay.rev : trail.rev, trail.on, baseFrame].join('|');
+  if (key === trail.extentKey) return trail.extent;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  const src = replay.open ? replay.robots : (trail.on ? trail.robots : {});
+  for (const d of Object.values(src)) for (const g of trackShown(d.segments, baseFrame).shown) for (const p of g.points) {
+    if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
+  }
+  trail.extentKey = key;
+  trail.extent = x0 === Infinity ? [] : [[x0, y0], [x1, y1]];
+  return trail.extent;
+}
+const trackName = (s, rid) => (s.robots[rid] ? s.robots[rid].name : rid);
+const trackItems = (s, robots, baseFrame) => Object.keys(robots).map((rid) => {
+  const sh = trackShown(robots[rid].segments, baseFrame);
+  return {rid, name: trackName(s, rid), color: robotColor(s, rid), segments: sh.shown, hidden: sh.hidden, frame: sh.frame, data: robots[rid]};
+});
+function trackNoteCtx(s, it, sinceMs) {
+  const tr = s.track || {};
+  return {name: it.name, src: it.data.src, sinceMs, mode: tr.mode, memoryMin: tr.memory_min, keepDays: tr.keep_days,
+    hidden: it.hidden, frame: it.frame, today: trackNowMs(s)};
+}
+// 길·되감기 그림과 줄의 글을 지금 상태에 맞춘다. renderMap 끝(0.5초마다)과 길을 받은 뒤, 되감기 시각이 바뀔 때 부른다.
+// 바뀐 것이 없으면 문자열을 다시 만들지 않는다
+function drawTrack() {
+  const s = ui.s, pr = mapProj;
+  if (!s || !pr) return;
+  const live = trail.on && !replay.open;
+  const key = [live, trail.rev, pr.iso, pr.baseFrame, ui.mapLayer, pr.rk].join('|');
+  if (key !== trail.drawnKey) {
+    trail.drawnKey = key;
+    $('map-trail').innerHTML = live && ui.mapLayer !== 'targets'
+      ? trailSvg(trackItems(s, trail.robots, pr.baseFrame), pr.P, TRACK_UI.labelsPerRobot, pr.rk) : '';
+  }
+  renderTrailBar(s, pr);
+  drawReplay(s, pr);
+  placeReplayBadge();
+  settleReplayTags();
+}
+// 첫 줄: 켬·끔, 출처, 받은 것의 요약과 알림
+function renderTrailBar(s, pr) {
+  const src = trailSource(trail.pick, hasMapOf(s));
+  const tg = $('trail-toggle');
+  tg.classList.toggle('on', trail.on);
+  tg.setAttribute('aria-pressed', String(trail.on));
+  tg.textContent = trail.on ? '켜짐 ✓' : '꺼짐';
+  document.querySelectorAll('#replay [data-trail-src]').forEach((b) => {
+    const on = b.dataset.trailSrc === src;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  const tr = s.track || null;
+  const mins = Math.round(TRACK_UI.windowMs / 60000);
+  const why = trail.pick ? '고른 출처' : (hasMapOf(s) ? '지도를 받아 자동 선택' : '지도가 없어 자동 선택');
+  const parts = [];
+  if (!tr) parts.push('<b>이 관제 서버는 위치 기록을 알려 주지 않음</b>');
+  else if (tr.mode === 'stopped') parts.push(`<b>기록 파일 저장 멈춤${tr.reason ? ' — ' + esc(tr.reason) : ''} (메모리 ${esc(tr.memory_min)}분만 남음)</b>`);
+  if (replay.open) {
+    // 보는 기록의 이름·출처를 맨 앞에 둔다 (좁은 화면에서는 한 줄로 줄어들어도 이것은 보인다)
+    parts.unshift(`${esc(replay.label)} · 출처 <span class="mono">${esc(replay.src)}</span>${replay.loading ? ' · 받는 중' : ''}`);
+    parts.push('기록 보기 중 — 실시간 길은 숨김');
+  } else if (!trail.on) {
+    parts.push('길을 그리지 않음 (꺼짐). 기록은 계속 남습니다');
+  } else {
+    const items = trackItems(s, trail.robots, pr.baseFrame);
+    const notes = items.flatMap((it) => trackNotes(it.data, trackNoteCtx(s, it, it.data.sinceMs)));
+    if (notes.some((n) => n.warn)) parts.push(notesHtml(notes.filter((n) => n.warn)));
+    parts.push(`최근 ${mins}분 · 출처 <span class="mono">${esc(src)}</span>(${why})` +
+      (items.length ? ' · ' + items.map((it) => `${esc(it.name)} ${it.data.count}점${it.segments.length > 1 ? '·구간 ' + it.segments.length : ''}`).join(' · ') : ' · 받는 중'));
+    if (notes.some((n) => !n.warn)) parts.push(notesHtml(notes.filter((n) => !n.warn)));
+  }
+  if (tr && tr.mode !== 'stopped') parts.push(esc(tr.mode_label));
+  $('trail-note').innerHTML = parts.join(' · ');
+  $('trail-note').title = $('trail-note').textContent;
+}
+
+// ---- 되감기 (R3·R4·R5) ----
+// pick이 null이면 최근 구간, 아니면 기록 목록의 항목이다. 임무 ID가 있는 항목은 그 ID가 적힌 로봇을 모두 받는다
+async function replayLoad(pick) {
+  const s = ui.s;
+  if (!s) return;
+  const seq = replay.seq += 1;
+  const src = trailSource(trail.pick, hasMapOf(s)), nowMs = trackNowMs(s);
+  replayPlay(false);
+  Object.assign(replay, {open: true, loading: true, pick, src, robots: {}, error: '', fileError: '', list: false});
+  let t0 = pick ? pick.first_ms : nowMs - TRACK_UI.windowMs, t1 = pick ? pick.last_ms : nowMs;
+  replay.label = !pick ? `최근 ${Math.round(TRACK_UI.windowMs / 60000)}분` : pick.mission == null ? `${pick.name} 임무 없음 구간` : `임무 ${pick.mission}`;
+  Object.assign(replay, {t0, t1, t: pick ? t0 : t1});
+  replay.rev += 1;
+  replayShow();
+  const robots = {};
+  let error = '', fileError = '';
+  const one = async (rid) => {
+    try {
+      robots[rid] = {...trackMerge(null, await trackGet('/api/track', {robot: rid, source: src, since_ms: t0, until_ms: t1 + 1, max_points: TRACK_UI.maxPoints}), null), src, sinceMs: t0};
+    } catch (e) {
+      robots[rid] = {...trackEmpty(src, null), sinceMs: t0, error: e.message};
+    }
+  };
+  if (!pick) {
+    for (const rid of s.robot_order) await one(rid);
+  } else if (pick.mission == null) {
+    await one(pick.rid);
+  } else {
+    try {
+      const resp = await trackGet('/api/track', {mission: pick.mission, source: src, max_points: TRACK_UI.maxPoints});
+      fileError = resp.file_error || '';
+      for (const r of resp.robots) robots[r.robot] = {...trackMerge(null, r, null), src, sinceMs: null};
+      // 임무의 시간 범위는 받은 기록(위치 무효 구간 포함)의 처음과 끝이다
+      const times = Object.values(robots).flatMap((d) => d.segments.flatMap((g) => [g.start_ms, g.end_ms]).concat(d.invalid.flatMap((b) => [b.start_ms, b.end_ms])));
+      if (times.length) { t0 = Math.min(...times); t1 = Math.max(...times); }
+    } catch (e) {
+      error = e.message;
+    }
+  }
+  if (seq !== replay.seq || !replay.open) return;     // 그 사이 다른 것을 골랐거나 「지금으로」를 눌렀다
+  if (t1 <= t0) t1 = t0 + 1000;
+  Object.assign(replay, {robots, error, fileError, loading: false, t0, t1, t: pick ? t0 : t1});
+  replay.rev += 1;
+  replayShow();
+  if (ui.s) render(ui.s);      // 지도 범위에 길을 넣어 다시 그린다
+}
+// 「지금으로」: 한 번에 실시간 보기로 돌아간다
+function replayClose() {
+  replay.seq += 1;
+  replayPlay(false);
+  Object.assign(replay, {open: false, loading: false, robots: {}, pick: null, error: '', fileError: '', list: false});
+  replay.rev += 1;
+  replayShow();
+  trailReload();
+  if (ui.s) render(ui.s);
+}
+function replayPlay(on) {
+  clearTimeout(replay.timer);
+  replay.timer = null;
+  replay.playing = !!on && replay.open;
+  if (!replay.playing) return;
+  if (replay.t >= replay.t1) replay.t = replay.t0;
+  let last = performance.now();
+  // 한 번 그린 뒤에 다음 차례를 건다 (그리기가 밀려도 겹쳐 쌓이지 않는다)
+  const step = () => {
+    const now = performance.now();
+    replay.t = Math.min(replay.t1, replay.t + (now - last) * replay.speed);
+    last = now;
+    if (replay.t >= replay.t1) replay.playing = false;
+    replay.timer = replay.playing ? setTimeout(step, 100) : null;
+    replayShow();
+  };
+  replay.timer = setTimeout(step, 100);
+}
+async function replayListLoad() {
+  replay.indexLoading = true;
+  replay.indexError = '';
+  replayShow();
+  try {
+    replay.index = await trackGet('/api/track/index', {});
+  } catch (e) {
+    replay.index = null;
+    replay.indexError = e.message;
+  }
+  replay.indexLoading = false;
+  replay.rev += 1;
+  replayShow();
+}
+// 되감기 칸을 지금 상태에 맞춘다 (단추는 정적 요소라 글자·표시만 바꾼다)
+function replayShow() {
+  const s = ui.s;
+  if (!s) return;
+  const today = trackNowMs(s);
+  $('replay').classList.toggle('replaying', replay.open);
+  $('pane-map').classList.toggle('replaying', replay.open);
+  $('replay-body').hidden = !replay.open;
+  $('replay-badge').hidden = !replay.open;
+  $('replay-open').classList.toggle('on', replay.open);
+  if (replay.open) {
+    const at = dayHms(Math.round(replay.t), today);
+    $('rp-title').textContent = `기록 보기 · ${at}`;
+    $('replay-badge').innerHTML = `기록 보기 · ${esc(at)}<span class="rp-more"> — 고리 표식은 과거 위치. 세모 표식·상태·경고는 지금 값</span>`;
+    $('rp-play').textContent = replay.playing ? '❚❚ 멈춤' : '▶ 재생';
+    document.querySelectorAll('#replay [data-replay-speed]').forEach((b) => b.classList.toggle('on', Number(b.dataset.replaySpeed) === replay.speed));
+    $('rp-list-btn').classList.toggle('on', replay.list);
+    $('rp-list-btn').setAttribute('aria-pressed', String(replay.list));
+    $('rp-timeline').hidden = replay.list;
+    $('rp-list').hidden = !replay.list;
+    const frac = (replay.t - replay.t0) / Math.max(1, replay.t1 - replay.t0);
+    const range = $('rp-range');
+    const v = String(Math.round(frac * 1000));
+    if (range.value !== v) range.value = v;
+    range.setAttribute('aria-valuetext', at);
+    $('rp-cursor').style.left = (frac * 100).toFixed(2) + '%';
+    $('rp-t0').textContent = dayHms(replay.t0, today);
+    $('rp-t1').textContent = dayHms(replay.t1, today);
+  }
+  drawTrack();
+}
+// 지도 칸의 되감기 알림이 필터·요약 칩·작은 창을 가리지 않는 자리를 찾는다 (작업 50 R8).
+// 긴 글 → 짧은 글 → 아래 왼쪽 → 위 오른쪽 순으로 보고, 빈 자리가 없으면 감춘다
+// (그때도 칸의 점선 테두리, 고리 표식의 글자, 아래 조작 칸의 「기록 보기 · 시각」은 남는다)
+const BADGE_SPOTS = ['', 'short', 'short bl', 'short tr', 'none'];
+function badgeSpot(spots, free) {
+  for (const c of spots) if (c === 'none' || free(c)) return c;
+  return 'none';
+}
+function placeReplayBadge() {
+  const el = $('replay-badge');
+  if (!replay.open || !el.getClientRects().length) return;
+  const pane = $('pane-map');
+  const mini = pane.classList.contains('mini');
+  const others = mini ? [] : [...$('filters').children, ...$('layer').children, $('frame'), ...$('map-infos').children,
+    $('map-near'), ...document.querySelectorAll('#stage .kpi'), document.querySelector('#stage .pane.mini')]
+    .filter((e) => e && e.getClientRects().length).map((e) => e.getBoundingClientRect());
+  const box = pane.getBoundingClientRect();
+  // 칸·둘레 요소·글 길이가 그대로면 다시 재지 않는다 (0.5초마다 자리를 바꿔 보지 않게)
+  const key = [box, ...others].map((o) => [o.left, o.top, o.right, o.bottom].map(Math.round).join(',')).join(';') +
+    '|' + mini + '|' + el.textContent.length;
+  if (key === replay.badgeKey) return;
+  replay.badgeKey = key;
+  const want = badgeSpot(mini ? [''] : BADGE_SPOTS, (c) => {
+    const cls = 'rp-badge' + (c ? ' ' + c : '');
+    if (el.className !== cls) el.className = cls;
+    const b = el.getBoundingClientRect();
+    return b.left >= box.left && b.right <= box.right && b.top >= box.top && b.bottom <= box.bottom &&
+      !others.some((o) => b.left < o.right && o.left < b.right && b.top < o.bottom && o.top < b.bottom);
+  });
+  const cls = 'rp-badge' + (want ? ' ' + want : '');
+  if (el.className !== cls) el.className = cls;
+}
+// 되감기 이름표가 실시간 이름표·지도 칸 알림·다른 되감기 이름표를 가리지 않게 자리를 고른다 (R4·R8).
+// 지금 자리가 비어 있으면 그대로 둔다(0.5초마다 옮겨 다니지 않게). 자리는 고리 기준 [가로, 세로].
+// 지도 칸 밖으로 나가는 자리는 빈 자리가 아니다. 빈 자리가 하나도 없으면 이름표를 감춘다 — 실시간 이름표를 가리지 않는다
+// (그때도 고리 표식, 칸의 점선 테두리, 아래 줄의 「이름 시각 (x, y)」 글은 남는다).
+// 가로: r 오른쪽으로 뻗음, l 왼쪽으로 뻗음, R 고리 오른쪽 옆, L 고리 왼쪽 옆
+const RP_TAG_SPOTS = [['r', 20], ['l', 20], ['r', -44], ['l', -44], ['R', -12], ['L', -12],
+  ['r', 50], ['l', 50], ['r', -74], ['l', -74], ['R', 20], ['L', 20], ['R', -44], ['L', -44]];
+const rpTagDx = (side, w) => ({r: -10, l: 10 - w, R: 24, L: -w - 24})[side];
+// 후보 자리 가운데 처음으로 빈 자리의 번호. 없으면 -1
+function rpTagSpot(count, free) {
+  for (let i = 0; i < count; i += 1) if (free(i)) return i;
+  return -1;
+}
+function settleReplayTags() {
+  const svg = $('map');
+  const ids = replay.open ? [...svg.querySelectorAll('#map-replay text.rp-id')] : [];
+  const tags = replay.open ? [...svg.querySelectorAll('#map-replay g.rp-tag')].filter((g) => g.getClientRects().length) : [];
+  if (!ids.length && !tags.length) return;
+  const rect = (e) => e.getBoundingClientRect();
+  const hit = (b, o) => b.left < o.right && o.left < b.right && b.top < o.bottom && o.top < b.bottom;
+  const pane = rect($('pane-map'));
+  const taken = [...svg.querySelectorAll('#map-draw g.tag'), $('replay-badge'), ...$('filters').children, ...$('layer').children,
+    $('frame'), ...$('map-infos').children, document.querySelector('#stage .pane.mini')]
+    .filter((e) => e && e !== $('pane-map') && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').map(rect);
+  const free = (g) => {
+    const b = rect(g);
+    return b.left >= pane.left && b.right <= pane.right && b.top >= pane.top && b.bottom <= pane.bottom && !taken.some((o) => hit(b, o));
+  };
+  // 고리 이름은 감추지 않는다. 놓을 수 없는 곳(hard: 지도 칸 밖, 지도 위에 얹힌 글띠·단추·작은 창 밑, 먼저 놓인 이름)은 피하고,
+  // 되도록 피할 곳(soft: 실시간 이름표의 글 상자, 다른 로봇의 고리·방향선)을 피해, 자기 고리가 가장 가까운 자리를 먼저 고른다(rpIdGrade).
+  // 고리에서 떨어지거나 다른 로봇의 고리가 더 가까우면 이름과 자기 고리를 선(rp-link)으로 잇는다. 모두 막히면 고리 위에 둔다.
+  // 후보 자리의 화면 상자는 첫 자리 상자를 한 번 재고 나머지는 화면 배율로 옮겨 셈한다(자리마다 다시 재지 않는다)
+  const seen = (e) => e && e !== $('pane-map') && e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+  const hard = [$('replay-badge'), ...$('filters').children, ...$('layer').children, $('frame'), ...$('map-infos').children,
+    document.querySelector('#stage .pane.mini')].filter(seen).map(rect);
+  const liveBoxes = [...svg.querySelectorAll('#map-draw g.tag rect')].filter(seen).map(rect);
+  const ringOf = (e) => ['cx', 'cy', 'rx', 'ry'].map((a) => Number(e.getAttribute(a)));
+  const rings = [...svg.querySelectorAll('#map-replay ellipse.rp-ring')].map((r) => ({el: r, at: ringOf(r), box: rect(r), dir: rect(r.nextElementSibling)}));
+  ids.forEach((e) => {
+    const spots = e.dataset.spots.split('|');
+    const ring = e.parentNode.querySelector('.rp-ring'), mine = ringOf(ring);
+    // 잇는 선은 표식들 밑, 길 위(rp-links)로 옮겨 둔다. 다른 로봇의 이름 위를 지나가도 글자를 덮지 않는다
+    let link = e.linkEl;
+    if (!link) {
+      let under = svg.querySelector('#map-replay > g.rp-links');
+      if (!under) {
+        under = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        under.setAttribute('class', 'rp-links');
+        $('map-replay').insertBefore(under, svg.querySelector('#map-replay > g.rp-mark'));
+      }
+      link = e.linkEl = under.appendChild(e.previousElementSibling);
+      link.dataset.name = e.textContent;
+    }
+    const pos = spots.map((t) => { const v = t.match(/-?[\d.]+/g).map(Number); return [v[0], v[1] - 4.5 * v[2]]; });
+    e.setAttribute('transform', spots[0]);
+    const b0 = rect(e), scr = e.parentNode.getScreenCTM(), ppu = scr && scr.a > 0 ? scr.a : 1;
+    const boxAt = (i) => {
+      const dx = (pos[i][0] - pos[0][0]) * ppu, dy = (pos[i][1] - pos[0][1]) * ppu;
+      return {left: b0.left + dx, right: b0.right + dx, top: b0.top + dy, bottom: b0.bottom + dy};
+    };
+    const far = (i, r) => Math.hypot(pos[i][0] - r[0], pos[i][1] - r[1]);
+    const own = (i) => rings.every((r) => r.el === ring || far(i, mine) <= RP_ID_OWN_RATIO * far(i, r.at));
+    const grade = (i) => {
+      const b = boxAt(i);
+      const out = b.left < pane.left || b.right > pane.right || b.top < pane.top || b.bottom > pane.bottom;
+      return rpIdGrade(out || hard.some((o) => hit(b, o)),
+        liveBoxes.some((o) => hit(b, o)) || rings.some((r) => r.el !== ring && (hit(b, r.box) || hit(b, r.dir))), own(i));
+    };
+    let at = rpIdPick(spots.length, grade);
+    if (at < 0) at = 0;
+    e.setAttribute('transform', spots[at]);
+    const ln = rpLinkNeeded(at, own(at)) ? rpLinkLine(mine[0], mine[1], mine[2], mine[3], pos[at][0], pos[at][1]) : null;
+    if (ln) ['x1', 'y1', 'x2', 'y2'].forEach((a, i) => link.setAttribute(a, ln[i].toFixed(1)));
+    link.style.display = ln ? '' : 'none';
+    hard.push(rect(e));
+    taken.push(rect(e));
+  });
+  // 이름표는 이름을 피해 놓는다
+  for (const g of tags) {
+    const [cx, cy, w, k] = g.dataset.at.split(' ').map(Number);
+    const spot = ([dx, dy]) => `translate(${(cx + rpTagDx(dx, w) * k).toFixed(1)} ${(cy + dy * k).toFixed(1)}) scale(${k.toFixed(3)})`;
+    let shown = g.style.visibility !== 'hidden' && free(g);
+    if (!shown) {
+      shown = rpTagSpot(RP_TAG_SPOTS.length, (i) => { g.setAttribute('transform', spot(RP_TAG_SPOTS[i])); return free(g); }) >= 0;
+      if (!shown) g.setAttribute('transform', spot(RP_TAG_SPOTS[0]));
+    }
+    g.style.visibility = shown ? '' : 'hidden';
+    if (shown) taken.push(rect(g));
+  }
+}
+// 되감기 그림과 시각에 따른 글. 시각·기록·보기가 그대로면 아무것도 쓰지 않는다
+function drawReplay(s, pr) {
+  if (!replay.open) {
+    if (replay.drawnKey !== null) { replay.drawnKey = null; replay.pathKey = null; $('map-replay').innerHTML = ''; }
+    return;
+  }
+  const today = trackNowMs(s);
+  const items = trackItems(s, replay.robots, pr.baseFrame);
+  const pathKey = [replay.rev, pr.iso, pr.baseFrame].join('|');
+  if (pathKey !== replay.pathKey) {
+    // 기록·보기가 바뀔 때만: 구간 전체의 옅은 점선 길, 시간 띠, 목록, 알림 글
+    replay.pathKey = pathKey;
+    replay.pathAll = items.map((it) => it.segments.filter((g) => g.points.length > 1).map((g) =>
+      `<polyline class="rp-all" style="stroke:${it.color}" points="${polyPoints(g.points, pr.P)}"/>`).join('')).join('');
+    // 띠에는 좌표계가 달라 지도에 못 그리는 구간도 넣는다 (기록이 있다는 사실은 숨기지 않는다)
+    $('rp-lanes').innerHTML = replayLanesHtml(items.map((it) => ({...it, segments: it.data.segments, count: it.data.count})), replay.t0, replay.t1, today);
+    const notes = [];
+    if (replay.error) notes.push({warn: true, text: `기록 조회 실패(${replay.error})`});
+    if (replay.fileError) notes.push({warn: true, text: `기록 파일 오류 — ${replay.fileError}`});
+    if (!replay.loading && !replay.error && !items.length) notes.push({warn: true, text: `이 구간에 ${replay.src} 기록 없음(멈춰 있었다는 뜻이 아님)`});
+    for (const it of items) {
+      notes.push(...trackNotes(it.data, trackNoteCtx(s, it, it.data.sinceMs)));
+      if (it.data.pairs.includes('unknown')) notes.push({warn: true, name: it.name, text: '배정이 확인되지 않은 기록(임무는 있으나 로봇 짝 모름)'});
+    }
+    $('rp-notes').innerHTML = notesHtml(notes);
+    replay.items = replayItems(replay.index, Object.fromEntries(s.robot_order.map((rid) => [rid, s.robots[rid].name])));
+    const tr = s.track || {};
+    $('rp-list').innerHTML = (replay.indexError ? `<b>기록 목록 조회 실패(${esc(replay.indexError)})</b>` : '') +
+      (replay.index && replay.index.file_error ? `<b>기록 파일 오류 — ${esc(replay.index.file_error)}</b>` : '') +
+      (replay.indexLoading ? '<span>목록 받는 중</span>' : '') +
+      (replay.index && !replay.items.length ? '<span>남은 기록 없음</span>' : '') +
+      replay.items.map((e, i) => replayItemHtml(e, i, today, trailSource(trail.pick, hasMapOf(s)))).join('') +
+      (replay.index ? `<span>${tr.mode === 'file' ? `파일에 남은 기록까지 (보관 ${esc(tr.keep_days)}일)` : `파일 저장 ${tr.mode === 'stopped' ? '멈춤' : '꺼짐'} — 메모리 보관 시간 ${esc(tr.memory_min)}분 안의 기록만 있음`}</span>` : '');
+  }
+  const t = Math.round(replay.t);
+  const key = [pathKey, t, pr.rk, pr.ppu].join('|');
+  if (key === replay.drawnKey) return;
+  replay.drawnKey = key;
+  // 표식은 모든 로봇의 길 위에 그린다(다음 로봇의 길이 앞 로봇의 고리 이름을 덮지 않게)
+  const out = [replay.pathAll], marks = [], now = [];
+  for (const it of items) {
+    const st = `style="stroke:${it.color}"`;
+    for (const g of it.segments) {
+      const done = g.points.filter((p) => p.t_ms <= t);
+      if (done.length > 1) out.push(`<polyline class="rp-done" ${st} points="${polyPoints(done, pr.P)}"/>`);
+    }
+    const hit = trackAt(it.segments, t, TRACK_UI.holdMs);
+    if (hit) {
+      marks.push(replayMarkSvg(it, hit, pr.P, pr.iso, pr.rk, pr.ppu));
+      now.push(`${it.name} ${hmsMs(hit.point.t_ms)} (${hit.point.x.toFixed(2)}, ${hit.point.y.toFixed(2)}) ${deg(hit.point.yaw)}°`);
+    } else {
+      now.push(`${it.name} 이 시각 기록 없음${trackAt(it.data.segments, t, TRACK_UI.holdMs) ? '(좌표계가 달라 그리지 않음)' : ''}`);
+    }
+  }
+  $('map-replay').innerHTML = out.join('') + marks.join('');
+  $('rp-now').textContent = now.join(' · ');
+}
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest ? e.target.closest('#replay button') : null;
+  if (!el) return;
+  const d = el.dataset;
+  if (d.trail === 'toggle') { trail.on = !trail.on; trail.rev += 1; drawTrack(); if (trail.on) trailReload(); if (ui.s) render(ui.s); return; }
+  if (d.trailSrc) {
+    trail.pick = d.trailSrc;
+    if (replay.open) replayLoad(replay.pick); else { drawTrack(); trailReload(); }
+    return;
+  }
+  if (d.replay === 'open') { if (!replay.open) replayLoad(null); return; }
+  if (d.replay === 'live') { replayClose(); return; }
+  if (d.replay === 'play') { replayPlay(!replay.playing); replayShow(); return; }
+  if (d.replaySpeed) { replay.speed = Number(d.replaySpeed); replayShow(); return; }
+  if (d.replay === 'list') { replay.list = !replay.list; replayShow(); if (replay.list) replayListLoad(); return; }
+  if (d.replayPick != null && replay.items[Number(d.replayPick)]) replayLoad(replay.items[Number(d.replayPick)]);
+});
+// 띠를 끌면 그 시각으로 옮긴다. 끄는 동안 재생은 멈춘다
+$('rp-range').addEventListener('input', (e) => {
+  replayPlay(false);
+  replay.t = replay.t0 + Number(e.target.value) / 1000 * (replay.t1 - replay.t0);
+  replayShow();
+});
+trail.timer = setTimeout(trailTick, 0);
 
 let polling = false;
 let pollTimer = null;
