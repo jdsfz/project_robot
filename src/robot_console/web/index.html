@@ -286,6 +286,30 @@
   #inputs-shared > div > b { white-space:nowrap; flex-shrink:0; }
   #inputs-shared > div > span { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:3px; min-width:0; margin-left:auto; }
   .mx2 .rt { overflow-x:auto; }
+  /* ---- 급한 것 먼저 (작업 53): 기한 막대·남은 시간, 로봇별 입력 격자 ---- */
+  /* 막대 전체는 기한의 1.5배, 눈금(.dtk)이 기한 자리. 넘긴 만큼은 .dov(다른 색)과 「초과」 글자로 */
+  .urg { margin:6px 0 0; }
+  .dueb { position:relative; height:8px; margin:2px 0 5px; border-radius:4px; background:var(--mute); }
+  .dueb i { position:absolute; top:0; bottom:0; }
+  .dueb .din { left:0; border-radius:4px 0 0 4px; background:var(--wait); transition:width .5s linear; }
+  .dueb .dov { border-radius:0 4px 4px 0; background:var(--bad); transition:width .5s linear; }
+  .dueb .dtk { top:-3px; bottom:-3px; width:2px; margin-left:-1px; background:var(--ink); }
+  .duet { display:flex; flex-wrap:wrap; align-items:baseline; gap:1px 8px; font-size:12px; color:var(--sub); }
+  .duet b { font-variant-numeric:tabular-nums; }
+  /* 격자 칸: 정상 옅은 바탕 ✓ · 단절 진한 바탕 ✕ · 수신 전 점선 빈 칸 — · 꺼 둠 회색 (빗금은 쓰지 않는다) */
+  table.mx td.gc { padding:2px 3px; }
+  .gi { display:flex; align-items:center; gap:4px; padding:2px 6px; border-radius:6px; border:1px solid transparent; font-size:11.5px; font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .gi i { font-style:normal; font-weight:700; }
+  .gi.ok { background:var(--ok-soft); color:var(--ok-ink); }
+  .gi.bad { background:var(--bad); color:var(--on-bad); font-weight:700; }
+  .gi.nv { border:1px dashed var(--dash); color:var(--faint); }
+  .gi.off { background:var(--mute); color:var(--sub); }
+  table.mx td.gsum { font-size:11.5px; color:var(--sub); }
+  table.mx td.gsum { white-space:nowrap; }
+  /* 좁은 화면: 칸에는 기호와 경과만 남긴다. 말(단절·수신 전·꺼 둠)은 표 머리 설명과 칸의 title에 있다 */
+  @media (max-width:1600px) { .gi .wd, .gsum .wd { display:none; } .gi { padding:1px 3px; gap:2px; justify-content:center; } table.mx td.gc { padding:1px; } }
+  @media (max-height:800px) { .gi { padding-top:0; padding-bottom:0; } }
+  @media (prefers-reduced-motion:reduce) { .dueb i { transition:none; } }
 
   /* 오른쪽: 선택 로봇 상세 */
   .dt { display:flex; flex-direction:column; min-height:0; }
@@ -553,7 +577,7 @@
         <div class="kpis" id="kpis" style="z-index:5"></div>
       </section>
       <div class="steps" id="steps"></div>
-      <div class="mxc"><h3>입력 연결 <span>기한은 잠정값 · 수신 전은 단절이 아님</span></h3>
+      <div class="mxc"><h3>입력 연결 <span>✓ 정상 ✕ 단절 — 수신 전 ○ 꺼 둠 · 기한은 잠정값 · 수신 전은 단절이 아님</span></h3>
         <div class="mx2">
           <div class="vl"><div class="sec">공통 입력</div><div id="inputs-shared"></div></div>
           <div class="rt"><div class="sec">로봇별 입력</div><table class="mx" id="inputs"></table></div>
@@ -698,8 +722,9 @@ function textOnlyDiff(olds, news, ops) {
     for (const at of b.attributes) {
       const had = a.getAttribute(at.name);
       if (had === at.value) continue;
-      if (at.name !== 'title' || had == null) return false;
-      ops.push([a, 'title', at.value]);
+      // style(작업 53: 기한 막대의 길이)도 title처럼 그 값만 고친다. 그 밖의 속성이 다르면 통째로 다시 쓴다
+      if ((at.name !== 'title' && at.name !== 'style') || had == null) return false;
+      ops.push([a, at.name, at.value]);
     }
     if (!textOnlyDiff(a.childNodes, b.childNodes, ops)) return false;
   }
@@ -722,7 +747,7 @@ function installRedrawGuard(elementProto, nodeProto, doc) {
     html.set.call(tmp, value);
     const ops = [];
     if (!textOnlyDiff(el.childNodes, tmp.childNodes, ops)) return false;
-    for (const [node, what, v] of ops) { if (what === 'text') node.data = v; else node.setAttribute('title', v); }
+    for (const [node, what, v] of ops) { if (what === 'text') node.data = v; else node.setAttribute(what, v); }
     st.value = value;
     forget(el);
     redraw.patches += 1;
@@ -973,7 +998,7 @@ function stagePill(r) {
 }
 function requestCard(s, r, extra = '') {
   return `<div class="nd click" data-robot="${esc(r.robot_id ?? '')}"><div class="who">${stagePill(r)}<b>${badge(s, r.robot_id)} ${esc(r.kind_label)}</b>` +
-    `<span class="due mono">${esc(r.request_id)}</span></div><h3>${esc(r.stage_label)}</h3>${stageCells(s, r)}${extra}</div>`;
+    `<span class="due mono">${esc(r.request_id)}</span></div>${dueHtml(requestDue(s, r))}<h3>${esc(r.stage_label)}</h3>${stageCells(s, r)}${extra}</div>`;
 }
 
 // ---- 확인 필요 (F7 결과를 보여 줄 뿐, 분기는 kind ID로만) ----
@@ -987,11 +1012,12 @@ function attentionAgo(s, it) {
 }
 function attentionCard(s, it) {
   const ago = attentionAgo(s, it);
+  const urg = noDueHtml(it, ago);
   if (it.kind === 'mission_hold') {
     const cand = it.candidates && it.candidates.length ? it.candidates.map((c) => badge(s, c)).join(' ') : '<span class="off-t">제공 안 됨</span>';
     const mock = it.source === 'mock' ? '<span class="pill p-mock">모의</span>' : '';
     const sel = ui.selected;
-    return `<div class="nd hot"><div class="who"><span class="pill p-acc">임무 서버 출동 보류</span><b>운영자 승인 필요</b>${mock}<span class="due mono">⏱ ${ago}</span></div>` +
+    return `<div class="nd hot"><div class="who"><span class="pill p-acc">임무 서버 출동 보류</span><b>운영자 승인 필요</b>${mock}<span class="due mono">⏱ ${ago}</span></div>${urg}` +
       `<h3>${esc(it.target_key)} ${esc(it.ppe)} → 출동 승인</h3>` +
       `<div class="facts"><div><small>승인 대기 ID</small><b class="mono">${esc(it.hold_id || '제공 안 됨')}</b></div>` +
       `<div><small>배정 후보</small><b>${cand}</b><em>임무 서버 값만 표시</em></div>` +
@@ -1004,7 +1030,7 @@ function attentionCard(s, it) {
     const who = it.robot_id ? badge(s, it.robot_id) : '<span class="rb all">임무 서버</span>';
     const old = it.stale ? ' <span class="bad-t">(임무 서버 연결 단절, 마지막 값)</span>' : '';
     return `<div class="nd hot${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">복구 잠금</span><b>${who} 운영자 복구 필요</b>` +
-      `<span class="due mono">${esc(it.phase || '')}</span></div><h3>${esc(it.mission_id || '임무 ID 없음')}${old}</h3>` +
+      `<span class="due mono">${esc(it.phase || '')}</span></div>${urg}<h3>${esc(it.mission_id || '임무 ID 없음')}${old}</h3>` +
       `<div class="facts"><div><small>임무 서버 사유</small><b>${esc(reasonText(it.reason) || '제공 안 됨')}</b></div>` +
       `<div><small>배정 로봇</small><b>${it.robot_id ? badge(s, it.robot_id) : '<span class="off-t">제공 안 됨</span>'}</b></div></div>` +
       `<div class="why">ⓘ 로봇 카드에서 「복구 잠금 해제」(정지 근거 필요) 또는 「현장 종료」를 요청합니다. 판단은 임무 서버가 합니다.</div></div>`;
@@ -1023,7 +1049,7 @@ function attentionCard(s, it) {
     const names = it.inputs.map((n) => (it.robot_id == null ? (s.shared[n] || {}).label : INPUT_SHORT[n]) || n);
     const who = it.robot_id == null ? '<span class="rb all">공통</span>' : badge(s, it.robot_id);
     return `<div class="nd${it.robot_id ? ' click' : ''}" data-robot="${esc(it.robot_id ?? '')}"><div class="who"><span class="pill p-bad">⨯ 단절</span><b>${who} 입력 끊김</b>` +
-      `<span class="due bad-t mono">${ago}</span></div><h3>${esc(names.join(' · '))} 수신 없음</h3>` +
+      `<span class="due bad-t mono">${ago}</span></div>${urg}<h3>${esc(names.join(' · '))} 수신 없음</h3>` +
       `<div class="why">마지막 ${hms(it.since)} · 마지막 값은 흐리게 남깁니다.${relayAttentionNote(s, it)}</div></div>`;
   }
   return `<div class="nd"><div class="who"><span class="pill p-off">? ${esc(it.kind)}</span></div></div>`;
@@ -1083,6 +1109,104 @@ function obsGroupHtml(title, ob, isCctv) {
   return head + `<div class="${ob.status === 'ok' ? '' : 'old'}" data-obs="${isCctv ? 'cctv' : 'onboard'}"><div class="why">source ${esc(v.source_status)} · ${esc(v.camera_id)} · frame ${esc(v.frame_id)}</div>` +
     `<table class="obs"><tr><th>track</th><th>추적</th><th>안전모(확정)</th><th>위치</th><th>사유</th></tr>${rows}</table></div>`;
 }
+// ---- 급한 것 먼저 (작업 53): 기한 막대·남은 시간, 목록 순서, 바뀐 것 강조 ----
+const DUE_BAR_SPAN = 1.5;   // 막대 전체 길이 = 기한의 1.5배 (눈금이 2/3 자리). 화면 상수
+const DUE_NEAR = 0.25;      // 남은 시간이 기한의 이 비율 아래면 「곧 기한」 표시. 화면 상수
+const FLASH_MS = 1600;      // 바뀐 것 강조 길이 (한 번, 반복 없음). 화면 상수
+// anchors: 항목을 처음 본 때 정한 순서 기준 시각. seen·cells: 직전 조회의 항목·단절 칸. flash: 강조가 끝나는 시각
+ui.urg = {anchors: new Map(), seen: null, cells: null, flash: new Map(), done: new WeakSet()};
+
+// 요청의 기한. 서버가 단조 시계로 잰 경과와 reply_timeouts만 쓴다. 값이 없으면 null (기한을 지어내지 않는다)
+function requestDue(s, r) {
+  const waitC = r.stage === 'requested' || r.stage === 'no_c_reply';
+  if (!waitC && r.stage !== 'c_accepted' && r.stage !== 'no_a_reply') return null;
+  const T = s.reply_timeouts || {};
+  const elapsed = waitC ? r.sent_elapsed_s : r.c_elapsed_s, limit = waitC ? T.c : T.a;
+  if (typeof elapsed !== 'number' || typeof limit !== 'number' || !(limit > 0)) return null;
+  return {elapsed, limit, left: limit - elapsed, what: waitC ? '임무 서버 응답' : '로봇 확인'};
+}
+// 확인 필요 항목의 기한: 요청 항목만 있다. 승인 대기·복구 잠금·입력 끊김은 기한이 없다 (끊김은 기한 대비 진행이 아니다)
+function attentionDue(s, it) {
+  if (it.kind !== 'request_waiting_a' && it.kind !== 'request_unconfirmed') return null;
+  const r = (s.requests || []).find((q) => q.request_id === it.request_id);
+  return r ? requestDue(s, r) : null;
+}
+// 기한 막대와 남은 시간. 응답 기한은 설정의 잠정값이라 함께 적는다
+function dueHtml(d) {
+  if (!d) return '';
+  const pct = (v) => Math.max(0, Math.min(100, v)).toFixed(1) + '%';
+  const tick = 100 / DUE_BAR_SPAN;
+  const inside = Math.min(d.elapsed, d.limit) / d.limit * tick;
+  const over = Math.min(Math.max(0, d.elapsed - d.limit) / d.limit * tick, 100 - tick);
+  const state = d.left < 0 ? 'over' : d.left <= d.limit * DUE_NEAR ? 'near' : 'in';
+  const left = d.left < 0 ? `<b class="bad-t">⚠ ${secs(-d.left)} 넘김 · 초과</b>`
+    : `<b class="wait-t">◔ ${secs(d.left)} 남음${state === 'near' ? ' · 곧 기한' : ''}</b>`;
+  return `<div class="urg"><div class="dueb ${state}"><i class="din" style="width:${pct(inside)}"></i>` +
+    `<i class="dov" style="left:${pct(tick)};width:${pct(over)}"></i><i class="dtk" style="left:${pct(tick)}"></i></div>` +
+    `<div class="duet">${left}<span>${d.what} 기한 ${secs(d.limit)} · 잠정값</span></div></div>`;
+}
+// 기한이 없는 항목: 막대 없이 지난 시간만 적는다
+function noDueHtml(it, ago) {
+  const known = ago !== '시각 제공 안 됨';
+  const text = it.kind === 'input_stale' ? (known ? `마지막 수신 뒤 ${ago}` : '마지막 수신 시각 모름')
+    : known ? `${ago} 지남` : '시작 시각 제공 안 됨';
+  return `<div class="urg"><div class="duet"><b>⏱ ${text}</b><span>기한 없음</span></div></div>`;
+}
+function attentionId(it) {
+  if (it.kind === 'mission_hold') return 'hold:' + (it.hold_id ?? '');
+  if (it.kind === 'mission_recovering') return 'lock:' + (it.mission_id ?? '');
+  if (it.kind === 'input_stale') return 'stale:' + (it.robot_id ?? '');
+  if (it.request_id) return 'req:' + it.request_id + ':' + (it.stage === 'no_c_reply' ? 'c' : 'a');
+  return it.kind + ':' + (it.robot_id ?? '');
+}
+// 목록 순서: 기한 있는 것(기한 시각이 이른 순 = 많이 넘긴 것 → 적게 남은 것) → 기한 없는 것(오래된 순, 시각 모르면 맨 앞).
+// 기준 시각은 항목을 처음 본 때 한 번 정해 anchors에 두므로, 항목이 생기거나 사라질 때 말고는 자리가 바뀌지 않는다
+function attentionOrder(s, items, anchors) {
+  const now = typeof s.server_time === 'number' ? s.server_time : 0;
+  const live = new Set();
+  const rows = items.map((it, i) => {
+    const due = attentionDue(s, it), id = attentionId(it);
+    const key = id + (due ? '|due' : '|none');
+    live.add(key);
+    if (!anchors.has(key)) {
+      const start = it.kind === 'mission_hold' ? (it.since || null) : typeof it.elapsed_s === 'number' ? now - it.elapsed_s : null;
+      anchors.set(key, due ? now + due.left : start === null ? -Infinity : start);
+    }
+    return {it, i, id, group: due ? 0 : 1, at: anchors.get(key)};
+  });
+  for (const k of [...anchors.keys()]) if (!live.has(k)) anchors.delete(k);
+  const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  return rows.sort((a, b) => cmp(a.group, b.group) || cmp(a.at, b.at) || cmp(a.i, b.i));
+}
+// 직전 조회에 없던 것만 고른다. prev가 null(화면을 열고 처음 받은 상태)이면 아무것도 고르지 않는다
+function freshKeys(prev, cur) {
+  return prev ? cur.filter((k) => !prev.has(k)) : [];
+}
+// 새 「확인 필요」 항목과 방금 단절로 바뀐 로봇 입력 칸을 한 번 강조한다. 단절이 풀린 것은 강조하지 않는다.
+// 요소의 속성·크기를 바꾸지 않고 테두리 애니메이션만 얹으므로 배치가 밀리지 않고 다시 그리기도 생기지 않는다
+function markChanges(s, now) {
+  const U = ui.urg;
+  const ids = s.attention.map((it) => 'att:' + attentionId(it));
+  const cells = [];
+  s.robot_order.forEach((rid) => Object.entries(s.robots[rid].inputs).forEach(([n, inp]) => {
+    if (inp.status === 'stale') cells.push(`cell:${rid}|${n}`);
+  }));
+  freshKeys(U.seen, ids).concat(freshKeys(U.cells, cells)).forEach((k) => U.flash.set(k, now + FLASH_MS));
+  U.seen = new Set(ids);
+  U.cells = new Set(cells);
+  for (const [k, until] of [...U.flash]) if (until <= now) U.flash.delete(k);
+  if (!U.flash.size) return;
+  // 움직임 줄이기 설정이면 흐려지는 움직임 없이 같은 테두리를 잠깐 두었다가 없앤다
+  const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.querySelectorAll('[data-fl]').forEach((el) => {
+    const until = U.flash.get(el.dataset.fl);
+    if (!until || U.done.has(el) || typeof el.animate !== 'function') return;
+    U.done.add(el);
+    const color = getComputedStyle(el).getPropertyValue(el.dataset.fl.startsWith('cell:') ? '--ink' : '--acc').trim() || 'currentColor';
+    const on = {outline: `3px solid ${color}`, outlineOffset: '-3px'};
+    el.animate([on, calm ? on : {outline: '3px solid transparent', outlineOffset: '-3px'}], {duration: until - now, easing: calm ? 'linear' : 'ease-in'});
+  });
+}
 function renderLeft(s) {
   const att = s.attention;
   $('att-count').textContent = att.length;
@@ -1096,8 +1220,9 @@ function renderLeft(s) {
       .filter(([k]) => k !== 'lock' || segs.lock || ui.attFilter === 'lock');
     $('att-seg').innerHTML = segList.map(([k, l]) =>
       `<button data-seg="${k}" class="${ui.attFilter === k ? 'on' : ''}">${l} ${segs[k]}</button>`).join('');
-    const shown = att.filter((it) => ui.attFilter === 'all' || ATT_GROUP[it.kind] === ui.attFilter);
-    $('left-list').innerHTML = shown.map((it) => attentionCard(s, it)).join('') || '<div class="empty">확인할 일이 없습니다.</div>';
+    // 순서는 급한 것 먼저 (작업 53). 구분 단추는 그 순서에서 거르기만 한다. 카드에는 강조 대상을 찾을 이름(data-fl)을 단다
+    const shown = attentionOrder(s, att, ui.urg.anchors).filter((row) => ui.attFilter === 'all' || ATT_GROUP[row.it.kind] === ui.attFilter);
+    $('left-list').innerHTML = shown.map((row) => attentionCard(s, row.it).replace('<div class="nd', `<div data-fl="att:${esc(row.id)}" class="nd`)).join('') || '<div class="empty">확인할 일이 없습니다.</div>';
     $('left-desc').textContent = '임무 서버가 운영자 결정을 기다리거나(승인·복구 잠금), 완료가 확인되지 않았거나, 입력이 끊긴 일입니다. 원인이 풀리면 사라집니다.';
   } else if (ui.leftTab === 'history') {
     $('att-seg').innerHTML = '';
@@ -2362,6 +2487,26 @@ function relayLine(s) {
   const sendFail = L.estop_send_failures ? ` <span class="pill p-bad" title="${esc(L.last_estop_failure ? L.last_estop_failure.reason : '')}">비상 정지 송신 실패 ${L.estop_send_failures}</span>` : '';
   return `<div><b>입력 경로</b><span>중계 경유${v2} ${relayPill(s)}${ver}${bad}${dropped}${sendFail}</span></div>`;
 }
+// 격자 칸 하나: 정상 ✓ + 마지막 수신 뒤 경과, 단절 ✕ + 경과, 수신 전 —, 꺼 둠. 받은 값이 없으면 「값 없음」(정상으로 채우지 않는다)
+function inputCell(rid, name, inp) {
+  const fl = `data-fl="cell:${esc(rid)}|${esc(name)}"`;
+  // .wd(말)는 좁은 화면에서 숨긴다. 그때도 기호·경과·title은 남는다
+  if (!inp) return `<span class="gi nv" ${fl} title="값 없음"><i>?</i><span class="wd">값 없음</span></span>`;
+  if (inp.enabled === false) return `<span class="gi off" ${fl} title="꺼 둠 (설정 없음)"><i>○</i><span class="wd">꺼 둠</span></span>`;
+  const limit = typeof inp.timeout_s === 'number' ? ` · 단절 기한 ${secs(inp.timeout_s)} (잠정값)` : '';
+  const why = relayWhy(inp);
+  if (inp.status === 'never') return `<span class="gi nv" ${fl} title="수신 전: 아직 받은 적 없음 (단절 아님)${why}"><i>—</i><span class="wd">수신 전${why}</span></span>`;
+  if (inp.status === 'stale') return `<span class="gi bad" ${fl} title="단절: 마지막 수신 뒤 경과${limit}${why}"><i>✕</i><span class="wd">단절</span> ${secs(inp.age_s)}<span class="wd">${why}</span></span>`;
+  return `<span class="gi ok" ${fl} title="정상: 마지막 수신 뒤 경과${limit}"><i>✓</i>${secs(inp.age_s)}</span>`;
+}
+// 줄 끝 합계: 꺼 둔 입력은 분모에서 뺀다. 수신 전은 단절로 세지 않고 따로 적는다
+function inputRowSum(list) {
+  const on = list.filter((inp) => inp && inp.enabled !== false);
+  const n = (st) => on.filter((inp) => inp.status === st).length;
+  const bad = n('stale'), never = n('never');
+  return `<span title="정상 수 / 켜 둔 입력 수">정상 ${n('ok')} / ${on.length}</span>` + (bad ? ` · <b class="bad-t" title="단절 수">✕<span class="wd"> 단절</span> ${bad}</b>` : '') +
+    (never ? `<span class="wd"> · 수신 전 ${never}</span>` : '');
+}
 function renderInputs(s) {
   // 공통 입력: 서버가 준 순서(SHARED_INPUTS: C 임무, B 관측, 지도, CCTV, 오류) 그대로 세로 목록
   $('inputs-shared').innerHTML = relayLine(s) + Object.entries(s.shared).map(([k, v]) =>
@@ -2369,8 +2514,12 @@ function renderInputs(s) {
     `${k === 'mission' ? linkPill(s) : ''}</span></div>`).join('');
   // 로봇별 입력: 열 제목 한 줄, 행은 robot_order 순서
   const rn = ['odom', 'robot_status', 'camera', 'battery', 'stop_reason'];
-  let h = `<tr><th>로봇</th>${rn.map((n) => `<th>${INPUT_SHORT[n]}</th>`).join('')}</tr>`;
-  h += s.robot_order.map((rid) => `<tr><td>${badge(s, rid)}</td>${rn.map((n) => `<td>${inputPill(s.robots[rid].inputs[n])}</td>`).join('')}</tr>`).join('');
+  // 로봇 × 입력 격자 (작업 53): 칸 하나가 입력 하나. 줄 끝에 정상 수 / 켜 둔 입력 수와 단절·수신 전 수
+  let h = `<tr><th>로봇</th>${rn.map((n) => `<th>${INPUT_SHORT[n]}</th>`).join('')}<th>합계</th></tr>`;
+  h += s.robot_order.map((rid) => {
+    const I = s.robots[rid].inputs;
+    return `<tr><td>${badge(s, rid)}</td>${rn.map((n) => `<td class="gc">${inputCell(rid, n, I[n])}</td>`).join('')}<td class="gsum">${inputRowSum(rn.map((n) => I[n]))}</td></tr>`;
+  }).join('');
   $('inputs').innerHTML = h;
 }
 
@@ -2799,6 +2948,7 @@ function render(s) {
   renderMap(s);
   renderSteps(s);
   renderInputs(s);
+  markChanges(s, performance.now());
   renderDetail(s);
   renderCctv(s);
 }
