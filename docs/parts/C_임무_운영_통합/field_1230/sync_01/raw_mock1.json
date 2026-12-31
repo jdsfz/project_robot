@@ -1,0 +1,102 @@
+{
+  "checks": {
+    "ready": false,
+    "distance": true,
+    "directions": false,
+    "held": true,
+    "feedback": true,
+    "raw_clock": true
+  },
+  "mode": "mock",
+  "completed": false,
+  "count": 247,
+  "start_xy": [
+    -1.505732315079261e-19,
+    6.4910408945716e-19
+  ],
+  "end_xy": [
+    0.2446800000000092,
+    -1.0663163546169581e-15
+  ],
+  "delta_xy": [
+    0.2446800000000092,
+    -1.0669654587064153e-15
+  ],
+  "path_m": 0.24468000000006507,
+  "displacement_m": 0.2446800000000092,
+  "pi_forward_target_m": 0.23883208014032212,
+  "error_mm": -5.847919859687078,
+  "a_estimated_xy": [
+    0.23726467926591147,
+    0.0
+  ],
+  "physical_turns": null,
+  "target_turns": [
+    1.4575354217381244,
+    1.4575354217381244,
+    1.4575354217381244,
+    1.4575354217381244
+  ],
+  "signed_turns": [
+    1.0765516531453394,
+    1.0765516531453394,
+    1.4575354217381244,
+    1.4575354217381244
+  ],
+  "stop_ms": {
+    "stop": {
+      "target": 0.0,
+      "odom": 111.1,
+      "a_odom_velocity": 45.1
+    },
+    "stop_left": {
+      "target": 0.0,
+      "odom": 271.2,
+      "a_odom_velocity": 63.7
+    }
+  },
+  "max_c": 44.1,
+  "median_rtt_ms": 23.44,
+  "max_rtt_ms": 59.75,
+  "seq_ok": true,
+  "command_feedback": {
+    "ready": [
+      0.0,
+      0.0
+    ],
+    "forward": [
+      0.06,
+      0.0
+    ],
+    "stop": [
+      0.05810954579226981,
+      0.0
+    ],
+    "left": [
+      0.0,
+      0.19773471331640677
+    ],
+    "stop_left": [
+      0.0,
+      0.1959707646453921
+    ]
+  },
+  "lease_ms": 250,
+  "clock_basis": "CLOCK_MONOTONIC_RAW",
+  "elapsed_before_s": 8.399283479000587,
+  "elapsed_raw_s": 8.638725273005548,
+  "correction_ms": 239.44179400496068,
+  "max_rtt_before_ms": 58.19,
+  "elapsed_raw_s_max_gap_ms": 54.626,
+  "elapsed_raw_s_gaps_ge_250": 0,
+  "elapsed_raw_s_gaps_ge_300": 0,
+  "elapsed_raw_s_gaps_ge_350": 0,
+  "t_max_gap_ms": 55.845,
+  "t_gaps_ge_250": 0,
+  "t_gaps_ge_300": 0,
+  "t_gaps_ge_350": 0,
+  "rtt_ge_300": 0,
+  "max_abs_yaw_deg": 18.1055,
+  "final_yaw_deg": 18.1055,
+  "llm_latency_s": null
+}

@@ -103,9 +103,10 @@ from rclpy.qos import qos_profile_sensor_data
 from rclpy.signals import SignalHandlerOptions
 from robot_mission import (
     a_link, d_link, d_outage, dock_evidence, obs_interval, onboard_control, real_guard)
-from robot_mission.fixed_mission import CLOSED
+from robot_mission.fixed_mission import candidate, CLOSED
 from robot_mission.mission_bridge import (
     locker_problem, MissionBridge, one_line, receipt_timeout_problem, SimConfig)
+from robot_mission.observation_intake import classify_frame, time_to_ns
 from robot_mission.observation_reader import OBSERVATION_QOS
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
@@ -373,6 +374,8 @@ class MissionNode(Node):
         self._obs_diag_event_mono = None
         self._obs_diag_suppressed = 0
         self._obs_diag_failed = False
+        self._last_gazebo_health = None
+        self._gazebo_diag_ns = None
         self.create_subscription(
             TargetObservationArray, '/perception/observations',
             self._robot_frame if self.dual else self.on_frame,
@@ -506,11 +509,82 @@ class MissionNode(Node):
                               time.monotonic_ns())
 
     def state(self, mono):
-        health = self.dual.health(self.now(), mono)
+        now = self.now()
+        health = self.dual.health(now, mono)
+        if getattr(self, 'gazebo_pi', False) and health != self._last_gazebo_health:
+            self._log_gazebo_health(health, now, mono)
         if (health == 'stale' and self.p0 and self.p0.camera_up
                 and self.bridge.controller.receipt_stale_pending(self.now())):
             return 'receipt_stale'
         return {'never': 'none', 'ok': 'ok'}.get(health, 'silent')
+
+    # Gazebo와 Pi를 연결했을 때 CCTV 영상이 출동 판단 전에 만료되는 원인을 추적한다.
+    # 촬영 후 경과 시간과 수신 후 경과 시간을 구분하고 아래에서 출동 조건도 기록한다.
+    # 두 진단은 승인이나 출동 조건을 바꾸지 않는다. CCTV 없이 움직이는 시험은 별도 sync_01에서 다룬다.
+    def _log_gazebo_health(self, health, now, mono):
+        """Record the exact observation behind the decision, including expired frames
+        that never reached on_frame. Keep simulation and monotonic times separate.
+        """
+        previous, self._last_gazebo_health = self._last_gazebo_health, health
+        try:
+            source = self.dual._cctv
+            frame = source.frame
+            stamp = time_to_ns(frame.header.stamp) if frame is not None else None
+            event = dict(
+                previous=previous, health=health, sim_ns=now, mono_ns=mono,
+                session_id=frame.session_id if frame is not None else None,
+                capture_ns=stamp, receipt_mono_ns=source.mono_ns if frame is not None else None,
+                capture_age_ms=obs_interval.to_ms(now - stamp) if stamp is not None else None,
+                since_receipt_ms=(obs_interval.to_ms(mono - source.mono_ns)
+                                  if frame is not None else None),
+                source_status=(obs_interval.status_name(frame.source_status)
+                               if frame is not None else None))
+            self.log('info', 'gazebo_cctv_health ' + json.dumps(event, sort_keys=True))
+        except Exception:  # noqa: B902 - diagnostics must never alter the decision
+            pass
+
+    def _gazebo_dispatch_diag(self, now, mono, data):
+        """Read-only sample of bridge inputs, never an approval or a dispatch."""
+        if self._gazebo_diag_ns is not None and 0 <= now - self._gazebo_diag_ns < NS_PER_SEC:
+            return
+        self._gazebo_diag_ns = now
+        try:
+            from robot_mission import dispatch
+            bridge = self.bridge
+            inputs = bridge.inputs(mono, ros_now=now)
+            frame = bridge.frame
+            valid = {}
+            if frame is not None and now > 0:
+                for ob in frame.observations:
+                    key = (frame.camera_id, frame.session_id, ob.track_id)
+                    found = candidate(frame, key, now)
+                    if found is not None:
+                        valid[key] = found
+            confirmed = [key for key, ob in valid.items() if dispatch.helmet_confirmed(ob)]
+            reasons = []
+            if now <= 0:
+                reasons.append('clock_unset')
+            elif frame is None:
+                reasons.append('no_frame')
+            elif len(confirmed) != 1:
+                reasons.append(bridge._select(now)[1])
+            elif not data.get('open'):
+                target, = confirmed
+                reasons = bridge.controller._unmet(valid[target], target, bridge.session,
+                                                   inputs, now, False, dispatch.FIXED)
+            event = {k: data.get(k) for k in (
+                'phase', 'mission_id', 'goal', 'estop', 'a_ready', 'auto_on', 'auto_hold_reasons',
+                'onboard_block', 'onboard_return', 'onboard_hold', 'onboard_decision')}
+            event.update(sim_ns=now, mono_ns=mono, battery=inputs.battery,
+                         robot_xy=inputs.robot_xy, sensors_ok=inputs.sensors_ok,
+                         source_ok=inputs.source_ok, loaded=data.get('loaded', inputs.loaded),
+                         locker_enabled=bridge.config.locker_enabled,
+                         capture_ns=time_to_ns(frame.header.stamp) if frame is not None else None,
+                         session_id=frame.session_id if frame is not None else None,
+                         candidates=len(valid), confirmed=len(confirmed), manual_checks=reasons)
+            self.log('info', 'gazebo_dispatch_diag ' + json.dumps(event, sort_keys=True))
+        except Exception as error:  # noqa: B902 - diagnostics must never alter the decision
+            self.log('warn', f'gazebo_dispatch_diag failed: {type(error).__name__}')
 
     def _robot_frame(self, msg):
         now = self.now()
@@ -522,8 +596,22 @@ class MissionNode(Node):
     def _fixed_frame(self, msg):
         if self.p0 and not self.p0.camera_up:
             return
-        if self.dual.cctv(msg, self.now(), time.monotonic_ns()):
+        now = self.now()
+        accepted = self.dual.cctv(msg, now, time.monotonic_ns())
+        if accepted:
             self.on_frame(msg)
+        if self.gazebo_pi:
+            try:
+                info = dict(session_id=msg.session_id, capture_ns=time_to_ns(msg.header.stamp),
+                            sim_ns=now, accepted=accepted, intake=classify_frame(msg, now_ns=now),
+                            tracks=[dict(track=ob.track_id, helmet=ob.helmet.state,
+                                         confirmed=ob.helmet.confirmed_state,
+                                         position_valid=ob.position_valid,
+                                         valid_until_ns=time_to_ns(ob.valid_until))
+                                    for ob in msg.observations])
+                self.log('info', 'gazebo_intake ' + json.dumps(info))
+            except Exception as error:  # noqa: B902 - optional diagnostics only
+                self.log('warn', f'gazebo_intake failed: {type(error).__name__}')
 
     def _onboard_tick(self):
         """One onboard decision per tick, before the bridge acts on it."""
@@ -1092,6 +1180,8 @@ class MissionNode(Node):
         # One mission state read per tick, for D and for ROS alike.
         now, mono = self.now(), time.monotonic_ns()
         data = self._state_data(now, mono)
+        if self.gazebo_pi:
+            self._gazebo_dispatch_diag(now, mono, data)
         self._obs_diag_tick(now, mono, data)
         state = (data, d_link.change_key(data))
         if self.console is not None and self.d_server is not None:

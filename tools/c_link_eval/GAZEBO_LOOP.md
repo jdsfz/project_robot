@@ -19,6 +19,13 @@ PC의 Gazebo 한 대와 Pi의 시뮬레이션용 ROS 그래프 한 개를 연결
 - 지도는 Pi Nav2가 A의 기존 교실 지도를 읽는다. Gazebo 정답 위치 보정 대신 선택한 임무 파일의 `point_base`를 map → odom의 시작 변환으로 쓴다. 시작 위치가 다르면 진행하지 않는다. 기본 교실은 `mission.gazebo.yaml`, 전면 배치를 실제로 적용한 회차만 `mission.gazebo_demo.yaml`을 사용한다.
 - Pi 탑재 검증은 승인된 시간에 온도와 전원 상태를 별도 감시하며 진행한다. 이 도구는 기존 운영 게이트를 통해 열려 있는 다른 서비스의 보호 기능을 상속하지 않는다.
 
+## 출동 전 진단
+
+- 시험 폴더에 `gazebo_launch.py`, 저장소의 `src/raspbot_bringup/raspbot_bringup/battery_sim.py`와 `src/raspbot_bringup/config/battery.yaml`을 함께 준비한다. 설치된 A의 다른 노드는 그대로 사용한다. B 실행 환경에서 기존 YOLO 패키지와 NCNN 모델을 찾을 수 있어야 한다.
+- C의 시험 실행기는 두 B 노드의 영상 구독과 A 안전 출력을 확인한 후에만 PC에 준비를 알린다. 기존 시작 기한 20초와 왕복 기한 250ms를 유지한다. 영상 구독은 추론 성공이나 출동 허가를 보증하지 않는다.
+- 시험 전용 Python 프로세스의 Jazzy 실행기에서만 종료 신호를 SIGINT로 한정한다. Jazzy의 내부 종료 타이머 구현이 호환되지 않으면 시작하지 않는다. 종료가 지연되면 남은 PID를 확인하고 같은 도메인에 중복 실행하지 않는다. 기존 운영 노드의 종료 정책은 변경하지 않는다.
+- B의 `frame_timing`과 C의 `gazebo_cctv_health`는 세션과 촬영 시각으로 대응시킨다. `python3 tools/c_link_eval/gazebo_timing.py 시험로그`로 분석한다. `gazebo_dispatch_diag`에는 시뮬레이션 1초 간격으로 배터리·위치·적재·후보·판단을 기록한다. `manual_checks`는 대상 선택과 출동 전제 조건 일부만 표시한다. 승인 요청이나 수락 결과와 구별한다.
+
 ## 실행 형태
 
 아래는 배포·시험 승인을 받은 뒤 사용할 형식이다. `PI_HOST`는 기존 SSH 대상, `SECONDS_TO_RUN`은 승인한 시험 시간이다. `PI_COMMAND`에는 Pi 측 작업 디렉터리 이동과 기존 셸 환경 로드 후 다음 명령을 실행하는 문자열을 지정한다. SSH가 연 원격 셸에서 변수가 해석되도록 한다. 표준 출력에 다른 문자열을 넣지 않는다.

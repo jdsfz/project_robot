@@ -1,4 +1,6 @@
 """C integration only. No hardware driver, Gazebo server, test controller or D copy."""
+# 실물 드라이버 없이 C 통합을 진단하려고 시험 상대편(peer) 구성을 따로 둔다.
+# 이 실행 구성은 Gazebo 통합 진단용이며, Sync 01(CCTV 제외)은 battery_parameters() 값만 빌려 쓴다.
 import math
 import os
 import sys
@@ -73,7 +75,8 @@ def stack(context):
     def camera(name, config_name):
         return Node(package='robot_perception', executable='perception_node', name=name,
                     parameters=[str(b/'config'/config_name), {'recognition': detectors},
-                                {'use_sim_time': True, 'recognition.enabled': True}],
+                                {'use_sim_time': True, 'recognition.enabled': True,
+                                 'timing_log': True}],
                     output='screen', on_exit=Shutdown(reason=name + ' stopped'))
 
     def include(path, **args):
@@ -99,8 +102,14 @@ def stack(context):
         print(f'[simulated battery] MiR250 max payload 13h, standby 22h, '
               f'drain in percentage points/min {battery_profile} source={BATTERY_SOURCE}',
               file=sys.stderr, flush=True)
-        actions.append(Node(package='raspbot_bringup', executable='battery_sim',
-                            parameters=[str(a/'config/battery.yaml'), battery_profile]))
+        # Only this process loads the repository simulator. Installed A drivers stay untouched.
+        simulator = (ROOT/'src/raspbot_bringup/raspbot_bringup/battery_sim.py').resolve(strict=True)
+        params = (ROOT/'src/raspbot_bringup/config/battery.yaml').resolve(strict=True)
+        actions.append(Node(executable=sys.executable,
+                            arguments=['-c', "import runpy,sys; runpy.run_path(sys.argv.pop(1))['main']()",
+                                       str(simulator)],
+                            parameters=[str(params), battery_profile],
+                            on_exit=Shutdown(reason='simulation battery stopped')))
     if get('ctm2_port'):
         port = int(get('ctm2_port'))
         if not 1 <= port <= 65535:

@@ -1,4 +1,6 @@
 """Wall-clock supervision of Gazebo telemetry, independent of ROS timers."""
+# ROS 타이머가 밀려도 오래된 입력으로 움직이지 않도록 호출자가 넘긴 단조 시계로 감시한다.
+# 만료 감시(stale·target)는 hil_gazebo.py가 쓰고, Sync 01(CCTV 제외)은 Gate의 시계 배율과 follow()만 쓴다.
 import math
 
 from hil_receiver import LIMIT, ZERO
@@ -57,7 +59,11 @@ class Gate:
             if any(not math.isfinite(v) or abs(v) > b for v, b in zip(values, LIMIT)):
                 self.fault = 'invalid_velocity'
                 return ZERO
-        # No catch-up after stopping. Suppress lateral drift and opposite motion.
-        return tuple(math.copysign(min(abs(v), abs(s))*self.rate, s)
-                     if v*s > 0 and abs(v) > .001 else 0.
-                     for v, s in zip(self.odom, self.safe))
+        return follow(self.odom, self.safe, self.rate)
+
+
+def follow(odom, safe, rate):
+    # No catch-up after stopping. Suppress lateral drift and opposite motion.
+    return tuple(math.copysign(min(abs(v), abs(s))*rate, s)
+                 if v*s > 0 and abs(v) > .001 else 0.
+                 for v, s in zip(odom, safe))

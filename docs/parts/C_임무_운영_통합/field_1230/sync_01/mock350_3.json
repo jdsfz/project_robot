@@ -1,0 +1,115 @@
+{
+  "checks": {
+    "ready": true,
+    "distance": true,
+    "directions": true,
+    "held": true,
+    "feedback": true,
+    "raw_clock": true
+  },
+  "mode": "mock",
+  "completed": true,
+  "count": 354,
+  "start_xy": [
+    -1.616057969843994e-19,
+    7.329228404320318e-19
+  ],
+  "end_xy": [
+    0.24510000000000337,
+    -2.189944243202135e-15
+  ],
+  "delta_xy": [
+    0.24510000000000337,
+    -2.190677166042567e-15
+  ],
+  "path_m": 0.24510000000011528,
+  "displacement_m": 0.24510000000000337,
+  "pi_forward_target_m": 0.23790460855573717,
+  "error_mm": -7.195391444266202,
+  "a_estimated_xy": [
+    0.23842487597774908,
+    0.0
+  ],
+  "physical_turns": null,
+  "target_turns": [
+    1.6475306581116416,
+    1.6475306581116416,
+    1.6475306581116416,
+    1.6475306581116416
+  ],
+  "signed_turns": [
+    1.2603207561602157,
+    1.2603207561602157,
+    1.2639255395723155,
+    1.2639255395723155
+  ],
+  "stop_ms": {
+    "stop": {
+      "target": 0.0,
+      "odom": 95.5,
+      "a_odom_velocity": 70.0
+    },
+    "stop_left": {
+      "target": 0.0,
+      "odom": 247.4,
+      "a_odom_velocity": 46.4
+    },
+    "estop": {
+      "target": 0.0,
+      "odom": 249.2,
+      "a_odom_velocity": 72.0
+    }
+  },
+  "max_c": 44.1,
+  "median_rtt_ms": 25.380000000000003,
+  "max_rtt_ms": 272.27,
+  "seq_ok": true,
+  "command_feedback": {
+    "ready": [
+      0.0,
+      0.0
+    ],
+    "forward": [
+      0.06,
+      0.0
+    ],
+    "stop": [
+      0.05980934744392657,
+      0.0
+    ],
+    "left": [
+      0.0,
+      0.19999999999998225
+    ],
+    "stop_left": [
+      0.0,
+      0.19890012133555252
+    ],
+    "right": [
+      0.0,
+      -0.19999999999998225
+    ],
+    "estop": [
+      0.0,
+      0.0
+    ]
+  },
+  "lease_ms": 350,
+  "clock_basis": "CLOCK_MONOTONIC_RAW",
+  "elapsed_before_s": 12.893104455997673,
+  "elapsed_raw_s": 12.898342802996922,
+  "correction_ms": 5.238346999249188,
+  "max_rtt_before_ms": 271.3,
+  "elapsed_raw_s_max_gap_ms": 281.612,
+  "elapsed_raw_s_gaps_ge_250": 2,
+  "elapsed_raw_s_gaps_ge_300": 0,
+  "elapsed_raw_s_gaps_ge_350": 0,
+  "t_max_gap_ms": 260.721,
+  "t_gaps_ge_250": 3,
+  "t_gaps_ge_300": 0,
+  "t_gaps_ge_350": 0,
+  "rtt_ge_300": 0,
+  "max_abs_yaw_deg": 18.3117,
+  "final_yaw_deg": 0.0229,
+  "llm_latency_s": null
+}

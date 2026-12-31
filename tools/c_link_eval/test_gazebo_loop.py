@@ -196,7 +196,7 @@ def test_peer(monkeypatch, mode):
         batch[k] = loop.encode(msg)
     if mode == 'no_clock':
         del batch['/clock']
-    raw = json.dumps(dict(seq=1, samples=batch))
+    raw = json.dumps(dict(seq=1, samples=dict(reversed(batch.items()))))
     packets = iter([raw, raw if mode == 'duplicate' else b''])
     node = SimpleNamespace(
         get_node_names=lambda: ['c_gz_peer'], get_name=lambda: 'c_gz_peer',
@@ -205,7 +205,7 @@ def test_peer(monkeypatch, mode):
         get_publishers_info_by_topic=lambda k: [SimpleNamespace(node_name='safety_monitor')],
         create_subscription=lambda cls, k, cb, qos: callbacks.update({k: cb}),
         create_publisher=lambda cls, k, qos: SimpleNamespace(
-            publish=lambda msg: published.update({k: msg})))
+            get_subscription_count=lambda: 1, publish=lambda msg: published.update({k: msg})))
 
     def spin(*args, **kwargs):
         now[0] += .02
@@ -225,6 +225,8 @@ def test_peer(monkeypatch, mode):
         loop.exchange(node, None, None, False)
         assert set(published) == set(loop.INPUT) | {
             '/camera/image_raw/compressed', '/cctv/image_raw/compressed'}
+        assert next(iter(published)) == '/clock'
+        assert len(replies[1].pop('peer_ms')) == 3
         assert replies == [{'ready': 1}, {'seq': 1, 'safe': [0., 0., 0.], 'reason': 0, 'rx_ns': dict.fromkeys(loop.INPUT, 0)}]
     else:
         with pytest.raises({'duplicate': ValueError, 'no_clock': RuntimeError,
@@ -273,3 +275,24 @@ def test_sim_battery_profile():
         now = sec * 10**9
         link.on_status(status, now, now)
         assert link.readiness(now)['battery'] == pytest.approx(expected)
+
+
+def test_trial_shutdown_has_no_escalation_timers():
+    from gazebo_launch import ExecuteLocal, graceful_only
+    from launch.actions import ExecuteProcess
+    action = ExecuteProcess(cmd=['unused'])
+    hook = '_ExecuteLocal__get_shutdown_timer_actions'
+    original = getattr(ExecuteLocal, hook)
+    with graceful_only():
+        assert getattr(action, hook)() == []
+        assert action._ExecuteLocal__get_sigint_event() is not None
+    assert getattr(ExecuteLocal, hook) is original
+
+
+def test_model_warmup_before_handshake():
+    readers = {'/camera/image_raw': [SimpleNamespace(node_name='perception_node')],
+               '/cctv/image_raw': [SimpleNamespace(node_name='telemetry_server')]}
+    node = SimpleNamespace(get_subscriptions_info_by_topic=readers.get)
+    assert not loop.camera_readers_ready(node)
+    readers['/cctv/image_raw'].append(SimpleNamespace(node_name='cctv_perception_node'))
+    assert loop.camera_readers_ready(node)

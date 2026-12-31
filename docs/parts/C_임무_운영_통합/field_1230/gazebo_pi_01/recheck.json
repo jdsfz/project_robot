@@ -1,0 +1,175 @@
+{
+  "check": {
+    "times": [
+      "2026-12-30T15:54:23+09:00",
+      "2026-12-30T15:54:49+09:00"
+    ],
+    "responses": 21,
+    "nonzero": 0,
+    "odom_samples": 56,
+    "max_displacement_m": 9.730637771026207e-20,
+    "max_temp_c": 54.55,
+    "clock_ns": [
+      2905009000000,
+      2906915000000
+    ],
+    "nav2_active": false,
+    "health_transitions": {
+      "never": 1,
+      "stale": 1
+    },
+    "manual_checks": {
+      "clock_unset": 1,
+      "no_frame": 2
+    },
+    "max_recovery_to_loss_ms": null,
+    "battery_fraction": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "timeout": true
+  },
+  "warm": {
+    "times": [
+      "2026-12-30T15:55:37+09:00",
+      "2026-12-30T15:56:14+09:00"
+    ],
+    "responses": 68,
+    "nonzero": 0,
+    "odom_samples": 219,
+    "max_displacement_m": 3.699188208232842e-19,
+    "max_temp_c": 56.2,
+    "clock_ns": [
+      2979709000000,
+      2987154000000
+    ],
+    "nav2_active": true,
+    "health_transitions": {
+      "never": 1,
+      "disconnected": 1,
+      "ok": 5,
+      "expired": 6,
+      "stale": 1,
+      "invalid": 1
+    },
+    "manual_checks": {
+      "clock_unset": 1,
+      "no_frame": 1,
+      "no_valid_candidate": 6
+    },
+    "max_recovery_to_loss_ms": 409.1,
+    "battery_fraction": [
+      1.0,
+      1.0,
+      0.9999892425537109,
+      0.9999776458740235,
+      0.9999665069580078,
+      0.9999540710449218,
+      0.9999420928955078,
+      0.9999184417724609
+    ],
+    "timeout": true
+  },
+  "ordered": {
+    "times": [
+      "2026-12-30T15:57:39+09:00",
+      "2026-12-30T15:58:10+09:00"
+    ],
+    "responses": 50,
+    "nonzero": 0,
+    "odom_samples": 166,
+    "max_displacement_m": 3.2303620855972066e-19,
+    "max_temp_c": 54.0,
+    "clock_ns": [
+      3087986000000,
+      3093652000000
+    ],
+    "nav2_active": true,
+    "health_transitions": {
+      "never": 1,
+      "disconnected": 1,
+      "ok": 4,
+      "expired": 3
+    },
+    "manual_checks": {
+      "clock_unset": 1,
+      "no_frame": 1,
+      "no_valid_candidate": 4,
+      "confirmed_state": 1
+    },
+    "max_recovery_to_loss_ms": 492.6,
+    "battery_fraction": [
+      1.0,
+      1.0,
+      1.0,
+      0.9999781036376953,
+      0.9999668884277344,
+      0.9999553680419921,
+      0.9999433135986329
+    ],
+    "timeout": true,
+    "track_windows": [
+      {
+        "session_id": "cctv_0-38d333-s1",
+        "track": 1,
+        "peak_2s": 3
+      },
+      {
+        "session_id": "cctv_0-38d333-s1",
+        "track": 2,
+        "peak_2s": 3
+      },
+      {
+        "session_id": "cctv_0-38d333-s1",
+        "track": 3,
+        "peak_2s": 3
+      }
+    ],
+    "last_sample": {
+      "a_ready": true,
+      "auto_hold_reasons": [],
+      "auto_on": false,
+      "battery": 0.9999433135986329,
+      "candidates": 2,
+      "capture_ns": 3092467000000,
+      "confirmed": 0,
+      "estop": "released",
+      "goal": null,
+      "loaded": true,
+      "locker_enabled": false,
+      "manual_checks": [
+        "confirmed_state"
+      ],
+      "mission_id": "",
+      "mono_ns": 80510316369890,
+      "onboard_block": "",
+      "onboard_decision": {
+        "action": "hold",
+        "api": "unavailable",
+        "cctv_ok": true,
+        "internet_ok": true,
+        "local": "unavailable",
+        "mission_id": "",
+        "phase": ""
+      },
+      "onboard_hold": "",
+      "onboard_return": "cctv_lost",
+      "phase": "idle",
+      "robot_xy": [
+        -1.5081846974600144e-16,
+        -3.2
+      ],
+      "sensors_ok": true,
+      "session_id": "cctv_0-38d333-s1",
+      "sim_ns": 3093284000000,
+      "source_ok": true
+    },
+    "rtt_median_ms": 107.725,
+    "rtt_max_ms": 199.4,
+    "stamps": {
+      "/camera/image_raw": 50,
+      "/cctv/image_raw": 50
+    }
+  }
+}
